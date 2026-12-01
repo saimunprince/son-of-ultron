@@ -457,7 +457,10 @@ async def emergency_stop(core, note: str = "", who: str = "operator", session: O
 @app.get("/health")
 async def health():
     router = get_router()
-    return {"name": "SYRAX", "status": "online", "brain": router.active}
+    from syrax import attention
+
+    # 2026-12-01: whether the human is at the computer, as the proactive loop last saw it (memory only, no I/O)
+    return {"name": "SYRAX", "status": "online", "brain": router.active, "attention": attention.last()}
 
 
 # Jobs that belong to the core, not to the browser tab that asked for them
