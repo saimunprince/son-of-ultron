@@ -4,7 +4,7 @@ The short, current page: where SYRAX stands now, what was done, what is next. Up
 Detail lives in [docs/AUDIT_2026-10-28.md](docs/AUDIT_2026-10-28.md) (findings and the open list), the commit
 messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
-## Now (2026-11-26, +0600)
+## Now (2026-12-01, +0600)
 
 - **Stage:** a day of live and stress testing: about 100 requests in 12 rounds plus a stress run, a load test and a
   multi-file project. Every bug found was fixed, gated GREEN and pushed (see Done, 2026-11-05 onward).
@@ -13,6 +13,21 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-01: two audit items closed, quality run #43
+
+- **Quality run #43: 92.5 % (62/67)**, no false refusal of SYRAX's own work this time. One failure, `self_patch_new`,
+  was a new file's diff with a line missing its "+": `apply_patch` now reads an unmarked line in a new file's hunk
+  as an added line.
+- **S10 closed, packages vendored through tests:** a gate test could install a package from PyPI into the tree
+  under test (tried in a confined probe), and nothing refused a `.dist-info`, `.pth`, `.so` or lockfile in a
+  release. Releases and skills now refuse vendored packages and install code (`pip install`, `uv pip`, `npm
+  install`, `ensurepip`, `site.addsitedir` ...), and the gate and the preflight fail if the installed packages
+  changed while tests ran. Dependencies stay the owner's decision.
+- **F12 finished, a runtime check after each own release:** when SYRAX boots into its own new commit it imports
+  every module the release changed and checks its own `/health`, within 150 s and with no brain call. A failure
+  reverts that release through the existing review path, at most once per commit and once per 6 hours; E-STOP or
+  a low autonomy level turn the revert into an alert. `releasecheck.py` and `revert.py` are now judges.
 
 ### 2026-11-26, later: quality run #35 follow-up
 
@@ -1136,13 +1151,13 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
 - **Known limits:**
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.
-  - S10 and S11 from the 11-01 audit (packages vendored through tests; unconfined skill tests on Windows).
+  - S11 from the 11-01 audit (unconfined skill tests on Windows: needs a Job Object or a restricted token).
 - **Watching:**
   - CPU heat during long runs: heavy runs wait for the CPU to go below 65 °C.
 
 ## Next
 
-1. After the merge: restart SYRAX and run a full quality suite on the merged code, when the CPU is cool.
-2. Close the remaining P2 items (report, section 7), smallest first.
+1. Watch the first runtime checks of SYRAX's own releases in the journal (`release.checked`).
+2. Remaining P2: S11 (Windows skill-test confinement), a design step of its own.
 3. Watch the first capability gaps SYRAX finds on its own, and the first automatic skill repairs, now that real use
    is measured over the skill's whole record.
