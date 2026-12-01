@@ -572,12 +572,16 @@ def default_gates(root: Path = REPO_ROOT, journal_path: Optional[str] = None, jo
     # own port, whose Origin check trusts any local client that claims the UI's origin (clear the emergency stop,
     # raise the autonomy level). TCP connects now go only to the web, DNS and the ephemeral range, where the suite's
     # own test servers listen; the core (8765), the UI (3000), the phone page (8770) and local services sit below it.
-    # Reading stays open: the tests read the home folder, and Landlock cannot leave backend/config out of a granted
-    # tree (tried 2026-11-01: 79 tests failed on /home/<user>). That limit is known and documented.
+    # Reading: the tests read the home folder (tried 2026-11-01 with own code's read roots: 79 failed on /home/<user>),
+    # and Landlock cannot leave a folder out of a granted tree. Since 2026-12-01 the keys, tokens and backups live in
+    # a folder of their own outside the repository (syrax.paths), and the gate grants reading everything but that
+    # folder (tools.gate_read_roots: "/" entry by entry); every folder stays listable.
     from syrax import tools as _tools
 
+    readable = _tools.gate_read_roots(root) if _confine.abi() >= 1 else None
     pytest_cmd = _confine.wrap([py, "-m", "pytest", "syrax", "-q", "-p", "no:cacheprovider", "-o", "faulthandler_timeout=300"],
-                               [root, gate_tmp], tcp_connect=[*_tools.OWN_TCP_PORTS, *_confine.ephemeral_ports()], allow_bind=True)
+                               [root, gate_tmp], readable=readable, listable=["/"],
+                               tcp_connect=[*_tools.OWN_TCP_PORTS, *_confine.ephemeral_ports()], allow_bind=True)
     npx = _npx()
     packages_before = installed_packages(root)  # the gates are built right before they run (devloop, full_gate)
     tsc, eslint, node_test = [npx, "tsc", "--noEmit"], [npx, "eslint", "."], [_npm(), "test", "--silent"]

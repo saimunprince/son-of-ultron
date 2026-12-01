@@ -10,7 +10,7 @@
     python syrax.py --gate              run the release gate (pytest, tsc, eslint, build...)
     python syrax.py --hostcheck         try the desktop actions on this computer, write docs/hostchecks/<system>.md
     python syrax.py --testhere          the host check and the release gate, one report (docs/hostchecks/TEST_PLAN.md)
-    python syrax.py --backup            verified copy of the journal and config into backend/config/backups
+    python syrax.py --backup            verified copy of the journal, config and keys into <secrets folder>/backups
     python syrax.py --restore DIR       put a backup folder back (SYRAX must be stopped)
 
 Missing pieces are installed on first run: the backend venv (uv or venv),
@@ -273,13 +273,50 @@ def _uptime_s() -> float:
     return 1e9
 
 
-def _ws_token() -> str:
-    """The token a connection without an Origin presents (backend/syrax/auth.py), read from its file; "" if none."""
-    path = Path(os.getenv("SYRAX_TOKEN_FILE", str(BACKEND / "config" / "ws.token")))
+def _secrets():
+    """syrax.paths (stdlib only): where the keys and tokens live, outside the repository (2026-12-01)."""
+    if str(BACKEND) not in sys.path:
+        sys.path.insert(0, str(BACKEND))
+    from syrax import paths
+
+    return paths
+
+
+def migrate_secrets() -> None:
+    """Move the keys, tokens and backups once from backend/config into the secrets folder (syrax.paths.migrate), only
+    while no SYRAX runs: a running core still reads the old place until it restarts. Names only are printed."""
+    if port_in_use(BACKEND_PORT):
+        return
     try:
-        return path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+        paths = _secrets()
+        r = paths.migrate()
+    except (OSError, ImportError) as e:
+        say(f"could not move the secrets out of backend/config ({type(e).__name__}); they stay where they are")
+        return
+    if r["moved"]:
+        say(f"secrets: {', '.join(r['moved'])} moved to {paths.secrets_dir()}")
+    if r["kept_both"]:
+        say(f"secrets: {', '.join(r['kept_both'])} exist in both places; the secrets folder's copy is used, "
+            "the one in backend/config is left for you to remove")
+    if r["failed"]:
+        say(f"secrets: could not move {', '.join(r['failed'])}; see the log")
+
+
+def _ws_token() -> str:
+    """The token a connection without an Origin presents (backend/syrax/auth.py), read from its file; "" if none.
+    The secrets folder first, then the old place (a core started before the move still uses that one)."""
+    try:
+        new = _secrets().token_file()
+    except ImportError:
+        new = Path(os.getenv("SYRAX_TOKEN_FILE", str(BACKEND / "config" / "ws.token")))
+    for path in (new, BACKEND / "config" / "ws.token"):
+        try:
+            tok = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if tok:
+            return tok
+    return ""
 
 
 def _stop_url() -> str:
@@ -519,8 +556,12 @@ def fallback_env(base: dict, live_backend: Path, commit: str) -> dict:
     Its own work on its code is off (FALLBACK_OFF)."""
     env = dict(base)
     cfg = live_backend / "config"
-    for k, v in (("SYRAX_JOURNAL_FILE", cfg / "journal.db"), ("SYRAX_TOKEN_FILE", cfg / "ws.token"),
-                 ("SYRAX_BRAINS_FILE", cfg / "brains.json"), ("SYRAX_MEMORY_FILE", cfg / "memory.json"),
+    # the keys and tokens (2026-12-01): the live core's secrets folder, never the fallback tree's backend/config
+    paths = _secrets()
+    secrets = Path(base[paths.ENV]) if base.get(paths.ENV) else paths.default_dir()
+    for k, v in (("SYRAX_JOURNAL_FILE", cfg / "journal.db"), ("SYRAX_TOKEN_FILE", secrets / "ws.token"),
+                 ("SYRAX_BRAINS_FILE", secrets / "brains.json"), (paths.ENV, secrets),
+                 ("SYRAX_MEMORY_FILE", cfg / "memory.json"),
                  ("SYRAX_HISTORY_FILE", cfg / "history.jsonl"), ("SYRAX_EXPORT_DIR", cfg / "exports"),
                  ("SYRAX_SKILLS_DIR", live_backend / "skills"), ("SYRAX_BROWSER_PROFILE", live_backend / ".syrax-browser")):
         env.setdefault(k, str(v))
@@ -656,6 +697,7 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
             die("SYRAX is already running.")
         die(f"port {', '.join(map(str, busy))} is in use by another program, and SYRAX is not running. "
             "Free the port, or move SYRAX with SYRAX_UI_PORT / SYRAX_PORT (and SYRAX_ALLOWED_ORIGINS).")
+    migrate_secrets()  # nothing answers on the core's port now: the keys move before the core reads them
     if not dev and ui_is_stale():
         build_ui()
 
@@ -949,7 +991,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="try SYRAX's desktop actions on this computer and write a report (extras: hands, camera)")
     ap.add_argument("--testhere", nargs="*", choices=("hands", "camera"), metavar="EXTRA",
                     help="host check and release gate on this computer, one report in docs/hostchecks (extras: hands, camera)")
-    ap.add_argument("--backup", action="store_true", help="copy the journal, brains, memory and config into backend/config/backups (verified, 7 kept)")
+    ap.add_argument("--backup", action="store_true", help="copy the journal, brains, memory and config into the secrets folder's backups (verified, 7 kept)")
     ap.add_argument("--restore", metavar="DIR", help="put a backup folder back into backend/config; refuses while SYRAX runs")
     ap.add_argument("--token", action="store_true", help="print the token a non-browser client needs for /ws, /live and the voice endpoints")
     ap.add_argument("--phone", choices=("on", "off", "show"), help="the phone page (watch + emergency stop only, on the home WiFi): turn it on or off, or print its link; on/off take effect at the next restart")
@@ -959,6 +1001,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--self-restart", action="store_true", help=argparse.SUPPRESS)  # set by --respawn: not a human's restart
     ap.add_argument("--service", action="store_true", help=argparse.SUPPRESS)  # set by the login service
     a = ap.parse_args(argv)
+    if a.token or a.phone or a.backup or a.restore:
+        migrate_secrets()  # these read or copy the keys and tokens (skipped while a SYRAX runs)
     if a.token:
         sys.path.insert(0, str(BACKEND))
         from syrax import auth

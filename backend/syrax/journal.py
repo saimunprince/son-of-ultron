@@ -40,6 +40,7 @@ from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
 
 from syrax import redact  # the one credential pattern; imports nothing but `re` itself
 from syrax import intent  # the intent ledger's pure helpers (stdlib only)
+from syrax import paths  # where the secrets live (stdlib only)
 
 log = logging.getLogger("syrax.journal")
 
@@ -838,16 +839,29 @@ class Journal:
 
     # ——— integrity chain (2026-10-29, AUDIT_2026-10-28 open item) ———
 
+    @property
+    def key_path(self) -> Path:
+        """Where this journal's chain key lives (syrax.paths.journal_key_file)."""
+        return paths.journal_key_file(self.path)
+
     def _chain_key(self) -> bytes:
-        """The HMAC key: a file beside the journal (mode 600), made on first use. It lies in backend/config, which
-        SYRAX's own code may neither read nor write (Landlock, guard), so its code cannot forge a chain."""
+        """The HMAC key (mode 600), made on first use. The live journal's is in the secrets folder (syrax.paths,
+        2026-12-01), which SYRAX's own code may neither read nor write (Landlock, guard), so its code cannot forge a
+        chain; any other journal's key lies beside it."""
         key = getattr(self, "_key_cache", None)
         if key is None:
-            path = Path(f"{self.path}.key")
+            path, legacy = self.key_path, Path(f"{self.path}.key")
             try:
                 key = path.read_bytes()
             except FileNotFoundError:
+                key = None
+            if key is None and legacy != path and legacy.is_file():
+                # not moved yet (paths.migrate runs at start): the old key, never a new one beside it (a new key would
+                # fail every chained event, and the migration would then keep it over the real one)
+                key = legacy.read_bytes()
+            if key is None:
                 key = os.urandom(32)
+                paths.ensure_parent(path)
                 fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "wb") as f:
                     f.write(key)

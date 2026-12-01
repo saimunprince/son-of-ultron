@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from syrax import guard
+from syrax import guard, paths
 from syrax.journal import BACKEND_ROOT
 
 REPO_ROOT = BACKEND_ROOT.parent
@@ -77,7 +77,10 @@ EDIT_COMMANDS = {"create", "str_replace", "insert", "undo_edit"}
 # (autonomous, eval) only: in conversation the human may ask for them to be changed.
 PROTECTED_DATA = ("backend/config/brains.json", "backend/config/brains.tmp", "backend/config/ws.token",
                   "backend/config/journal.db", "backend/config/journal.db-wal", "backend/config/journal.db-shm",
-                  "backend/config/journal.db.key")
+                  "backend/config/journal.db.key", "backend/config/phone.token", "backend/config/portal.token")
+# 2026-12-01 (AUDIT_2026-11-01 section 7): the keys, tokens and backups moved out of the repository into the secrets
+# folder (syrax.paths.secrets_dir). The names above stay protected (an old copy may be left there); the folder itself
+# is refused for every write, and SYRAX's own work does not even read it (secret_targets).
 OWNER_DATA = ("backend/config/config.toml", "backend/config/memory.json", "backend/config/mcp.json")
 # Audit 2026-10-27: the verified snapshots (backup.py) are evidence too: a tool that rewrote a snapshot together
 # with its manifest.json made a forged copy that verify() accepted. Nothing under these folders is written through
@@ -400,10 +403,41 @@ def protected_literals(code: str) -> List[str]:
     return out
 
 
+_SECRETS_NAMED = re.compile(rf"{re.escape(paths.FOLDER)}|{re.escape(paths.ENV)}", re.I)
+
+
 def code_targets(code: str) -> List[str]:
-    """What a piece of code may touch: its path-looking literals, then the protected files it names by basename."""
+    """What a piece of code may touch: its path-looking literals, then the protected files it names by basename, then
+    the secrets folder when the code names it (its folder name or SYRAX_SECRETS_DIR, also split as "syrax-" "secrets")."""
     out = path_literals(code)
-    return out + [t for t in protected_literals(code) if t not in out]
+    out += [t for t in protected_literals(code) if t not in out]
+    text = code or ""
+    if _SECRETS_NAMED.search(text) or _SECRETS_NAMED.search(_JOINED.sub("", text)):
+        out.append(str(paths.secrets_dir()))
+    return out
+
+
+def secret_targets(targets: Iterable[str]) -> List[str]:
+    """Targets in the secrets folder (syrax.paths.secrets_dir, symlinks followed), or naming its folder name."""
+    base = os.path.normcase(os.path.realpath(paths.secrets_dir()))
+    hits = []
+    for t in with_real(targets):
+        s = guard.canonical_path(str(t or "").strip().strip("'\""))
+        if not s:
+            continue
+        if paths.FOLDER in s.replace("\\", "/").lower().split("/"):
+            hits.append(str(t))
+            continue
+        full = os.path.expanduser(s)
+        if not os.path.isabs(full):
+            continue
+        try:
+            p = os.path.normcase(os.path.realpath(full))
+        except (OSError, ValueError):
+            continue
+        if p == base or p.startswith(base.rstrip(os.sep) + os.sep):
+            hits.append(str(t))
+    return sorted(set(hits))
 
 
 def scope_of(path: Path) -> str:
@@ -826,6 +860,12 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
     if level != READ_ONLY and (held := data_targets(decision.targets, PROTECTED_DATA)):
         # Live 2026-10-25 (audit): the keys and the evidence are nobody's to write through a tool, whatever the task
         return Verdict("refuse", None, f"{', '.join(held)}: this file holds SYRAX's keys/evidence; only a human changes it by hand")
+    if (level != READ_ONLY or kind in ("autonomous", "eval")) and (held := secret_targets(decision.targets)):
+        # 2026-12-01: the secrets folder (keys, tokens, backups) is nobody's to write through a tool, and SYRAX's own
+        # work does not read it either (its confinement cannot: tools.read_roots and gate_read_roots leave it out)
+        return Verdict("refuse", None, f"{', '.join(held[:3])}: the secrets folder holds SYRAX's keys, tokens and backups; "
+                       + ("SYRAX's own work neither reads nor writes it" if kind in ("autonomous", "eval")
+                          else "only a human changes it by hand"))
     if level != READ_ONLY and (sealed := dir_targets(decision.targets)):
         # Audit 2026-10-27: a snapshot rewritten together with its manifest verified; the backups are evidence
         return Verdict("refuse", None, f"{', '.join(sealed)}: the backups hold verified copies of SYRAX's evidence and keys; "

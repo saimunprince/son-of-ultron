@@ -41,3 +41,10 @@ Updated on the main PC with every push that needs a check here. Last update: 202
   `test_patch_new_file_plus.py`, `test_workspace_basenames.py`, `test_rename_check.py`, `test_screen_tree.py`.
 - Run `python -c "from syrax import verify; print({k: len(v) for k, v in verify.installed_packages().items()})"` from
   `backend` with the venv python and report it: the S10 package baseline must find the Windows venv's site-packages.
+- The keys moved out of the repository. After `git pull`, the first start (`.\syrax.ps1`) moves `brains.json`,
+  `ws.token`, `phone.token`, `portal.token`, `journal.db.key` and `backups\` from `backend\config` into
+  `%LOCALAPPDATA%\syrax-secrets`. Confirm three things: the launcher prints `secrets: ... moved to ...` once (and not on
+  the second start), SYRAX still has its brains (the BRAIN panel shows the same providers as keyed, a short chat gets
+  an answer), and `backend\config` no longer holds those files. Report only file names and yes/no: never open, print
+  or copy the contents of any key or token file. New tests to check: `test_secrets_folder.py` (the Landlock parts skip
+  on Windows).

@@ -1204,6 +1204,16 @@ async def live_endpoint(ws: WebSocket):
 
 
 def main() -> None:
+    # 2026-12-01: the keys and tokens move once from backend/config to the secrets folder (syrax.paths), before the
+    # first one is read (the lifespan reads them; importing this module only names their paths). Names only are logged.
+    from syrax import paths
+
+    try:
+        moved = paths.migrate()
+        if moved["kept_both"] or moved["failed"]:
+            logger.warning(f"secrets migration: left in backend/config: {', '.join(moved['kept_both'] + moved['failed'])}")
+    except OSError as e:
+        logger.error(f"secrets migration failed ({type(e).__name__}); the secrets folder is {paths.secrets_dir()}")
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
 
 

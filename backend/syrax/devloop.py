@@ -51,7 +51,8 @@ REPO_ROOT = BACKEND_ROOT.parent
 SCOPE = ("backend/syrax/", "backend/skills/", "frontend/components/", "frontend/lib/", "frontend/app/", "docs/", "README.md")
 # Dependency manifests: radar proposes upgrades, the human decides (in SCOPE until the 2026-10-25 audit)
 DEPENDENCIES = ("backend/requirements-syrax.txt",)
-FORBIDDEN = (".env", "config/config.toml", "config/brains.json", "journal.db", ".git/", "node_modules/", ".venv/", ".next/")
+FORBIDDEN = (".env", "config/config.toml", "config/brains.json", "config/brains.tmp", "config/ws.token", "config/phone.token",
+             "config/portal.token", "journal.db", "config/backups/", "syrax-secrets", ".git/", "node_modules/", ".venv/", ".next/")
 SNAPSHOT_DIR = BACKEND_ROOT / "config" / "rollback"
 WORKTREES_DIR = REPO_ROOT / ".syrax" / "worktrees"  # one per autonomous task (M1, isolated evolution)
 
@@ -249,6 +250,7 @@ JUDGES = (
     "backend/syrax/tools.py", "backend/syrax/_pyexec_child.py", "backend/syrax/review.py",  # _pyexec_child installs the guard in every python_execute worker
     "backend/syrax/_skill_child.py",  # and in every skill call's process (skills.IsolatedSkill)
     "backend/syrax/_confine.py",  # the kernel boundary (Landlock, rlimits, process group) around SYRAX's own code
+    "backend/syrax/paths.py",  # where the secrets live, outside every read grant of own code (2026-12-01)
     # and the operator's controls (audit 2026-10-28): the emergency stop, the socket that carries stop / estop /
     # autonomy, the core that refuses self-started work and cancels, the resource gate, the isolation redirect,
     # credential masking and the known-good fallback. A self-release must not rewrite what stops it.

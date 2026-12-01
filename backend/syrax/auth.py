@@ -3,7 +3,7 @@
 A browser page sends an Origin header, and the allowed origins (the UI, the
 HUD the core serves itself) are trusted as they were. A connection with no
 Origin, or from anywhere else, is not a page SYRAX serves: it needs the
-token. The token lives in backend/config/ws.token (created on first use,
+token. The token lives in ws.token in the secrets folder (syrax.paths; created on first use,
 owner-readable only, never committed); `python syrax.py --token` prints it,
 and a page served by the core can read it from GET /token to send it as
 well. It travels as `?token=` on a websocket URL or `X-SYRAX-Token` on an
@@ -28,9 +28,9 @@ from pathlib import Path
 from typing import Iterable, Optional
 from urllib.parse import urlsplit
 
-from syrax.journal import BACKEND_ROOT
+from syrax import paths
 
-TOKEN_FILE = Path(os.getenv("SYRAX_TOKEN_FILE", str(BACKEND_ROOT / "config" / "ws.token")))
+TOKEN_FILE = paths.token_file()  # the secrets folder (syrax.paths, 2026-12-01), outside the repository
 HEADER = "x-syrax-token"
 QUERY = "token"
 
@@ -44,7 +44,7 @@ def token(path: Path = TOKEN_FILE) -> str:
     except OSError:
         pass
     t = secrets.token_urlsafe(32)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    paths.ensure_parent(path)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(t + "\n", encoding="utf-8")
     try:

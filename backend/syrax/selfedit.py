@@ -385,7 +385,12 @@ def run_tests(root: Path, test_files: List[str], timeout: float = TEST_TIMEOUT_S
     # (Linux Landlock via the running server's _confine.py; audit 2026-10-28)
     tmp = tempfile.mkdtemp(prefix="syrax_preflight_tmp_")
     env["TMPDIR"] = tmp
-    cmd = _confine.wrap([venv_python(), "-m", "pytest", *rel, "-q", "-x", "--tb=short", "-p", "no:cacheprovider"], [root, tmp])
+    # and read everything but the secrets folder, like the release gate (2026-12-01, tools.gate_read_roots)
+    from syrax import tools as _tools
+
+    readable = _tools.gate_read_roots(root) if _confine.abi() >= 1 else None
+    cmd = _confine.wrap([venv_python(), "-m", "pytest", *rel, "-q", "-x", "--tb=short", "-p", "no:cacheprovider"], [root, tmp],
+                        readable=readable, listable=["/"])
     try:
         r = subprocess.run(cmd, cwd=str(root / "backend"), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:

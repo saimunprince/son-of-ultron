@@ -176,7 +176,7 @@ def _memory_export(ws, deadline: float) -> dict:
 
 
 def backups_check(root: Optional[Path] = None, now: Optional[float] = None, max_age_h: float = BACKUP_MAX_AGE_H) -> dict:
-    """The newest snapshot under root (backend/config/backups beside the running journal), verified against its
+    """The newest snapshot under root (backups in the secrets folder, syrax.paths), verified against its
     manifest (syrax.backup.verify: sizes, sha256, integrity_check, row counts) and dated. {} when there is none;
     otherwise {"dir", "created", "age_h", "ok", "fresh", "problems"}: the live check passes only when ok and fresh."""
     from syrax import backup
@@ -236,7 +236,7 @@ def main(argv: Optional[list] = None) -> int:
 
     ap = argparse.ArgumentParser(prog="python -m syrax.probe", description="Live probes of the running SYRAX; prints the evidence JSON.")
     ap.add_argument("--no-voice", action="store_true", help="skip the TTS->STT round trip")
-    ap.add_argument("--backups-root", help="the backups folder to check (default: backend/config/backups of this checkout)")
+    ap.add_argument("--backups-root", help="the backups folder to check (default: backups in the secrets folder, syrax.paths)")
     ap.add_argument("--pid-file", help="the launcher's pid file (default: syrax.pid of this checkout)")
     a = ap.parse_args(argv)
     ev = collect(voice=not a.no_voice, pid_file=Path(a.pid_file) if a.pid_file else PID_FILE,

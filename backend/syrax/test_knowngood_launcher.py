@@ -180,10 +180,17 @@ def test_a_real_worktree_leaves_main_and_its_tree_alone(launcher, tmp_path, monk
 
 def test_fallback_env_points_at_the_live_files_and_turns_self_work_off(launcher, tmp_path):
     live = tmp_path / "live" / "backend"
-    env = launcher.fallback_env({"PATH": "p", "SYRAX_MEMORY_FILE": "/mine.json", "SYRAX_AUTONOMY": "1"}, live, K)
+    secrets = tmp_path / "secrets"
+    env = launcher.fallback_env({"PATH": "p", "SYRAX_MEMORY_FILE": "/mine.json", "SYRAX_AUTONOMY": "1",
+                                 "SYRAX_SECRETS_DIR": str(secrets)}, live, K)
     assert env["SYRAX_JOURNAL_FILE"] == str(live / "config" / "journal.db")
-    assert env["SYRAX_BRAINS_FILE"] == str(live / "config" / "brains.json")
-    assert env["SYRAX_TOKEN_FILE"] == str(live / "config" / "ws.token")
+    # 2026-12-01: the keys and tokens are the live core's secrets folder (syrax.paths), not a backend/config
+    assert env["SYRAX_BRAINS_FILE"] == str(secrets / "brains.json")
+    assert env["SYRAX_TOKEN_FILE"] == str(secrets / "ws.token")
+    assert env["SYRAX_SECRETS_DIR"] == str(secrets)
+    from syrax import paths
+
+    assert launcher.fallback_env({}, live, K)["SYRAX_SECRETS_DIR"] == str(paths.default_dir())  # none set: the default
     assert env["SYRAX_SKILLS_DIR"] == str(live / "skills")
     assert env["SYRAX_MEMORY_FILE"] == "/mine.json"  # an explicit setting stays
     assert all(env[k] == "0" for k in ("SYRAX_AUTONOMY", "SYRAX_SELF_RESTART", "SYRAX_ISOLATE", "SYRAX_PUBLISH_RISE"))

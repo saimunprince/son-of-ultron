@@ -22,6 +22,10 @@ os.environ.setdefault("SYRAX_MEMORY_FILE", os.path.join(_tmp, "memory.json"))
 os.environ.setdefault("SYRAX_HISTORY_FILE", os.path.join(_tmp, "history.jsonl"))
 os.environ.setdefault("SYRAX_BRAINS_FILE", os.path.join(_tmp, "brains.json"))
 os.environ.setdefault("SYRAX_JOURNAL_FILE", os.path.join(_tmp, "journal.db"))
+# 2026-12-01: the keys' folder (syrax.paths) is a temporary one in every test run, set over anything inherited, and the
+# start-up migration never moves the real backend/config's files from a test (a launcher test calls launch())
+os.environ["SYRAX_SECRETS_DIR"] = os.path.join(_tmp, "secrets")
+os.environ["SYRAX_NO_SECRETS_MIGRATION"] = "1"
 
 
 @pytest.fixture(autouse=True)

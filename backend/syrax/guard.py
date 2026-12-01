@@ -183,15 +183,17 @@ def protected_paths() -> List[str]:
     (audit 2026-10-27: a snapshot rewritten with its manifest verified). A
     folder ends in the path separator: nothing under it is written, and no
     "!" rule re-opens it."""
+    from syrax import paths
     from syrax.journal import DEFAULT_FILE
 
     journal = Path(os.getenv("SYRAX_JOURNAL_FILE", str(DEFAULT_FILE))).resolve()
-    keys = {str((journal.parent / "brains.json").resolve())}
-    if os.getenv("SYRAX_BRAINS_FILE"):
-        keys.add(str(Path(os.environ["SYRAX_BRAINS_FILE"]).resolve()))
+    keys = {str((journal.parent / "brains.json").resolve()), str(paths.brains_file().resolve()),
+            str(paths.journal_key_file(journal).resolve())}
+    # 2026-12-01: the keys, tokens and backups live in the secrets folder (syrax.paths); nothing under it is written
+    secrets = f"{paths.secrets_dir().resolve()}{os.sep}"
     sealed = f"{(journal.parent / 'backups').resolve()}{os.sep}"
     return [str(journal), f"{journal}-wal", f"{journal}-shm", f"{journal}.owner", f"{journal}.key", *sorted(keys), sealed,
-            *isolation_rules()]
+            secrets, *isolation_rules()]
 
 
 def isolation_rules() -> List[str]:
