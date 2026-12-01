@@ -18,6 +18,9 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 - **The desktop HUD hushes too:** a palm over the lens now stops the HUD's voice as well (both its Kokoro voice and
   the browser voice), not only the browser UI's.
+- **Quality run #44: 94.0 % (63/67), +1.5 pp over #43**, the first with the adapted reply style in the prompt: no
+  false refusal. The four misses are the long self-patch and deep project cases, where a slow brain ran out of time
+  (`self_patch_with_test` spent 240 s on two failed patches).
 - **"Look at me" works in watch mode:** while watch mode holds the camera, the one-photo camera action takes the
   next frame from it instead of failing with "another app is using it". Only that request encodes a frame.
 
