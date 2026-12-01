@@ -265,6 +265,19 @@ def _source_hash(skill_dir: Path) -> str:
     return h.hexdigest()
 
 
+def vendored_files(skill_dir: Path) -> List[str]:
+    """What in a skill's folder marks a vendored package (verify.vendored_reason), as "path: why"."""
+    from syrax.verify import vendored_reason
+
+    out = []
+    for p in sorted(Path(skill_dir).rglob("*")):
+        rel = p.relative_to(skill_dir).as_posix()
+        why = vendored_reason(rel + "/x" if p.is_dir() and not p.is_symlink() else rel)  # an empty six.dist-info/ counts too
+        if why:
+            out.append(f"{rel}: {why}")
+    return out
+
+
 def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
     """Compile and test a skill in a subprocess. Returns evidence, never raises.
 
@@ -325,6 +338,13 @@ def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
         return {"status": "FAILED", "stage": "tampered", "evidence": "the tests changed the skill's own source files "
                 "(skill.py, test_skill.py or __init__.py) while they ran; what was scanned is not what would be registered",
                 "passed": 0, "failed": 0, "ms": int((time.monotonic() - started) * 1000)}
+    # Audit 2026-11-01 (S10): the tests may write the skill's folder and reach the web, so they could install a
+    # package into it (pip/uv --target); the copy would ride along with the skill. Installing is the owner's decision.
+    vendored = vendored_files(skill_dir)
+    if vendored:
+        return {"status": "FAILED", "stage": "vendored", "evidence": "the skill's folder holds a vendored package after its "
+                "tests ran: " + "; ".join(vendored[:6]) + ". Installing a package is the owner's decision; SYRAX never "
+                "installs one, not in a test either.", "passed": 0, "failed": 0, "ms": int((time.monotonic() - started) * 1000)}
     out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
     passed, failed = _summary(out)
     ok = proc.returncode == 0 and passed > 0 and failed == 0
@@ -948,6 +968,14 @@ class SkillFactory:
             return {"status": "FAILED", "passed": 0, "failed": 0, "stage": "safety",
                     "evidence": "refused before running: the code " + "; ".join(unsafe)
                                 + ". Skills must not harm the host; a human adds such capabilities by hand."}
+        from syrax.verify import VENDORED_WHY, install_reasons
+
+        installs = install_reasons(*sources) + [f"brings {v}" for v in vendored_files(skill_dir)]
+        if installs:  # S10: its tests would install a package (or one rides along in its folder); never run them
+            return {"status": "FAILED", "passed": 0, "failed": 0, "stage": "dependencies",
+                    "evidence": "refused before running: the code " + "; ".join(installs) + f". {VENDORED_WHY}: SYRAX never "
+                                "installs a package, not in a test either; use the standard library or what is installed, "
+                                "or ask the owner to install it."}
         missing = missing_dependencies(skill_dir, own={self.root.name})
         if missing:  # its tests would only crash on the import; nothing is installed here
             return {"status": "FAILED", "passed": 0, "failed": 0, "stage": "dependencies", "missing": missing,
