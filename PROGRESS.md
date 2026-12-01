@@ -14,6 +14,12 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-01, evening: no window at Windows boot
+
+- **Windows login start opens nothing:** the owner did not want a separate window at every boot. A Windows login
+  start now runs SYRAX in the background only; the HUD (`hud/SYRAX.cmd`) or the browser opens when asked.
+  `SYRAX_OPEN_UI=1` brings the old behaviour back; Linux and macOS are unchanged.
+
 ### 2026-12-01, later: S11, skill tests confined on Windows
 
 - **S11 closed (audit P2):** on Windows a skill's tests ran with no kernel boundary, because Landlock is Linux only.
