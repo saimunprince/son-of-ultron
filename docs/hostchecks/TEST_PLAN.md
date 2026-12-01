@@ -53,3 +53,5 @@ Updated on the main PC with every push that needs a check here. Last update: 202
   `test_low_integrity_writes_only_the_labelled_folder` must print nothing but a pass. If it fails, report its output
   (it holds only `ok` / `denied` words and a Windows error, no secrets). Then ask SYRAX for one small new skill (for
   example "make a skill that counts words in a text") and report whether it ends VERIFIED.
+- Login start: after the next reboot, SYRAX must start in the background with no window of its own (no HUD, no
+  browser tab). Report yes/no; `python syrax.py --status` should still show it running.

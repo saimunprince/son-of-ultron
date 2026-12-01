@@ -37,7 +37,7 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 ROOT = Path(__file__).resolve().parent
 BACKEND = ROOT / "backend"
@@ -426,6 +426,16 @@ def hud_exe() -> Optional[Path]:
     return exe if exe.is_file() and os.getenv("SYRAX_HUD", "1") != "0" else None
 
 
+def opens_ui_at_start(service: bool, setting: Optional[str], uptime: Callable[[], float], windows: bool = WINDOWS) -> bool:
+    """Whether this start opens the HUD or the browser UI once both answer. SYRAX_OPEN_UI=1 always, =0 never.
+    Otherwise a login start opened it and a restart minutes or hours later did not. Live 2026-12-01: on Windows the
+    owner did not want a window of its own at every boot ("alada ui oita lagbe na"); SYRAX keeps running in the
+    background and the UI opens when asked (hud/SYRAX.cmd, the browser), so a Windows login start opens nothing."""
+    if setting in ("0", "1"):
+        return setting == "1"
+    return service and not windows and uptime() < 600
+
+
 def open_hud(exe: Path) -> None:
     """Start the HUD detached: it is its own window, outlives this launcher, and a second start
     just focuses the first (single-instance lock in hud/main.js)."""
@@ -745,8 +755,7 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
         if hud_exe():
             say(f"HUD   : http://127.0.0.1:{BACKEND_PORT}/hud (desktop app, hud/SYRAX.cmd)")
         PID_FILE.write_text(str(os.getpid()))
-        # a login start opens the UI; a restart minutes or hours later does not
-        open_ui = os.getenv("SYRAX_OPEN_UI") == "1" or (service and os.getenv("SYRAX_OPEN_UI") != "0" and _uptime_s() < 600)
+        open_ui = opens_ui_at_start(service, os.getenv("SYRAX_OPEN_UI"), _uptime_s)
         started = time.time()
         core_started, answered_at = started, None
         settled = commit is None  # nothing left to watch: recorded as known-good, or the fallback answered
