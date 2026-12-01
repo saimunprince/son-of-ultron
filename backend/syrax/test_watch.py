@@ -256,7 +256,10 @@ def test_no_tool_or_own_work_module_reaches_watch_mode():
     root = pathlib.Path(watch.__file__).parent
     users = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                    if not p.name.startswith("test_") and p.name != "watch.py" and rx.search(p.read_text(encoding="utf-8")))
-    assert users == ["server.py"]
+    # 2026-12-01: attention.py (sensor fusion) reads the newest facts, and only that: it never turns the camera on
+    assert users == ["attention.py", "server.py"]
+    fusion = (root / "attention.py").read_text(encoding="utf-8")
+    assert set(re.findall(r"\bwatch\.(\w+)", fusion)) <= {"latest", "py"}
 
 
 def test_it_turns_itself_off_after_the_max_time(tmp_path, monkeypatch):
