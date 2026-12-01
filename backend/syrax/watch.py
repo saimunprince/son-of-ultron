@@ -37,6 +37,7 @@ log = logging.getLogger("syrax.watch")
 
 WATCH_MAX_S = 30 * 60  # auto-off; SYRAX_WATCH_MAX_S overrides
 WATCH_FPS = 4.0  # a few frames per second is enough for face / motion / a palm held 0.7 s
+SNAPSHOT_TIMEOUT_S = 3.0  # watch mode reads a few frames a second; a snapshot waits for the next one
 FRESH_S = 5.0  # latest() answers None when the newest frame is older than this
 HUSH_HOLD_S = 0.7  # the palm stays over the lens this long
 HUSH_COOLDOWN_S = 3.0  # one palm, one hush
@@ -96,6 +97,7 @@ class Watch:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._since: Optional[float] = None
         self._max_s = float(WATCH_MAX_S)
+        self._snap: Optional[dict] = None  # a pending snapshot() request
         self._reset_facts()
 
     def _reset_facts(self) -> None:
@@ -131,6 +133,32 @@ class Watch:
         if self.wall() - facts["at"] > FRESH_S:
             return None
         return facts
+
+    def snapshot(self, timeout: float = SNAPSHOT_TIMEOUT_S) -> Optional[bytes]:
+        """A PNG of the next frame, for the desktop `camera` action only (one photo the human asked for, SYSTEM level).
+        2026-12-01: while watch mode held the camera, that action failed with "another app is using it". Only this
+        request encodes a frame; watch mode itself still keeps none. None when watch mode is off or no frame came."""
+        if not self._on:
+            return None
+        req: dict = {"done": threading.Event(), "png": None}
+        with self._lock:
+            self._snap = req
+        req["done"].wait(timeout)
+        with self._lock:
+            if self._snap is req:
+                self._snap = None
+        return req["png"]
+
+    def _answer_snapshot(self, frame: Any) -> None:
+        with self._lock:
+            req, self._snap = self._snap, None
+        if req is None:
+            return
+        try:
+            ok, buf = self.cv2.imencode(".png", frame)
+            req["png"] = bytes(buf.tobytes()) if ok else None
+        finally:
+            req["done"].set()
 
     # ——— on / off ———
 
@@ -221,6 +249,7 @@ class Watch:
                     misses = 0
                     if self.process(frame, t0, cascade, session):
                         self._emit("watch.hush", {"gesture": "palm over the lens", "by": "human"})
+                    self._answer_snapshot(frame)
                 frame = None  # the frame goes no further than this loop
                 halt.wait(max(0.0, period - (self.clock() - t0)))
         except Exception as e:  # a camera error ends watch mode, never the server
@@ -291,6 +320,11 @@ def latest() -> Optional[dict]:
 
 def active() -> bool:
     return _watch.active()
+
+
+def snapshot(timeout: float = SNAPSHOT_TIMEOUT_S) -> Optional[bytes]:
+    """One PNG frame while watch mode holds the camera (the desktop camera action), or None."""
+    return _watch.snapshot(timeout)
 
 
 def status() -> dict:

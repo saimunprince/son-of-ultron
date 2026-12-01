@@ -14,6 +14,13 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-01, late night: watch mode's two gaps closed
+
+- **The desktop HUD hushes too:** a palm over the lens now stops the HUD's voice as well (both its Kokoro voice and
+  the browser voice), not only the browser UI's.
+- **"Look at me" works in watch mode:** while watch mode holds the camera, the one-photo camera action takes the
+  next frame from it instead of failing with "another app is using it". Only that request encodes a frame.
+
 ### 2026-12-01, night: the last three plan items (owner: "kore felo")
 
 - **Reply style adapts (157):** SYRAX learns how long its replies should be from the owner's own messages (their
@@ -23,7 +30,7 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Watch mode (204):** "watch me" / "camera on" keeps the webcam open, off by default and only by the owner's own
   command. It keeps only three facts per frame (a face, motion, and a palm over the lens, which stops SYRAX
   speaking); frames are never saved or sent anywhere. A red "CAMERA ON" badge shows in the UI (a click turns it
-  off); it stops after 30 min, at E-STOP and at shutdown. The desktop HUD does not act on the hush yet.
+  off); it stops after 30 min, at E-STOP and at shutdown.
 - **Sensor fusion (206):** `attention.py` combines keyboard/mouse idle time (GNOME on Linux, GetLastInputInfo on
   Windows), the last message to SYRAX and the camera into active / idle / away. A proactive check-in that is ready
   while the owner is away now waits and is said when they come back. `/health` shows the state.

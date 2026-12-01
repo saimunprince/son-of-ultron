@@ -257,7 +257,10 @@ def test_no_tool_or_own_work_module_reaches_watch_mode():
     users = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                    if not p.name.startswith("test_") and p.name != "watch.py" and rx.search(p.read_text(encoding="utf-8")))
     # 2026-12-01: attention.py (sensor fusion) reads the newest facts, and only that: it never turns the camera on
-    assert users == ["attention.py", "server.py"]
+    # 2026-12-01: the desktop camera action (SYSTEM level, a photo the human asked for) takes one frame from it
+    assert users == ["attention.py", "desktop.py", "server.py"]
+    camera_action = (root / "desktop.py").read_text(encoding="utf-8")
+    assert set(re.findall(r"\bwatch\.(\w+)", camera_action)) <= {"active", "snapshot"}
     fusion = (root / "attention.py").read_text(encoding="utf-8")
     assert set(re.findall(r"\bwatch\.(\w+)", fusion)) <= {"latest", "py"}
 
@@ -351,3 +354,27 @@ def test_a_camera_that_cannot_open_over_the_socket_says_so(script, monkeypatch):
         note, _ = recv_until(ws, "notice")
         assert "Watch mode is off" in note["text"] and "no camera found" in note["text"]
         assert not watch.active()
+
+
+def test_a_photo_the_human_asks_for_comes_from_watch_mode_and_only_then_a_frame_is_encoded(tmp_path):
+    # 2026-12-01: watch mode holds the camera; the desktop camera action gets one frame from it instead of failing
+    class Encoding(FakeCV2):
+        def imencode(self, ext, img):
+            self.writes.append("imencode")
+            return True, np.frombuffer(b"PNGDATA", dtype=np.uint8)
+
+    j = Journal(tmp_path / "j.db")
+    cv = Encoding(FakeCap([frame(120)]))
+    w = watch.Watch(cv2=cv, fps=50)
+    assert w.snapshot(timeout=0.1) is None  # off: nothing
+
+    async def go():
+        await w.start(j, by="text")
+        await asyncio.sleep(0.1)
+        assert cv.writes == []  # frames before the request were never encoded
+        png = await asyncio.to_thread(w.snapshot, 2.0)
+        await w.stop(by="text", reason="test")
+        return png
+
+    assert asyncio.run(go()) == b"PNGDATA"
+    assert cv.writes == ["imencode"]
