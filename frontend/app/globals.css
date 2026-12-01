@@ -3053,3 +3053,20 @@ body {
   margin-left: 6px;
   color: var(--accent-hot);
 }
+
+/* watch mode (backend watch.py, 2026-12-01): the camera is on, always in sight; a click turns it off */
+.watch-badge {
+  display: inline-block;
+  margin-top: 7px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--accent-hot);
+  background: transparent;
+  border: 1px solid var(--accent-hot);
+  border-radius: 2px;
+  cursor: pointer;
+  pointer-events: auto;
+}

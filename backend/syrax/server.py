@@ -39,7 +39,8 @@ Protocol (JSON over ws://HOST:PORT/ws)
                     quality_runs | quality {event} | brief {event: checked|filed|refused, proof?, problems?, objective_id?} |
                     hunt {event: filed|refused, objective_id?, problems?} |
                     reflection {event} | memories {facts} | memory_exported {path, count} |
-                    notice | error | pong | stopped {queue_held} | brain | brains | brain_models | brain_test
+                    notice | error | pong | stopped {queue_held} | brain | brains | brain_models | brain_test |
+                    watch {event: started|stopped|hush, by?, reason?} (watch.py; a task "watch me" / "camera off")
 
 Sessions are observers: the task runs in ``syrax.core`` and continues when the
 browser disconnects. Journaled events (think, tool_*, ask, answer, final, brain
@@ -68,7 +69,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from app.logger import logger
 
-from syrax import auth, browser, presence, redact, style, voice
+from syrax import auth, browser, presence, redact, style, voice, watch
 from syrax import brains as brains_mod
 from syrax.brains import PROVIDERS, get_router
 from syrax.core import get_core
@@ -248,6 +249,8 @@ async def lifespan(_: FastAPI):
     alert_loop.cancel()
     checkin_loop.cancel()
     warm.cancel()
+    with contextlib.suppress(Exception):  # watch mode (watch.py) never outlives the server: the camera is let go
+        await watch.stop(by="system", reason="shutdown")
     await core.shutdown()
     browser.shutdown()
     journal.close()
@@ -444,6 +447,7 @@ async def emergency_stop(core, note: str = "", who: str = "operator", session: O
         await core.journal.record("task.stop_requested", {"session": session, "origin": origin, "reason": "emergency stop"},
                                   task_id=running.task_id)
     await asyncio.to_thread(estop.set_stop, core.journal, note, who)
+    await watch.stop(by="estop", reason="emergency stop")  # 2026-12-01: an emergency stop closes the camera too
     await core.autonomy.stop()
     if running is not None and core.busy:
         await core.cancel()
@@ -549,6 +553,7 @@ class Session:
                 "presentation": snap["presentation"],
                 "presence": snap["presence"],
                 "background": snap.get("background", []),
+                "watch": watch.status(),  # the UI's "camera on" badge after a reconnect
             }
         )
         await self.send({"type": "brains", **get_router().describe()})
@@ -564,6 +569,25 @@ class Session:
         # The state now is what is sent last.
         live = getattr(self.core, "state", None) or {}
         await self.send({"type": "state", **(live if self.core.busy and live.get("state") else {"state": "idle"})})
+
+    async def _watch_command(self, want: Optional[str], by: str) -> None:
+        if want == "off":
+            if not await watch.stop(by=by, reason="human command"):
+                await self.send({"type": "notice", "text": "The camera is not watching."})
+            return
+        from syrax import estop
+
+        if await asyncio.to_thread(estop.active, self.core.journal):
+            await self.send({"type": "notice", "text": "Emergency stop is on: watch mode stays off."})
+            return
+        try:
+            st = await watch.start(self.core.journal, by=by)
+        except watch.WatchError as e:
+            await self.send({"type": "notice", "text": f"Watch mode is off: {e}."})
+            return
+        await self.send({"type": "notice", "text": f"Camera on: watching for a face, movement and a palm over the lens "
+                                                   f"(hush). Nothing is saved. Off by itself after {st['max_s'] / 60:g} "
+                                                   "min; say \"camera off\" to stop."})
 
     async def handle(self, msg: dict) -> None:
         kind = msg.get("type")
@@ -589,6 +613,10 @@ class Session:
             await asyncio.to_thread(style.reset, journal)
             await self.send({"type": "notice", "text": "Reply style reset: it adapts again from your next messages "
                                                        "(SYRAX_STYLE_ADAPT=0 turns adapting off)."})
+        elif kind == "task" and watch.parse_command(text):
+            # 2026-12-01 (plan 204): "watch me" / "camera off" turn watch mode on or off: a command of the human,
+            # never a task and never a tool, so SYRAX's own work cannot open the camera this way
+            await self._watch_command(watch.parse_command(text), by="voice" if msg.get("voice") else "text")
         elif kind == "presence":
             try:
                 await self.core.presence.set(str(msg.get("visibility") or ""), by=str(msg.get("by") or "ui")[:20])
