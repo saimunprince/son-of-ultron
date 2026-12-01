@@ -16,6 +16,11 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ### 2026-12-01: two audit items closed, quality run #43
 
+- **The keys left the repository (audit P1 "reading in the gate" closed):** the brain keys, the UI / phone / portal
+  tokens, the journal's chain key and the backups now live in `~/.local/share/syrax-secrets` (Windows:
+  `%LOCALAPPDATA%\syrax-secrets`), moved there once at start. The release gate, the preflight and SYRAX's own code
+  run with a Landlock read limit that leaves exactly that folder out: a confined test reading a key gets "permission
+  denied" while the home folder and the repository stay readable. Own work naming the folder is refused.
 - **Windows 11 check on e0fe925:** host check all as predicted; the gate blocked only by one test whose own setup
   made a symlink, which Windows refuses without admin rights. The test now uses a directory junction there.
 - **Quality run #43: 92.5 % (62/67)**, no false refusal of SYRAX's own work this time. One failure, `self_patch_new`,
@@ -1161,5 +1166,6 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
 
 1. Watch the first runtime checks of SYRAX's own releases in the journal (`release.checked`).
 2. Remaining P2: S11 (Windows skill-test confinement), a design step of its own.
+3. Open P1: SEC-F1, the UI's Origin trust (a secret only the human's browser holds): the owner's design decision.
 3. Watch the first capability gaps SYRAX finds on its own, and the first automatic skill repairs, now that real use
    is measured over the skill's whole record.
