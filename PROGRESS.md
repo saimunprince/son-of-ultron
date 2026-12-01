@@ -16,6 +16,8 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ### 2026-12-01: two audit items closed, quality run #43
 
+- **Windows 11 check on e0fe925:** host check all as predicted; the gate blocked only by one test whose own setup
+  made a symlink, which Windows refuses without admin rights. The test now uses a directory junction there.
 - **Quality run #43: 92.5 % (62/67)**, no false refusal of SYRAX's own work this time. One failure, `self_patch_new`,
   was a new file's diff with a line missing its "+": `apply_patch` now reads an unmarked line in a new file's hunk
   as an added line.
