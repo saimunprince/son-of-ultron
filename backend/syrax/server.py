@@ -68,7 +68,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from app.logger import logger
 
-from syrax import auth, browser, presence, redact, voice
+from syrax import auth, browser, presence, redact, style, voice
 from syrax import brains as brains_mod
 from syrax.brains import PROVIDERS, get_router
 from syrax.core import get_core
@@ -584,6 +584,11 @@ class Session:
             # Audit 2026-11-01 (I-05): the web UI does not show the HUD's visibility, so the command looked ignored
             await self.send({"type": "notice", "text": f"HUD visibility: {visibility}. (\"{text[:60]}\" changes the "
                                                        "desktop HUD; it is not a task.)"})
+        elif kind == "task" and style.parse_command(text):
+            # plan item 157 (2026-12-01): "reset style" restarts the adapted reply style's evidence; never a task
+            await asyncio.to_thread(style.reset, journal)
+            await self.send({"type": "notice", "text": "Reply style reset: it adapts again from your next messages "
+                                                       "(SYRAX_STYLE_ADAPT=0 turns adapting off)."})
         elif kind == "presence":
             try:
                 await self.core.presence.set(str(msg.get("visibility") or ""), by=str(msg.get("by") or "ui")[:20])
@@ -605,6 +610,13 @@ class Session:
             except RuntimeError as e:
                 await self.send({"type": "error", "message": str(e)})
                 return
+            if started and msg.get("voice"):
+                # plan item 157 (2026-12-01): the stored goal is the words without VOICE_HINT, so this marks the request
+                # as spoken; syrax.style reads it (live talk is known by its "live-" session already)
+                try:
+                    await journal.record("task.voice", {"via": "ws"}, task_id=started)
+                except JournalError:
+                    pass
             if started is None:  # another task started while this one waited
                 await self.send({"type": "notice", "text": "Already executing. Stop it first."})
                 return

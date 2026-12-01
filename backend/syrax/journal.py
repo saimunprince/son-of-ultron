@@ -2350,6 +2350,22 @@ class Journal:
             ).fetchall()
         return [{"ts": r["updated"], "user": r["goal"], "reply": r["result"]} for r in reversed(rows)]
 
+    def human_messages(self, n: int = 40, since: Optional[float] = None) -> List[dict]:
+        """The human's last `n` requests (conversation tasks, whatever their outcome), oldest first, each with
+        `voice`: asked in live talk (session "live-...") or marked `task.voice` by the server. Plan item 157
+        (2026-12-01): the evidence syrax.style adapts the reply style from; the goal is the masked copy of what
+        the human said, never the hint the server appends to it."""
+        n = max(1, min(int(n), 200))
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT t.task_id, t.goal, t.created, t.session_id, EXISTS (SELECT 1 FROM events e WHERE e.task_id=t.task_id "
+                "AND e.type='task.voice') AS marked FROM tasks t WHERE t.kind='conversation'"
+                + (" AND t.created>?" if since else "") + " ORDER BY t.created DESC LIMIT ?",
+                ((since, n) if since else (n,)),
+            ).fetchall()
+        return [{"task_id": r["task_id"], "text": r["goal"], "ts": r["created"],
+                 "voice": bool(r["marked"]) or str(r["session_id"] or "").startswith("live-")} for r in reversed(rows)]
+
     def presentation_stats(self, since: Optional[float] = None) -> Dict[str, dict]:
         """Per kind: how many elements were shown, how many a human dismissed and how fast,
         how many expired or were replaced. Evidence for the presentation engine's preferences."""
