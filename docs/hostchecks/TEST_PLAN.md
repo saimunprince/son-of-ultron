@@ -30,12 +30,14 @@ need to say more.
 
 ## This round
 
-Updated on the main PC with every push that needs a check here. Last update: 2026-11-25, after the Windows report 2d4f3e9.
+Updated on the main PC with every push that needs a check here. Last update: 2026-12-01, after the Windows report 6718b10.
 
-- The gate on bc86d98 failed only `test_pasted_text.py::test_the_brain_is_told_where_the_long_message_is` (a POSIX
-  separator in the test); the test now normalises the separator. Confirm the gate is GREEN on Windows.
-- New since then, check they pass here: `test_paths_note.py` (the prompt names where code runs and the project root),
-  `test_gpu_fallback.py` (no nvidia-smi falls through to the PowerShell GPU check), `test_review_whole.py`,
-  `test_phone_playing.py`, and `test_brains.py::test_fit_request_clips_the_task_request_last`.
-- Run `python -c "from syrax import sysinfo; print(sysinfo.gpu())"` from `backend` with the venv python and report
-  the result: on this PC it should name the GPU through PowerShell, not return nothing.
+- The gate on e0fe925 failed only `test_background_lane.py::test_background_writes_stay_in_their_own_folder`: its
+  setup made a symlink, which Windows refuses without admin rights or Developer Mode. The test now falls back to a
+  directory junction. Confirm the gate is GREEN; if the test fails at `"out/x.md"`, the background lane does not see
+  through junctions on Windows: report that, it is a real finding.
+- New since 11-26, check they pass here: `test_vendored_packages.py` (S10: installs and vendored packages refused;
+  the Landlock part skips on Windows), `test_release_check.py` (F12: the runtime check after an own release),
+  `test_patch_new_file_plus.py`, `test_workspace_basenames.py`, `test_rename_check.py`, `test_screen_tree.py`.
+- Run `python -c "from syrax import verify; print({k: len(v) for k, v in verify.installed_packages().items()})"` from
+  `backend` with the venv python and report it: the S10 package baseline must find the Windows venv's site-packages.

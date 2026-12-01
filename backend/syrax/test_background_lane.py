@@ -111,14 +111,26 @@ def test_background_writes_stay_in_their_own_folder(root, tmp_path):
     folder = root / "bg-1"
     folder.mkdir(parents=True)
     (root / "bg-2").mkdir()
-    os.symlink(tmp_path, folder / "out")
+    # Windows 2026-12-01 (hostcheck on e0fe925): a symlink needs admin rights or Developer Mode (WinError 1314);
+    # a directory junction does not, and leads out of the folder just the same. Neither: that one case is not tried.
+    linked = True
+    try:
+        os.symlink(tmp_path, folder / "out")
+    except OSError:
+        try:
+            import _winapi
+
+            _winapi.CreateJunction(str(tmp_path), str(folder / "out"))
+        except (ImportError, OSError):
+            linked = False
 
     def write(path, write_root=folder):
         return P.decide(P.classify("background_write", {"path": path, "content": "x"}), P.BACKGROUND_KIND, "", write_root=write_root)
 
     assert write("notes/a.md").action == "allow"
     assert write(str(folder / "b.md")).action == "allow"
-    for bad in ("../bg-2/x.md", str(root / "bg-2" / "x.md"), str(tmp_path / "x.md"), "out/x.md", "/etc/passwd", ""):
+    for bad in ("../bg-2/x.md", str(root / "bg-2" / "x.md"), str(tmp_path / "x.md"), "/etc/passwd", "",
+                *(["out/x.md"] if linked else [])):
         assert write(bad).action == "refuse", bad
     assert write("a.md", write_root=None).action == "refuse"
     assert write("a.md", write_root=tmp_path).action == "refuse"  # a root outside BACKGROUND_ROOT is no folder at all
