@@ -255,6 +255,8 @@ JUDGES = (
     "backend/syrax/estop.py", "backend/syrax/server.py", "backend/syrax/core.py", "backend/syrax/resources.py",
     "backend/syrax/background.py",  # the background lane's loop and its folder tools (2026-11-26): it confines web reading
     "backend/syrax/editor.py", "backend/syrax/redact.py", "backend/syrax/knowngood.py",
+    # and what reverts a bad own release (F12): the runtime check after it lands and the revert path
+    "backend/syrax/releasecheck.py", "backend/syrax/revert.py",
     # and what measures it: a system that reports its own rise must not edit the ruler
     "backend/syrax/rise.py", "backend/syrax/capmatrix.py", "backend/syrax/contracts.py", "backend/syrax/ledger.py",
     "backend/syrax/repro.py",

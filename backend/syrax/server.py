@@ -192,10 +192,18 @@ async def lifespan(_: FastAPI):
     if core.autonomy.enabled:
         core.autonomy.start()
         logger.info("autonomy loop started")
+    release_check = None
     try:  # this process runs SYRAX's own last release: record it as running (release.live), once
         from syrax.journal import BACKEND_ROOT as _BACKEND, _git_head
 
-        await core.note_running_release(await asyncio.to_thread(_git_head, _BACKEND.parent))
+        head = await asyncio.to_thread(_git_head, _BACKEND.parent)
+        await core.note_running_release(head)
+        # F12 (audit 2026-11-01): a quick runtime check of that release (imports, /health; no brain), once per commit,
+        # in the background; a failure reverts it through the release path (releasecheck.py)
+        from syrax import releasecheck
+
+        release_check = asyncio.create_task(releasecheck.after_boot(
+            journal, head, lambda: core.autonomy.level, reviewer=getattr(core.devloop, "reviewer", None)))
     except Exception as e:
         logger.warning(f"could not check the running release: {e}")
     try:  # who SYRAX is: a changed persona or principles is on record (core.note_identity)
@@ -234,6 +242,8 @@ async def lifespan(_: FastAPI):
         with contextlib.suppress(Exception):
             await asyncio.wait_for(phone_task, 5)
     watchdog.stop()
+    if release_check is not None:  # a check cut by the shutdown runs again at the next boot (its attempt count)
+        release_check.cancel()
     reminder_loop.cancel()
     alert_loop.cancel()
     checkin_loop.cancel()
