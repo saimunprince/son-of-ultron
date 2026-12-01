@@ -30,7 +30,7 @@ need to say more.
 
 ## This round
 
-Updated on the main PC with every push that needs a check here. Last update: 2026-12-01, after the Windows report 6718b10.
+Updated on the main PC with every push that needs a check here. Last update: 2026-12-01, S11 (Windows skill-test confinement) added.
 
 - The gate on e0fe925 failed only `test_background_lane.py::test_background_writes_stay_in_their_own_folder`: its
   setup made a symlink, which Windows refuses without admin rights or Developer Mode. The test now falls back to a
@@ -48,3 +48,8 @@ Updated on the main PC with every push that needs a check here. Last update: 202
   an answer), and `backend\config` no longer holds those files. Report only file names and yes/no: never open, print
   or copy the contents of any key or token file. New tests to check: `test_secrets_folder.py` (the Landlock parts skip
   on Windows).
+- S11: a skill's tests now run at Low integrity on Windows (`backend/syrax/_winconfine.py`). Run
+  `python -m pytest -q syrax/test_winconfine.py` from `backend` with the venv python: on Windows nothing may skip, and
+  `test_low_integrity_writes_only_the_labelled_folder` must print nothing but a pass. If it fails, report its output
+  (it holds only `ok` / `denied` words and a Windows error, no secrets). Then ask SYRAX for one small new skill (for
+  example "make a skill that counts words in a text") and report whether it ends VERIFIED.

@@ -250,6 +250,7 @@ JUDGES = (
     "backend/syrax/tools.py", "backend/syrax/_pyexec_child.py", "backend/syrax/review.py",  # _pyexec_child installs the guard in every python_execute worker
     "backend/syrax/_skill_child.py",  # and in every skill call's process (skills.IsolatedSkill)
     "backend/syrax/_confine.py",  # the kernel boundary (Landlock, rlimits, process group) around SYRAX's own code
+    "backend/syrax/_winconfine.py",  # its Windows counterpart for skill tests: Low integrity, a job (audit S11)
     "backend/syrax/paths.py",  # where the secrets live, outside every read grant of own code (2026-12-01)
     # and the operator's controls (audit 2026-10-28): the emergency stop, the socket that carries stop / estop /
     # autonomy, the core that refuses self-started work and cancels, the resource gate, the isolation redirect,

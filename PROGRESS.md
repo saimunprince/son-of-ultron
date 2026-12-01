@@ -14,6 +14,14 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-01, later: S11, skill tests confined on Windows
+
+- **S11 closed (audit P2):** on Windows a skill's tests ran with no kernel boundary, because Landlock is Linux only.
+  They now run at Low integrity inside a kill-on-close Job Object (`_winconfine.py`, standard library only): they can
+  write only the skill's folder and their own TMP, cannot read the secrets folder, and a timeout ends the whole test
+  tree. Reading the rest of the disk and the network stay open on Windows (Landlock limits both on Linux). The real
+  boundary is proven by `test_winconfine.py` on the Windows PC in the next round; `_winconfine.py` is a judge.
+
 ### 2026-12-01: two audit items closed, quality run #43
 
 - **The keys left the repository (audit P1 "reading in the gate" closed):** the brain keys, the UI / phone / portal
@@ -1158,14 +1166,14 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
 - **Known limits:**
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.
-  - S11 from the 11-01 audit (unconfined skill tests on Windows: needs a Job Object or a restricted token).
+  - Windows skill tests (S11): Low integrity limits writes and the keys, not other reads or the network.
 - **Watching:**
   - CPU heat during long runs: heavy runs wait for the CPU to go below 65 °C.
 
 ## Next
 
 1. Watch the first runtime checks of SYRAX's own releases in the journal (`release.checked`).
-2. Remaining P2: S11 (Windows skill-test confinement), a design step of its own.
+2. Windows round: `test_winconfine.py` must pass on the Windows PC (the real Low-integrity boundary).
 3. Open P1: SEC-F1, the UI's Origin trust (a secret only the human's browser holds): the owner's design decision.
 3. Watch the first capability gaps SYRAX finds on its own, and the first automatic skill repairs, now that real use
    is measured over the skill's whole record.

@@ -319,15 +319,23 @@ def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
 
     readable = [*_tools.read_roots(), str(skill_dir), str(skill_dir.parent), str(skill_dir.parent.parent), tmp, guard.SITE_DIR]
     before = _source_hash(skill_dir)
+    # Audit 2026-11-01 (S11): Windows has no Landlock, so _confine.wrap left the run unconfined there. It now runs at
+    # Low integrity in a kill-on-close job (syrax._winconfine): it may write only the skill's folder and its TMP, and
+    # may not read the secrets folder. A no-op off Windows.
+    from syrax import _winconfine
+
+    if _winconfine.available():
+        env["TEMP"] = env["TMP"] = tmp
+    cmd = _confine.wrap([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(skill_dir),
+                         str(skill_dir / "test_skill.py")], [skill_dir, tmp], readable=readable,
+                        listable=_tools.list_roots(), tcp_connect=_tools.OWN_TCP_PORTS)
     try:
-        proc = subprocess.run(
-            # --rootdir: pytest lists every folder between its rootdir and the test; under %TEMP% that
-            # once tripped over a Chrome temp folder vanishing mid-listing (2026-10-12) and failed good skills
-            _confine.wrap([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(skill_dir),
-                           str(skill_dir / "test_skill.py")], [skill_dir, tmp], readable=readable,
-                          listable=_tools.list_roots(), tcp_connect=_tools.OWN_TCP_PORTS),
-            cwd=str(BACKEND_ROOT), capture_output=True, text=True, timeout=timeout, env=env,
-        )
+        with _winconfine.boundary([skill_dir, tmp]):
+            proc = subprocess.run(
+                # --rootdir: pytest lists every folder between its rootdir and the test; under %TEMP% that
+                # once tripped over a Chrome temp folder vanishing mid-listing (2026-10-12) and failed good skills
+                _winconfine.wrap(cmd), cwd=str(BACKEND_ROOT), capture_output=True, text=True, timeout=timeout, env=env,
+            )
     except subprocess.TimeoutExpired:
         shutil.rmtree(tmp, ignore_errors=True)
         return {"status": "FAILED", "stage": "test", "evidence": f"tests timed out after {timeout}s", "passed": 0, "failed": 0, "ms": int((time.monotonic() - started) * 1000)}
