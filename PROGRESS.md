@@ -14,6 +14,21 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-01, night: the last three plan items (owner: "kore felo")
+
+- **Reply style adapts (157):** SYRAX learns how long its replies should be from the owner's own messages (their
+  length, and corrections like "choto kore" or "explain more") and keeps voice replies speakable. The persona and
+  rules never change; a preference stored in memory always wins. Each change is journaled (`style.adapted`); "reset
+  style" starts it over and `SYRAX_STYLE_ADAPT=0` turns it off.
+- **Watch mode (204):** "watch me" / "camera on" keeps the webcam open, off by default and only by the owner's own
+  command. It keeps only three facts per frame (a face, motion, and a palm over the lens, which stops SYRAX
+  speaking); frames are never saved or sent anywhere. A red "CAMERA ON" badge shows in the UI (a click turns it
+  off); it stops after 30 min, at E-STOP and at shutdown. The desktop HUD does not act on the hush yet.
+- **Sensor fusion (206):** `attention.py` combines keyboard/mouse idle time (GNOME on Linux, GetLastInputInfo on
+  Windows), the last message to SYRAX and the camera into active / idle / away. A proactive check-in that is ready
+  while the owner is away now waits and is said when they come back. `/health` shows the state.
+- The plan has no MISSING item left.
+
 ### 2026-12-01, evening: no window at Windows boot
 
 - **Windows login start opens nothing:** the owner did not want a separate window at every boot. A Windows login
@@ -1168,7 +1183,7 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Review the protected files:** `agent.py` and `brains.py` were changed on 10-30 and 10-31 under "sob koro",
     before the mission named them protected (later changes were approved).
   - **Offline Bengali speech:** `SYRAX_WHISPER_MODEL=small`, a 460 MB download.
-  - **3 plan items:** personality adaptation, visual tracking and sensor fusion.
+  - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.

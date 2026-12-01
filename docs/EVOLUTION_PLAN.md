@@ -25,6 +25,7 @@ Paths are under `backend/syrax/` unless shown otherwise. Tests sit beside the mo
 
 The counts are taken from the tables below, one status per item, as mapped on 2026-10-30. After the build of 2026-10-30 (all waves; owner decisions taken):
 **149 EXISTS, 110 PARTIAL, 3 MISSING (all waiting for the owner), 22 out of scope, 16 decided against.**
+On 2026-12-01 the owner approved the last 3 (157, 204, 206): **152 EXISTS, 110 PARTIAL, 0 MISSING.**
 
 **What is strong:** the journal and recovery, the permissions and kernel boundary, honesty checks on answers,
 emergency stop and budgets, the release gate with red-test proof, skill versioning and rollback, and knowledge with
@@ -235,7 +236,7 @@ provenance and freshness.
 | 154 | Identity continuity | EXISTS (wave 1: identity audit, test_identity_audit) | selfmodel.identity, fixed persona | **wave 1** (identity audit) |
 | 155 | Personal history | EXISTS | journal, archive lineage, rise (test_archive) | — |
 | 156 | Value representation | PARTIAL | PRINCIPLES prose + permission code | — |
-| 157 | Personality adaptation | MISSING (owner's decision, docs/MISSING_ITEMS_2026-10-31.md) | static persona | owner's choice |
+| 157 | Personality adaptation | EXISTS (2026-12-01, owner approved: style.py adapts reply length and speakable replies from the human's own messages, never the persona; stored preferences win; `reset style`, SYRAX_STYLE_ADAPT=0) | — | — |
 | 158 | Self-narrative | PARTIAL | rise/ledger/devlog | — |
 | 159 | Identity conflict detection | EXISTS (wave 1: identity.changed at boot, test_identity_audit) | — | **wave 1** |
 | 160 | Identity-change auditing | EXISTS (wave 1: prompt.py a judge, test_identity_audit) | prompt.py not a judge, no event | **wave 1** |
@@ -297,9 +298,9 @@ evidence for. If the owner later asks for it, the design above stands.
 | 201 | Visual perception | PARTIAL (screenshots on Linux via the GNOME portal, test_linux_screenshot; no OCR without tesseract) | screenshots, camera.py, image brains (test_camera) | OCR is Windows-only |
 | 202 | Auditory perception | PARTIAL | voice.py transcribe (test_voice) | speech only |
 | 203 | Speech understanding | EXISTS | whisper/Groq transcribe, live.py (test_voice, test_live) | — |
-| 204 | Visual tracking | MISSING (owner's decision: an always-on camera; OpenCV is already installed) | camera.py takes one photo | — |
+| 204 | Visual tracking | EXISTS (2026-12-01, owner approved: watch.py, off by default, only the human's "watch me"; face, motion and a palm-over-the-lens hush; frames never stored; 30 min auto-off) | — | — |
 | 205 | Scene understanding | PARTIAL | images to multimodal brains | — |
-| 206 | Sensor fusion | MISSING (owner's decision, as 204) | — | — |
+| 206 | Sensor fusion | EXISTS (2026-12-01: attention.py fuses input idle, the last word to SYRAX and the camera into active / idle / away; check-ins wait while away) | — | — |
 | 207 | Temporal perception | EXISTS | clock, durations (test_clock_honesty) | — |
 | 208 | Spatial grounding | PARTIAL (click at coordinates on Linux, test_linux_input; finding text on screen needs OCR) | sight.py (Windows) | **wave 3** |
 | 209 | Perception uncertainty | PARTIAL | sight candidates | — |
