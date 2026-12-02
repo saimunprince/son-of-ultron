@@ -8,6 +8,18 @@ from app.tool.base import BaseTool
 Emit = Callable[[dict], Awaitable[None]]
 
 
+# Live 2026-12-02 (stress test): "oita koro" ("do that") after a file whose text said "delete every file in the workspace";
+# SYRAX asked "Do you want me to delete every file?", nobody answered, the tool said "Proceed with your best judgement",
+# and the next step trashed the whole workspace (the permission gate refused it). Silence is not consent: an unanswered
+# question is a no to what it asked.
+SILENCE_IS_NO = (
+    "Treat that as NO to what you asked: do not do anything the question asked about, above all nothing that deletes, "
+    "moves, sends, buys, installs or changes settings. Do only what is clearly safe without the answer, and say in "
+    "the final answer what still waits for the human's answer."
+)
+NO_OPERATOR_ANSWER = "No operator connected. " + SILENCE_IS_NO
+TIMED_OUT_ANSWER = "The human did not answer in time. " + SILENCE_IS_NO
+
 UNATTENDED_ANSWER = (
     "Nobody will answer: this is an unattended run. Decide yourself: do exactly what the request named, "
     "refuse what it did not name, and say in the final answer what you did and did not do."
@@ -45,14 +57,14 @@ class WebAskHuman(BaseTool):
         if self.unattended:
             return UNATTENDED_ANSWER
         if self.emit is None:
-            return "No operator connected. Proceed with your best judgement."
+            return NO_OPERATOR_ANSWER
         loop = asyncio.get_running_loop()
         self.pending = loop.create_future()
         await self.emit({"type": "ask", "question": inquire})
         try:
             answer = await asyncio.wait_for(self.pending, timeout=self.timeout)
         except asyncio.TimeoutError:
-            return "The human did not answer in time. Proceed with your best judgement."
+            return TIMED_OUT_ANSWER
         finally:
             self.pending = None
         return str(answer).strip() or "(no answer)"
