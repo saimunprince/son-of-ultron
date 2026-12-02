@@ -18,3 +18,12 @@ def test_the_long_message_note_says_never_retype_it():
 
 def test_a_reminders_words_stay_the_humans():
     assert "never translated" in RemindTool().parameters["properties"]["text"]["description"]
+
+
+def test_a_banglish_request_full_of_code_words_is_banglish():
+    q = ("workspace/pagol/slow.py e emon script likho jeta 1 theke 5 print kore, prottek ta 1 second por por, tarpor "
+         "chaliye output dekhao. 3 second por bondho kore dio")
+    assert claims.banglish(q)
+    for en in ("Write a script that prints 1 to 5 and run it, then show the output.",
+               "Please summarize the README and list the open issues in the tracker for me."):
+        assert not claims.banglish(en)

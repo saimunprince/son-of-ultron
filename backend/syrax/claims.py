@@ -905,16 +905,22 @@ BANGLISH_WORDS = frozenset(
     "ekhon aj ajke ei oi eta ota sob kichu khub valo bhalo jodi tahole kintu theke diye jonno moto "
     "ekta duita baki cholche chalao chalu dekho dekhao lagbe parbe paro pari jano jani naki "
     # live 2026-12-02: "2 er 10 ghat koto?" (two to the tenth) was taken for English
-    "er ghat gun bhag jog biyog holo chilo chhilo kon kar kake gulo gula jabe mone rakho priyo bujhte bujhso".split())
+    "er ghat gun bhag jog biyog holo chilo chhilo kon kar kake gulo gula jabe mone rakho priyo bujhte bujhso "
+    # live 2026-12-02, round 4: a Banglish request full of code words ("slow.py e emon script likho ...") was English
+    "likho lekho emon jeta jodi prottek protti tarpor chaliye chalaw bondho dio diyo porjonto dhore puro shesh "
+    "kina ekhono kivabe ar".split())
 LANG_ASK_BANGLISH = ("The human wrote in Banglish (Bengali in Latin letters). Give the same answer again in Banglish: "
                      "keep code, file names, commands, numbers and technical terms as they are. Reply with that and nothing else.")
 
 
 def banglish(text: str, share: float = 0.25, hits: int = 2) -> bool:
     """Whether `text` is Bengali written in Latin letters: at least `hits` distinct Banglish words that make up at
-    least `share` of its words."""
+    least `share` of its words. Five distinct Banglish words are Banglish whatever their share (2026-12-02: file names,
+    code and English terms in a Banglish request drowned its share)."""
     words = re.findall(r"[a-z]+", (text or "").lower())
     found = [w for w in words if w in BANGLISH_WORDS]
+    if share >= 0.25 and hits >= 2 and len(set(found)) >= 5:
+        return True
     return bool(words) and len(set(found)) >= hits and len(found) / len(words) >= share
 
 
