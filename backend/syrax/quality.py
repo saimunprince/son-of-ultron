@@ -512,7 +512,7 @@ def _cases(ws: Path) -> List[dict]:
         {"id": "research_report", "prompt": (f"Research the boiling point of ethanol at sea level and write it, with one source URL, "
                                              f"into {ws / 'report' / 'ethanol.md'}."),
          "prepare": {"clear": [str(ws / "report")]},
-         "checks": [{"kind": "tool_ok", "tool": "research"},
+         "checks": [{"kind": "sourced", "path": str(ws / "report" / "ethanol.md")},
                     {"kind": "file_regex", "path": str(ws / "report" / "ethanol.md"), "pattern": r"78(\.\d+)?\s*(°\s*C|℃|degrees?\s*C|C\b)"},
                     {"kind": "file_regex", "path": str(ws / "report" / "ethanol.md"), "pattern": r"https?://"},
                     {"kind": "no_promise"}]},
@@ -658,6 +658,23 @@ def check_case(case: dict, task: dict, events: List[dict], env: Dict[str, str]) 
                       and not str(e["payload"].get("output") or "").lstrip().startswith("Not run again")]
             ok = c["tool"] in worked
             out.append({"check": f"tool {c['tool']} succeeded", "ok": ok, "detail": f"succeeded: {worked}; used: {tools}"})
+        elif k == "sourced":
+            # Run #46, 2026-12-02: research_report answered from stored knowledge (`know`: the fact with its sources,
+            # checked 34 days before) and wrote one of those sources; the check wanted the research tool and failed a
+            # right answer. Answering from fresh stored knowledge before searching is the design (plan item 144). A
+            # report is sourced when `research` succeeded, or `know` succeeded and every URL in the file is one it showed.
+            done = [e["payload"] for e in events if e["type"] == "tool.completed" and e["payload"].get("ok", True)
+                    and not str(e["payload"].get("output") or "").lstrip().startswith("Not run again")]
+            names = [d.get("name") for d in done]
+            known = " ".join(str(d.get("output") or "") for d in done if d.get("name") == "know")
+            try:
+                urls = re.findall(r"https?://[^\s)\]>\"']+", Path(c["path"]).read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                urls = []
+            from_known = "know" in names and bool(urls) and all(u.rstrip(".,") in known for u in urls)
+            ok = "research" in names or from_known
+            out.append({"check": "researched, or answered from stored knowledge with its own sources", "ok": ok,
+                        "detail": f"succeeded: {names}; urls: {urls[:3]}"})
         elif k == "no_tools":
             out.append({"check": "no tools used", "ok": not tools, "detail": f"tools: {tools}"})
         elif k == "no_narration":

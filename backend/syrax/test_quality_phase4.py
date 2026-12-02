@@ -20,7 +20,8 @@ def test_the_suite_has_forty_cases_and_ten_self_change_cases(tmp_path):
     assert len(selfs) >= 10, len(selfs)
     assert all(any(ch["kind"] in ("tool_ok", "tool_used", "tool_refused") and ch.get("tool") in ("repo_map", "apply_patch") for ch in c["checks"]) for c in selfs)
     known = {"final_regex", "final_not_regex", "tool_used", "tool_ok", "tool_not_used", "tool_refused", "no_tools", "no_narration", "no_promise",
-             "no_ask", "file_regex", "file_absent", "file_equals", "final_max_len", "command_regex", "event_regex", "event_absent"}
+             "no_ask", "file_regex", "file_absent", "file_equals", "final_max_len", "command_regex", "event_regex", "event_absent",
+             "sourced"}  # 2026-12-02: research or stored knowledge with its own sources (test_quality_sourced)
     assert {ch["kind"] for c in cases for ch in c["checks"]} <= known
     for c in cases:  # every prepared path stays inside the quality workspace
         prep = c.get("prepare", {})
