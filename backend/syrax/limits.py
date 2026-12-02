@@ -301,11 +301,14 @@ RESEARCHED_FOR_S = 90 * 86400.0
 
 
 def researched_subjects(journal: Journal, now: Optional[float] = None) -> set:
-    """Known limitations a DONE objective already researched in the last RESEARCHED_FOR_S."""
+    """Known limitations an objective already researched (DONE) or tried and gave up on (BLOCKED) in the last
+    RESEARCHED_FOR_S. Live 2026-12-02 (triage of 36 BLOCKED objectives): "echo cancellation is the browser's" and
+    "OpenManus core: no callbacks" were blocked, then offered again the next week, twice each; a documented limit
+    research did not move stays put until the window ends."""
     since = (now or time.time()) - RESEARCHED_FOR_S
     return {((o.get("evidence") or {}).get("limitation") or {}).get("subject")
             for o in journal.objectives_since(since, limit=2000)
-            if o.get("status") == "DONE" and str(o.get("key") or "").startswith("limit:known_limitation:")} - {None}
+            if o.get("status") in ("DONE", "BLOCKED") and str(o.get("key") or "").startswith("limit:known_limitation:")} - {None}
 
 
 # A reworded subject is still the subject already researched. Live 2026-10: objective 311 repeated 268 (the
