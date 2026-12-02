@@ -2,11 +2,47 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-01 10:29 +0600 by `python -m syrax.devlog` at commit `b929048`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-02 11:34 +0600 by `python -m syrax.devlog` at commit `3d9ed88`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-02
+
+- Tasks: 21 finished, 0 failed (755 journal events).
+- Objectives closed: 1
+  - #100 My biggest measured limitation right now: 171 of 514 brain calls in the last 24 h failed o
+- Incidents: claims sent back 1.
+- Commits by its maintainers: 3
+  - `3d9ed88` docs(progress): stress test day, first fixes
+  - `1bd7e9e` fix(memory): a Banglish or Bengali "remember" keeps the human's word; colour and color are one subje
+  - `a1f37bc` fix(ask): a question nobody answers is a no to what it asked
 
 ## 2026-12-01
 
-- Tasks: 0 finished, 0 failed (17 journal events).
+- Tasks: 138 finished, 0 failed (4629 journal events).
+- Quality run #45: 94.0 % of 67 cases; failed: self_patch_with_test, self_patch_docs, deep_rename_api, deep2_spec_from_tests.
+- Incidents: rollbacks 9, restarts 4.
+- Commits SYRAX made to itself: 2
+  - `fcee1bd` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `17a5b99` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
+- Commits by its maintainers: 19
+  - `0daf992` docs(progress): quality run #44, 94.0 %
+  - `0f5e48c` fix(watch): the HUD hushes too, and the camera action takes a frame from watch mode
+  - `3c2036e` test(watch): sensor fusion may read watch.latest(), nothing else
+  - `fdb4e23` docs(progress): the last three plan items built (157, 204, 206)
+  - `0d760e2` feat(watch): watch mode keeps only face, motion and a palm-over-the-lens hush (plan 204)
+  - `d417eda` feat(style): the reply style adapts to how the human talks (plan item 157)
+  - `5244d7d` feat(attention): fuse input idle, the last word to SYRAX and the camera; check-ins wait while the hu
+  - `564d9f8` docs(progress): no window at Windows boot
+  - `18015c0` fix(launcher): a Windows login start opens no window; SYRAX runs in the background
+  - `9482633` fix(security): skill tests on Windows run at Low integrity in a kill-on-close job (audit S11)
+  - `396209f` docs(progress): the keys left the repository
+  - `3eedc16` fix(security): the keys live outside the repository; the gate reads everything but them
+  - `1aaa99e` docs(progress): Windows check on e0fe925
+  - `2ab25a2` test(background): a directory junction where Windows refuses a symlink; TEST_PLAN round for 12-01
+  - `6718b10` hostcheck: Windows 11 on e0fe925
+  - `e0fe925` docs(progress): S10 and F12 closed, quality run #43
+  - `e4195ba` syrax: runtime check of a landed own release, reverted through the release path on failure (F12)
+  - `92af3a0` fix(release): close S10, packages vendored through tests
+  - `f43e672` fix(selfedit): an unmarked line in a new file's hunk is an added line
 
 ## 2026-11-28
 
@@ -284,7 +320,7 @@ Generated 2026-12-01 10:29 +0600 by `python -m syrax.devlog` at commit `b929048`
 
 ## 2026-11-01
 
-- Tasks: 221 finished, 1 failed (5601 journal events).
+- Tasks: 221 finished, 1 failed (5399 journal events).
 - Objectives closed: 4
   - #44 My biggest measured limitation right now: Experiments + benchmarks: quality suite: 67 case
   - #45 My biggest measured limitation right now: SyraxAgent: max_steps 20 (30 for an own code cha
@@ -324,7 +360,7 @@ Generated 2026-12-01 10:29 +0600 by `python -m syrax.devlog` at commit `b929048`
 
 ## 2026-10-31
 
-- Tasks: 98 finished, 1 failed (3324 journal events).
+- Tasks: 98 finished, 1 failed (1838 journal events).
 - Objectives closed: 4
   - #40 My biggest measured limitation right now: Presentation engine: the stage is restored after
   - #41 My biggest measured limitation right now: Experiments + benchmarks: performance gate is op
@@ -361,7 +397,7 @@ Generated 2026-12-01 10:29 +0600 by `python -m syrax.devlog` at commit `b929048`
 
 ## 2026-10-30
 
-- Tasks: 116 finished, 0 failed (4285 journal events).
+- Tasks: 116 finished, 0 failed (2532 journal events).
 - Objectives closed: 12
   - #25 My biggest measured limitation right now: skill `flight_search` v1 failed 12 of 15 real us
   - #-9999879 Build the feature 'Largest files and disk usage' ('What is filling my disk?') How: a read-
@@ -403,7 +439,7 @@ Generated 2026-12-01 10:29 +0600 by `python -m syrax.devlog` at commit `b929048`
 
 ## 2026-10-29
 
-- Tasks: 145 finished, 2 failed (4440 journal events).
+- Tasks: 145 finished, 2 failed (3605 journal events).
 - Objectives closed: 26
   - #-9999673 Verify that the `github_search` tool works on this machine by calling it with a harmless, 
   - #-9999670 My biggest measured limitation right now: Autonomous development loop: repro hunts start o
