@@ -481,6 +481,16 @@ class MemoryStore:
                 continue
         return out
 
+    def _history_said(self) -> List[str]:
+        """What the human said in the legacy history.jsonl (syrax.style's evidence before the journal has any)."""
+        out = []
+        for ln in self._history_lines()[-MAX_HISTORY:]:
+            try:
+                out.append(str(json.loads(ln).get("user") or ""))
+            except (ValueError, AttributeError):
+                continue
+        return out
+
     def clear_history(self) -> None:
         with self._lock:
             _atomic_write(self.history_file, "")
@@ -514,6 +524,16 @@ class MemoryStore:
                 "RECENT CONVERSATIONS (previous sessions, oldest first):\n"
                 + "\n".join(f"- Human: {r['user'][:200]}\n  SYRAX: {r['reply'][:200]}" for r in recent)
             )
+        # Plan item 157 (2026-12-01): the reply style adapted from how the human talks (syrax.style); the stored
+        # preferences above win over it. Here because this block is in every prompt and agent.py is owner-protected.
+        try:
+            from syrax import style
+
+            block = style.prompt_block(style.current(facts, fallback=self._history_said))
+            if block:
+                parts.append(block)
+        except Exception:  # the style is a nicety, never a reason for the prompt to fail
+            pass
         parts.append(
             "MEMORY RULES: When the human shares a lasting fact about themselves (name, preferences, "
             "projects, people, routines, how they want you to behave), call `remember` with one short "

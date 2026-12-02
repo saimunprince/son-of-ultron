@@ -4,7 +4,7 @@ The short, current page: where SYRAX stands now, what was done, what is next. Up
 Detail lives in [docs/AUDIT_2026-10-28.md](docs/AUDIT_2026-10-28.md) (findings and the open list), the commit
 messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
-## Now (2026-11-26, +0600)
+## Now (2026-12-01, +0600)
 
 - **Stage:** a day of live and stress testing: about 100 requests in 12 rounds plus a stress run, a load test and a
   multi-file project. Every bug found was fixed, gated GREEN and pushed (see Done, 2026-11-05 onward).
@@ -13,6 +13,67 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-01, late night: watch mode's two gaps closed
+
+- **The desktop HUD hushes too:** a palm over the lens now stops the HUD's voice as well (both its Kokoro voice and
+  the browser voice), not only the browser UI's.
+- **Quality run #44: 94.0 % (63/67), +1.5 pp over #43**, the first with the adapted reply style in the prompt: no
+  false refusal. The four misses are the long self-patch and deep project cases, where a slow brain ran out of time
+  (`self_patch_with_test` spent 240 s on two failed patches).
+- **"Look at me" works in watch mode:** while watch mode holds the camera, the one-photo camera action takes the
+  next frame from it instead of failing with "another app is using it". Only that request encodes a frame.
+
+### 2026-12-01, night: the last three plan items (owner: "kore felo")
+
+- **Reply style adapts (157):** SYRAX learns how long its replies should be from the owner's own messages (their
+  length, and corrections like "choto kore" or "explain more") and keeps voice replies speakable. The persona and
+  rules never change; a preference stored in memory always wins. Each change is journaled (`style.adapted`); "reset
+  style" starts it over and `SYRAX_STYLE_ADAPT=0` turns it off.
+- **Watch mode (204):** "watch me" / "camera on" keeps the webcam open, off by default and only by the owner's own
+  command. It keeps only three facts per frame (a face, motion, and a palm over the lens, which stops SYRAX
+  speaking); frames are never saved or sent anywhere. A red "CAMERA ON" badge shows in the UI (a click turns it
+  off); it stops after 30 min, at E-STOP and at shutdown.
+- **Sensor fusion (206):** `attention.py` combines keyboard/mouse idle time (GNOME on Linux, GetLastInputInfo on
+  Windows), the last message to SYRAX and the camera into active / idle / away. A proactive check-in that is ready
+  while the owner is away now waits and is said when they come back. `/health` shows the state.
+- The plan has no MISSING item left.
+
+### 2026-12-01, evening: no window at Windows boot
+
+- **Windows login start opens nothing:** the owner did not want a separate window at every boot. A Windows login
+  start now runs SYRAX in the background only; the HUD (`hud/SYRAX.cmd`) or the browser opens when asked.
+  `SYRAX_OPEN_UI=1` brings the old behaviour back; Linux and macOS are unchanged.
+
+### 2026-12-01, later: S11, skill tests confined on Windows
+
+- **S11 closed (audit P2):** on Windows a skill's tests ran with no kernel boundary, because Landlock is Linux only.
+  They now run at Low integrity inside a kill-on-close Job Object (`_winconfine.py`, standard library only): they can
+  write only the skill's folder and their own TMP, cannot read the secrets folder, and a timeout ends the whole test
+  tree. Reading the rest of the disk and the network stay open on Windows (Landlock limits both on Linux). The real
+  boundary is proven by `test_winconfine.py` on the Windows PC in the next round; `_winconfine.py` is a judge.
+
+### 2026-12-01: two audit items closed, quality run #43
+
+- **The keys left the repository (audit P1 "reading in the gate" closed):** the brain keys, the UI / phone / portal
+  tokens, the journal's chain key and the backups now live in `~/.local/share/syrax-secrets` (Windows:
+  `%LOCALAPPDATA%\syrax-secrets`), moved there once at start. The release gate, the preflight and SYRAX's own code
+  run with a Landlock read limit that leaves exactly that folder out: a confined test reading a key gets "permission
+  denied" while the home folder and the repository stay readable. Own work naming the folder is refused.
+- **Windows 11 check on e0fe925:** host check all as predicted; the gate blocked only by one test whose own setup
+  made a symlink, which Windows refuses without admin rights. The test now uses a directory junction there.
+- **Quality run #43: 92.5 % (62/67)**, no false refusal of SYRAX's own work this time. One failure, `self_patch_new`,
+  was a new file's diff with a line missing its "+": `apply_patch` now reads an unmarked line in a new file's hunk
+  as an added line.
+- **S10 closed, packages vendored through tests:** a gate test could install a package from PyPI into the tree
+  under test (tried in a confined probe), and nothing refused a `.dist-info`, `.pth`, `.so` or lockfile in a
+  release. Releases and skills now refuse vendored packages and install code (`pip install`, `uv pip`, `npm
+  install`, `ensurepip`, `site.addsitedir` ...), and the gate and the preflight fail if the installed packages
+  changed while tests ran. Dependencies stay the owner's decision.
+- **F12 finished, a runtime check after each own release:** when SYRAX boots into its own new commit it imports
+  every module the release changed and checks its own `/health`, within 150 s and with no brain call. A failure
+  reverts that release through the existing review path, at most once per commit and once per 6 hours; E-STOP or
+  a low autonomy level turn the revert into an alert. `releasecheck.py` and `revert.py` are now judges.
 
 ### 2026-11-26, later: quality run #35 follow-up
 
@@ -1132,17 +1193,18 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Review the protected files:** `agent.py` and `brains.py` were changed on 10-30 and 10-31 under "sob koro",
     before the mission named them protected (later changes were approved).
   - **Offline Bengali speech:** `SYRAX_WHISPER_MODEL=small`, a 460 MB download.
-  - **3 plan items:** personality adaptation, visual tracking and sensor fusion.
+  - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.
-  - S10 and S11 from the 11-01 audit (packages vendored through tests; unconfined skill tests on Windows).
+  - Windows skill tests (S11): Low integrity limits writes and the keys, not other reads or the network.
 - **Watching:**
   - CPU heat during long runs: heavy runs wait for the CPU to go below 65 °C.
 
 ## Next
 
-1. After the merge: restart SYRAX and run a full quality suite on the merged code, when the CPU is cool.
-2. Close the remaining P2 items (report, section 7), smallest first.
+1. Watch the first runtime checks of SYRAX's own releases in the journal (`release.checked`).
+2. Windows round: `test_winconfine.py` must pass on the Windows PC (the real Low-integrity boundary).
+3. Open P1: SEC-F1, the UI's Origin trust (a secret only the human's browser holds): the owner's design decision.
 3. Watch the first capability gaps SYRAX finds on its own, and the first automatic skill repairs, now that real use
    is measured over the skill's whole record.

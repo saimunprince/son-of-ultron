@@ -49,38 +49,53 @@ def candidate(journal: Journal) -> Optional[Dict[str, Any]]:
     return {**c, "run_id": now.get("id"), "delta": now.get("delta"), "pass_rate": now.get("pass_rate")}
 
 
+
 async def revert(journal: Journal, root: Path = BACKEND_ROOT.parent, gates: Optional[Callable] = None,
                  reviewer: Optional[Callable] = None) -> Dict[str, Any]:
     """Revert the candidate through the release path. Returns the release report, or {"outcome": "SKIPPED"}."""
-    from syrax.devloop import DevLoop, _git
-
     c = candidate(journal)
     if c is None:
         return {"outcome": "SKIPPED"}
-    root = Path(root)
     short = c["commit"][:12]
+    summary = (f"revert {short} ({c['summary'][:80]}): quality run #{c['run_id']} fell {c['delta']:+.1f} pp "
+               f"to {c['pass_rate']}%, and it was the only own code change since the run before")
+    return await revert_commit(journal, c["commit"], f"quality fell {c['delta']:+.1f} pp", summary, dict(PLAN),
+                               {"run_id": c["run_id"], "delta": c["delta"]}, root=root, gates=gates, reviewer=reviewer)
+
+
+async def revert_commit(journal: Journal, commit: str, cause: str, summary: str, plan: Dict[str, str],
+                        record: Dict[str, Any], root: Path = BACKEND_ROOT.parent, gates: Optional[Callable] = None,
+                        reviewer: Optional[Callable] = None) -> Dict[str, Any]:
+    """`git revert` of `commit` in an isolated worktree, released like any change: the full gate and a second brain's
+    review decide, and a held or failed revert changes nothing. Once per commit: the mark is set before anything
+    runs, so a restart in the middle never starts a second revert of the same commit. Journals release.reverted
+    {commit, **record, outcome, revert_commit, error}. Used for a quality regression (revert above) and for a failed
+    runtime check of a landed release (releasecheck.py)."""
+    from syrax.devloop import DevLoop, _git
+
+    root = Path(root)
+    short = commit[:12]
+    if journal.get_meta(f"release_revert:{short}"):
+        return {"outcome": "SKIPPED", "error": f"{short} was already reverted once"}
     journal.set_meta(f"release_revert:{short}", str(time.time()))
-    t = journal.start_task_sync(f"[MAINTENANCE] revert own release {short}: quality fell {c['delta']:+.1f} pp", kind="autonomous")
+    t = journal.start_task_sync(f"[MAINTENANCE] revert own release {short}: {cause}"[:200], kind="autonomous")
     dl = DevLoop(journal, root=root, gates=gates, task_id_provider=lambda: t, worktrees_dir=root / ".syrax" / "maintenance")
     dl.reviewer = reviewer
     report: Dict[str, Any]
     try:
         await asyncio.to_thread(dl.begin_task)
         wt = await asyncio.to_thread(dl.isolate, t)
-        r = await asyncio.to_thread(_git, ["revert", "--no-commit", c["commit"]], wt)
+        r = await asyncio.to_thread(_git, ["revert", "--no-commit", commit], wt)
         if r.returncode != 0:
             report = {"outcome": "FAILED", "error": f"git revert did not apply: {(r.stderr or r.stdout).strip()[:300]}"}
         else:
-            summary = (f"revert {short} ({c['summary'][:80]}): quality run #{c['run_id']} fell {c['delta']:+.1f} pp "
-                       f"to {c['pass_rate']}%, and it was the only own code change since the run before")
-            report = await dl.release(summary, dict(PLAN))
+            report = await dl.release(summary, dict(plan))
     except Exception as e:
         report = {"outcome": "FAILED", "error": f"{type(e).__name__}: {e}"[:400]}
     finally:
         await asyncio.to_thread(dl.discard)
-    await journal.record("release.reverted", {"commit": c["commit"], "run_id": c["run_id"], "delta": c["delta"],
-                                              "outcome": report.get("outcome"), "revert_commit": report.get("commit"),
-                                              "error": report.get("error")}, task_id=t)
+    await journal.record("release.reverted", {"commit": commit, **record, "outcome": report.get("outcome"),
+                                              "revert_commit": report.get("commit"), "error": report.get("error")}, task_id=t)
     if report.get("outcome") == "COMMITTED":
         text = f"Reverted {short}: {report.get('commit', '')[:12]}"
         await journal.record("final", {"text": text}, task_id=t)

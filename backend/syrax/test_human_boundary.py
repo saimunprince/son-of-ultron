@@ -34,6 +34,9 @@ def home(tmp_path, monkeypatch):
     except OSError as e:
         pytest.skip(f"this system cannot make symlinks: {e}")
     monkeypatch.setenv("HOME", str(h))
+    # the keys' folder (syrax.paths) is carved out of every grant; the suite's own lies in /tmp, which these tests
+    # expect granted whole, so here it is a folder that does not exist inside the sealed backend/config
+    monkeypatch.setenv("SYRAX_SECRETS_DIR", str(BACKEND_ROOT / "config" / "no-such-secrets"))
     monkeypatch.setattr(tools, "TASK_KIND", "conversation")
     monkeypatch.setattr(tools, "WRITE_ROOTS", ())
     return h

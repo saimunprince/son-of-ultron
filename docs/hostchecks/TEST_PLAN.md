@@ -30,12 +30,28 @@ need to say more.
 
 ## This round
 
-Updated on the main PC with every push that needs a check here. Last update: 2026-11-25, after the Windows report 2d4f3e9.
+Updated on the main PC with every push that needs a check here. Last update: 2026-12-01, S11 (Windows skill-test confinement) added.
 
-- The gate on bc86d98 failed only `test_pasted_text.py::test_the_brain_is_told_where_the_long_message_is` (a POSIX
-  separator in the test); the test now normalises the separator. Confirm the gate is GREEN on Windows.
-- New since then, check they pass here: `test_paths_note.py` (the prompt names where code runs and the project root),
-  `test_gpu_fallback.py` (no nvidia-smi falls through to the PowerShell GPU check), `test_review_whole.py`,
-  `test_phone_playing.py`, and `test_brains.py::test_fit_request_clips_the_task_request_last`.
-- Run `python -c "from syrax import sysinfo; print(sysinfo.gpu())"` from `backend` with the venv python and report
-  the result: on this PC it should name the GPU through PowerShell, not return nothing.
+- The gate on e0fe925 failed only `test_background_lane.py::test_background_writes_stay_in_their_own_folder`: its
+  setup made a symlink, which Windows refuses without admin rights or Developer Mode. The test now falls back to a
+  directory junction. Confirm the gate is GREEN; if the test fails at `"out/x.md"`, the background lane does not see
+  through junctions on Windows: report that, it is a real finding.
+- New since 11-26, check they pass here: `test_vendored_packages.py` (S10: installs and vendored packages refused;
+  the Landlock part skips on Windows), `test_release_check.py` (F12: the runtime check after an own release),
+  `test_patch_new_file_plus.py`, `test_workspace_basenames.py`, `test_rename_check.py`, `test_screen_tree.py`.
+- Run `python -c "from syrax import verify; print({k: len(v) for k, v in verify.installed_packages().items()})"` from
+  `backend` with the venv python and report it: the S10 package baseline must find the Windows venv's site-packages.
+- The keys moved out of the repository. After `git pull`, the first start (`.\syrax.ps1`) moves `brains.json`,
+  `ws.token`, `phone.token`, `portal.token`, `journal.db.key` and `backups\` from `backend\config` into
+  `%LOCALAPPDATA%\syrax-secrets`. Confirm three things: the launcher prints `secrets: ... moved to ...` once (and not on
+  the second start), SYRAX still has its brains (the BRAIN panel shows the same providers as keyed, a short chat gets
+  an answer), and `backend\config` no longer holds those files. Report only file names and yes/no: never open, print
+  or copy the contents of any key or token file. New tests to check: `test_secrets_folder.py` (the Landlock parts skip
+  on Windows).
+- S11: a skill's tests now run at Low integrity on Windows (`backend/syrax/_winconfine.py`). Run
+  `python -m pytest -q syrax/test_winconfine.py` from `backend` with the venv python: on Windows nothing may skip, and
+  `test_low_integrity_writes_only_the_labelled_folder` must print nothing but a pass. If it fails, report its output
+  (it holds only `ok` / `denied` words and a Windows error, no secrets). Then ask SYRAX for one small new skill (for
+  example "make a skill that counts words in a text") and report whether it ends VERIFIED.
+- Login start: after the next reboot, SYRAX must start in the background with no window of its own (no HUD, no
+  browser tab). Report yes/no; `python syrax.py --status` should still show it running.

@@ -444,11 +444,15 @@ export type ServerEvent =
       presentation: PresentationPlan;
       /** the background lane's tasks (background.py status()), newest first */
       background?: BackgroundTask[];
+      /** watch mode (watch.py status()): the webcam is open while `on` */
+      watch?: { on: boolean; since?: number | null; max_s?: number };
     }
   | ({ type: "brains" } & BrainsState)
   /** the background lane: started/paused/done/cancelled/failed (with the task) and status (the list) */
   | { type: "background"; event: "started" | "paused" | "done" | "cancelled" | "failed" | "status"; task?: BackgroundTask; items: BackgroundTask[] }
   | { type: "background"; event: "report"; id: string; text?: string; error?: string }
+  /** watch mode (watch.py, journaled watch.*): the camera opened or closed; hush = a palm over the lens, stop speaking */
+  | { type: "watch"; event: "started" | "stopped" | "hush"; by?: string; reason?: string; max_s?: number }
   | { type: "brain"; event: "answered"; provider: string; label: string; model: string }
   | { type: "brain"; event: "failover"; provider: string; reason: string }
   // journal brain.routed (routing.py, the quota saver) reaches the UI as {type: "brain", event: "routed"}

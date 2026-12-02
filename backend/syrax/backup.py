@@ -7,7 +7,9 @@ lost once already when the project moved to Windows (2026-09-30). A copy nobody 
 not a backup, so every snapshot is verified (integrity_check, row counts, sha256 of every file) and the
 restore path is tested (test_backup.py).
 
-What is copied, into backend/config/backups/<YYYYMMDD-HHMMSS>/ (a ``backups`` folder beside the journal):
+What is copied, into backups/<YYYYMMDD-HHMMSS>/ in the secrets folder (syrax.paths, 2026-12-01; before, a ``backups``
+folder beside the journal, where the release gate's tests could read the copied keys; a journal that is not the live
+one keeps its backups beside it):
   journal.db      through sqlite3's online backup API on the journal's own connection: consistent under
                   WAL while SYRAX keeps writing; the copy is a plain rollback-journal file (no -wal/-shm)
   brains.json     the API keys. THE FOLDER HOLDS SECRETS: the manifest says so and the folder is gitignored
@@ -26,9 +28,10 @@ When: the autonomy cycle, idle and once a day (meta ``last_backup``), before jou
 anything; by hand with ``python syrax.py --backup``. The newest KEEP snapshots stay; an older folder is
 pruned only when it is named like a stamp and holds a manifest, nothing else in the folder is touched.
 
-Restore is a human act: ``python syrax.py --restore backend/config/backups/<stamp>``. It refuses while
+Restore is a human act: ``python syrax.py --restore <secrets folder>/backups/<stamp>``. It refuses while
 SYRAX runs (pid file, backend port, a live owner of the journal), refuses a snapshot that does not verify,
-moves the current files aside to backups/_replaced-<stamp>/ and copies the snapshot in.
+moves the current files aside to backups/_replaced-<stamp>/ and copies the snapshot in (brains.json and
+journal.db.key back into the secrets folder for the live journal).
 
 The manifest is checked against the journal (audit 2026-10-27): verify() compares the files with the
 manifest in the same folder, so a snapshot rewritten together with its manifest would verify. snapshot()
@@ -57,11 +60,12 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from syrax import paths
 from syrax.journal import BACKEND_ROOT, DEFAULT_FILE, Journal, JournalError, _owned_elsewhere
 
 log = logging.getLogger("syrax.backup")
 
-BACKUP_ROOT = BACKEND_ROOT / "config" / "backups"
+BACKUP_ROOT = paths.backups_dir()  # the live journal's snapshots: in the secrets folder (2026-12-01)
 KEEP = 7
 EVERY_S = 86400.0
 JOURNAL_NAME = "journal.db"
@@ -79,6 +83,26 @@ BACKEND_PORT = int(os.getenv("SYRAX_PORT", "8765"))
 
 class BackupError(RuntimeError):
     """A snapshot or restore that could not be made true."""
+
+
+def backups_root(config_dir) -> Path:
+    """Where the snapshots of the journal in ``config_dir`` go: the secrets folder's backups for the live layout
+    (backend/config), a ``backups`` folder beside any other journal."""
+    return paths.backups_dir() if paths.is_live_config(config_dir) else Path(config_dir) / "backups"
+
+
+def _home(config_dir: Path, name: str) -> Path:
+    """Where ``name`` of CONFIG_FILES belongs for the journal in ``config_dir``: the secret ones in the secrets folder
+    for the live layout (syrax.paths.secret_home), everything else beside the journal. A restore writes here."""
+    return (paths.secret_home(config_dir) if name in SECRET_FILES else Path(config_dir)) / name
+
+
+def _source(config_dir: Path, name: str) -> Path:
+    """Where a snapshot copies ``name`` from: its home, or its old place beside the journal while it was not moved yet
+    (paths.migrate runs at start)."""
+    home = _home(config_dir, name)
+    old = Path(config_dir) / name
+    return old if (not home.is_file() and old.is_file()) else home
 
 
 def _sha256(path: Path) -> str:
@@ -155,13 +179,15 @@ def snapshot(journal: Journal, dest_root: Optional[Path | str] = None, config_di
     is removed, ``backup.failed {error}`` is journaled and the error is raised."""
     now = now or time.time()
     config_dir = Path(config_dir) if config_dir else Path(journal.path).parent
-    root = Path(dest_root) if dest_root else config_dir / "backups"
+    root = Path(dest_root) if dest_root else backups_root(config_dir)
     d = _stamp_dir(root, now)
     try:
+        if root == paths.backups_dir():
+            paths.make_private(root.parent)
         d.mkdir(parents=True, exist_ok=False)
         journal.backup_to(d / JOURNAL_NAME)
         for name in CONFIG_FILES:
-            src = config_dir / name
+            src = _source(config_dir, name)
             if src.is_file():
                 shutil.copy2(src, d / name)
         files: Dict[str, dict] = {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in sorted(d.iterdir()) if p.is_file()}
@@ -174,7 +200,7 @@ def snapshot(journal: Journal, dest_root: Optional[Path | str] = None, config_di
             "git_head": _git_head(BACKEND_ROOT.parent),
             "source": str(Path(journal.path).resolve()),
             "secrets": any(n in files for n in SECRET_FILES),
-            "note": SECRETS_NOTE if any(n in files for n in SECRET_FILES) else "no brains.json or journal.db.key was beside the journal",
+            "note": SECRETS_NOTE if any(n in files for n in SECRET_FILES) else "no brains.json or journal.db.key was found for the journal",
             "bytes": sum(f["bytes"] for f in files.values()),
             "files": files,
             "journal": info,
@@ -404,11 +430,13 @@ def restore(dir: Path | str, config_dir: Optional[Path | str] = None, now: Optio
         return {"ok": False, "dir": str(d), "restored": [], "problems": [f"SYRAX is running ({why}); nothing was touched"]}
     manifest = json.loads((d / MANIFEST).read_text(encoding="utf-8"))
     names = [n for n in manifest["files"] if n != MANIFEST]
-    aside = config_dir / "backups" / f"_replaced-{_stamp(now or time.time())}"
+    aside = backups_root(config_dir) / f"_replaced-{_stamp(now or time.time())}"
     aside.mkdir(parents=True, exist_ok=True)
+    if paths.is_live_config(config_dir):
+        paths.make_private(paths.secrets_dir())
     replaced: List[str] = []
     for name in names + [JOURNAL_NAME + "-wal", JOURNAL_NAME + "-shm"]:
-        cur = config_dir / name
+        cur = _home(config_dir, name)
         if cur.exists():
             shutil.move(str(cur), str(aside / name))
             replaced.append(name)
@@ -416,13 +444,13 @@ def restore(dir: Path | str, config_dir: Optional[Path | str] = None, now: Optio
         aside.rmdir()
     restored: List[str] = []
     for name in names:
-        shutil.copy2(d / name, config_dir / name)
-        if _sha256(config_dir / name) != manifest["files"][name]["sha256"]:
+        shutil.copy2(d / name, _home(config_dir, name))
+        if _sha256(_home(config_dir, name)) != manifest["files"][name]["sha256"]:
             raise BackupError(f"{name} did not copy back intact; the previous files are in {aside}")
         restored.append(name)
     for name in (JOURNAL_NAME, *SECRET_FILES):
         try:
-            os.chmod(config_dir / name, 0o600)
+            os.chmod(_home(config_dir, name), 0o600)
         except OSError:
             pass
     return {"ok": True, "dir": str(d), "restored": restored, "replaced": replaced, "replaced_to": str(aside) if replaced else None,
@@ -440,9 +468,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--snapshot", action="store_true", help=f"copy journal.db, {', '.join(CONFIG_FILES)} into backups/<stamp>, verify, prune to --keep")
     g.add_argument("--verify", metavar="DIR", help="check a snapshot folder against its manifest")
-    g.add_argument("--restore", metavar="DIR", help="put a snapshot back into backend/config (SYRAX must be stopped)")
+    g.add_argument("--restore", metavar="DIR", help="put a snapshot back into backend/config and the secrets folder (SYRAX must be stopped)")
     ap.add_argument("--keep", type=int, default=KEEP, help=f"snapshots to keep after --snapshot (default {KEEP})")
-    ap.add_argument("--root", metavar="DIR", help="where snapshots go (default: a backups folder beside the journal)")
+    ap.add_argument("--root", metavar="DIR", help="where snapshots go (default: backups in the secrets folder for the live journal)")
     a = ap.parse_args(argv)
     if a.snapshot:
         path = Path(os.getenv("SYRAX_JOURNAL_FILE", str(DEFAULT_FILE)))

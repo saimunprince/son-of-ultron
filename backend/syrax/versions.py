@@ -89,8 +89,12 @@ def measure_worktree(worktree: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
     # only in that worktree and a private TMPDIR (Landlock, applied by the running server's _confine.py)
     tmp = tempfile.mkdtemp(prefix="syrax_versions_tmp_")
     env["TMPDIR"] = tmp
+    # and read everything but the secrets folder, like the release gate (2026-12-01, tools.gate_read_roots)
+    from syrax import tools as _tools
+
+    readable = _tools.gate_read_roots(worktree) if _confine.abi() >= 1 else None
     try:
-        proc = subprocess.run(_confine.wrap([sys.executable, "-m", "pytest", "syrax", "-q", "-p", "no:cacheprovider"], [worktree, tmp]),
+        proc = subprocess.run(_confine.wrap([sys.executable, "-m", "pytest", "syrax", "-q", "-p", "no:cacheprovider"], [worktree, tmp], readable=readable, listable=["/"]),
                               cwd=str(backend), env=env,
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         out["tests"] = {**parse_pytest(proc.stdout + proc.stderr), "exit_code": proc.returncode}
@@ -101,7 +105,7 @@ def measure_worktree(worktree: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
         out["notes"].append(f"tests timed out after {timeout}s")
     if (backend / "syrax" / "bench.py").is_file():
         try:
-            proc = subprocess.run(_confine.wrap([sys.executable, "-m", "syrax.bench", "--json"], [worktree, tmp]), cwd=str(backend),
+            proc = subprocess.run(_confine.wrap([sys.executable, "-m", "syrax.bench", "--json"], [worktree, tmp], readable=readable, listable=["/"]), cwd=str(backend),
                                   env=env, capture_output=True,
                                   text=True, encoding="utf-8", errors="replace", timeout=600)
             if proc.returncode in (0, 1):

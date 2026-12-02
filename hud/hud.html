@@ -575,6 +575,13 @@ function applyEffect(f) {
   else if (f.kind === 'cog') { S.cog.push({ s: f.text, t: now }); if (S.cog.length > 7) S.cog.shift(); blip(1400, .03, .02); }
   else if (f.kind === 'log') log(f.text);
   else if (f.kind === 'presence') setVisibility(f.visibility);
+  else if (f.kind === 'hush') hush();
+}
+// a palm over the lens in watch mode: stop the words now (both voices), nothing else
+function hush() {
+  try { S.voiceSrc?.stop(); } catch (_) {}
+  S.voiceSrc = null;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
 }
 function setVisibility(v) {
   S.visibility = v;
@@ -623,7 +630,8 @@ async function speakWithSyrax(text, done) {
     const wave = new Uint8Array(an.fftSize);
     S.speaking = 1;
     const tick = setInterval(() => { an.getByteTimeDomainData(wave); let e = 0; for (let i = 0; i < wave.length; i += 4) e += Math.abs(wave[i] - 128); S.pulse = Math.max(S.pulse * .6, Math.min(1, e / wave.length * 4 / 32)); }, 60);
-    src.onended = () => { clearInterval(tick); done(); };
+    src.onended = () => { clearInterval(tick); if (S.voiceSrc === src) S.voiceSrc = null; done(); };
+    S.voiceSrc = src;
     src.start();
     return true;
   } catch (e) { log('VOICE FELL BACK · ' + String(e.message || e).toUpperCase().slice(0, 30)); return false; }

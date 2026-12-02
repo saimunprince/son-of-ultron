@@ -1,4 +1,6 @@
-# secrets
+# secrets (since 2026-12-01 the keys, tokens and backups live outside the repository, in
+# ~/.local/share/syrax-secrets or %LOCALAPPDATA%\syrax-secrets: backend/syrax/paths.py; the old names stay ignored)
+syrax-secrets/
 backend/config/config.toml
 backend/config/brains.json
 backend/config/brains.tmp

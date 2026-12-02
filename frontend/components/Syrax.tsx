@@ -187,6 +187,8 @@ export default function Syrax() {
   const [vitals, setVitals] = useState<ResourceSnapshot | null>(null);
   const [toolCount, setToolCount] = useState(0);
   const [queued, setQueued] = useState(0); // human requests waiting for the running task to end
+  // 2026-12-01 (plan 204): the backend's watch mode keeps the webcam open; the human must always see that it is on
+  const [watching, setWatching] = useState(false);
   const [brains, setBrains] = useState<BrainsState | null>(null);
   const [brainModels, setBrainModels] = useState<Record<string, { list: string[]; error?: string; loading: boolean }>>({});
   const [brainTests, setBrainTests] = useState<Record<string, BrainTestResult | "running">>({});
@@ -438,6 +440,12 @@ export default function Syrax() {
           setVoicePick(e.voice ?? null);
           setStage(e.presentation.elements);
           setBgItems({ items: e.background ?? [], at: Date.now() });
+          setWatching(Boolean(e.watch?.on));
+          break;
+        case "watch":
+          // hush (a palm over the lens) stops speech the way "be quiet" does (wake.ts silence); nothing else
+          if (e.event === "hush") stopSpeaking();
+          else setWatching(e.event === "started");
           break;
         case "background":
           if (e.event === "report") {
@@ -1556,6 +1564,16 @@ export default function Syrax() {
           <div className="status-meta">
             {toolCount} TOOLS{queued > 0 ? ` · QUEUE ${queued}` : ""}
           </div>
+        )}
+        {watching && (
+          <button
+            type="button"
+            className="watch-badge"
+            onClick={() => command({ type: "task", text: "camera off" }, "camera off")}
+            title="Watch mode: the camera is on (face, movement, a palm over the lens stops my voice). Nothing is saved. Click to turn it off."
+          >
+            ● CAMERA ON
+          </button>
         )}
       </div>
 

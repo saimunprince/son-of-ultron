@@ -248,7 +248,118 @@ def scan_diff_text(diff: str) -> List[str]:
     return findings
 
 
-def diff_scan(root: Path = REPO_ROOT) -> Tuple[bool, str]:
+# Audit 2026-11-01 (S10): third-party packages are the owner's decision, and they could arrive another way. The release
+# gate's tests may write the tree under test and reach the web (ports 80/443): proven 2026-12-01, a confined test ran
+# `uv pip install --target <tree>/backend/syrax/vend six` from PyPI and the files stayed in the tree; in the running
+# tree (a conversation release is not isolated) the tree holds backend/.venv and frontend/node_modules, so a test could
+# install into the server's own interpreter, for good. A vendored package is recognised by its markers.
+VENDORED_DIRS = frozenset({"site-packages", "dist-packages", "__pypackages__", "node_modules", "bower_components",
+                           "_vendor", "vendored", "third_party", ".venv"})
+VENDORED_DIR_SUFFIXES = (".dist-info", ".egg-info")
+VENDORED_FILE_SUFFIXES = (".whl", ".egg", ".pth", ".so", ".pyd", ".dylib", ".dll", ".tgz", ".tar.gz")
+VENDORED_FILES = frozenset({"PKG-INFO", "pyvenv.cfg", "setup.py", "setup.cfg", "pyproject.toml", "Pipfile", "Pipfile.lock",
+                            "poetry.lock", "uv.lock", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+                            "npm-shrinkwrap.json", "bun.lockb"})
+VENDORED_WHY = "dependencies are the owner's decision"
+
+
+def vendored_reason(path: str) -> Optional[str]:
+    """What marks ``path`` (a repository path) as a vendored package or a dependency manifest, or None."""
+    parts = [p for p in str(path).replace("\\", "/").split("/") if p]
+    if not parts:
+        return None
+    for d in parts[:-1]:
+        if d in VENDORED_DIRS:
+            return f"inside a {d}/ folder"
+        if d.endswith(VENDORED_DIR_SUFFIXES):
+            return f"package metadata {d}/"
+    name = parts[-1]
+    if name.endswith(VENDORED_DIR_SUFFIXES):
+        return f"package metadata {name}"
+    if name in VENDORED_FILES or re.fullmatch(r"requirements[\w.-]*\.(txt|in)", name):
+        return f"a package manifest ({name})"
+    low = name.lower()
+    if low.endswith(VENDORED_FILE_SUFFIXES) or re.search(r"\.so(\.\d+)*$", low):
+        return f"a package or compiled library file ({name})"
+    return None
+
+
+# Code that installs packages or loads them from outside the interpreter's own paths. Checked on what a release adds
+# (devloop.install_problems) and on a skill's sources (skills._gate): the shapes a model writes; a computed name
+# ("p" + "ip") is caught after the run instead (diff_scan's tree and package checks).
+INSTALL_CODE = (
+    (re.compile(r"\b(?:pip3?|pipx|easy_install|conda|mamba|micromamba)(?:\.exe)?['\"]?\s*,?\s*['\"]?\s*(?:install|download|wheel)\b", re.I), "runs a package installer"),
+    (re.compile(r"-m['\"]?\s*,?\s*['\"]?\s*(?:pip|ensurepip|pipx)\b"), "runs pip as a module"),
+    (re.compile(r"\bensurepip\b|\b(?:import|from)\s+pip\b|\bpip\.main\b|\bpip\._internal\b|run_module\(\s*['\"](?:pip|ensurepip)"), "loads pip itself"),
+    (re.compile(r"\buv(?:\.exe)?['\"]?\s*,?\s*['\"]?\s*(?:pip|add|sync|tool)\b"), "runs uv to install"),
+    (re.compile(r"\b(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?['\"]?\s*,?\s*['\"]?\s*(?:install|i|ci|add)\b(?!\w)"), "runs a node package installer"),
+    (re.compile(r"\bsite\.addsitedir\b|\bsite\.(?:getsitepackages|getusersitepackages|USER_SITE)\b|\bget_paths?\(\s*['\"](?:pure|plat)lib|[/\\](?:site|dist)-packages\b|\b(?:site|dist)-packages[/\\]"),"loads or writes the installed packages"),
+)
+
+
+def install_reasons(*texts: str) -> List[str]:
+    text = "\n".join(t or "" for t in texts)
+    return [why for rx, why in INSTALL_CODE if rx.search(text)]
+
+
+def _package_dirs(root: Path) -> List[Path]:
+    """The folders where installed packages live for the gate: the interpreter the tests run with (its venv's
+    site-packages), the venv in ``root`` and in the running tree, and the node_modules of the frontend and the HUD."""
+    out: List[Path] = []
+    venvs = [Path(venv_python()).parent.parent, Path(root) / "backend" / ".venv", REPO_ROOT / "backend" / ".venv"]
+    for venv in venvs:
+        out += list(venv.glob("lib/python*/site-packages")) + list(venv.glob("Lib/site-packages"))
+    for base in (Path(root), REPO_ROOT):
+        out += [base / "frontend" / "node_modules", base / "hud" / "node_modules"]
+    out.append(FRONTEND_ROOT / "node_modules")
+    seen, dirs = set(), []
+    for d in out:
+        try:
+            key = str(d.resolve())
+        except OSError:
+            continue
+        if key not in seen and d.is_dir():
+            seen.add(key)
+            dirs.append(d)
+    return dirs
+
+
+def installed_packages(root: Path = REPO_ROOT) -> Dict[str, frozenset]:
+    """{folder: the names in it}: what is installed (a node_modules' @scope folders count their members). Names that
+    start with a dot (.cache, .package-lock.json) and __pycache__ are left out: tools write those on their own."""
+    out: Dict[str, frozenset] = {}
+    for d in _package_dirs(root):
+        names = set()
+        try:
+            for e in os.scandir(d):
+                if e.name.startswith(".") or e.name == "__pycache__":
+                    continue
+                names.add(e.name)
+                if e.name.startswith("@") and e.is_dir():
+                    names.update(f"{e.name}/{s.name}" for s in os.scandir(e.path) if not s.name.startswith("."))
+        except OSError:
+            continue
+        out[str(d.resolve())] = frozenset(names)
+    return out
+
+
+def package_changes(before: Dict[str, frozenset], after: Dict[str, frozenset]) -> List[str]:
+    """What appeared in or vanished from the installed packages between two installed_packages() readings."""
+    changes = []
+    for d in sorted(set(before) | set(after)):
+        old, new = before.get(d, frozenset()), after.get(d, frozenset())
+        added, gone = sorted(new - old), sorted(old - new)
+        if added:
+            changes.append(f"{d}: appeared {', '.join(added[:8])}" + (" ..." if len(added) > 8 else ""))
+        if gone:
+            changes.append(f"{d}: vanished {', '.join(gone[:8])}" + (" ..." if len(gone) > 8 else ""))
+    return changes
+
+
+def diff_scan(root: Path = REPO_ROOT, packages_before: Optional[Dict[str, frozenset]] = None) -> Tuple[bool, str]:
+    """Secrets, debug leftovers and junk in the change; vendored packages anywhere in the untracked files (also those
+    the gate's own tests left in the tree); and, with ``packages_before`` (installed_packages() read before the tests
+    ran), any package installed or removed while the gate ran (S10)."""
     diff = subprocess.run(
         ["git", "diff", "HEAD", "--", ".", ":(exclude)*.lock", ":(exclude)package-lock.json"],
         cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
@@ -263,6 +374,10 @@ def diff_scan(root: Path = REPO_ROOT) -> Tuple[bool, str]:
     for rel in untracked:
         p = root / rel
         name = p.name
+        vendored = vendored_reason(rel)
+        if vendored:
+            findings.append(f"{rel}: vendored package ({vendored}): {VENDORED_WHY}")
+            continue
         if name in JUNK_NAMES or name.endswith(JUNK_SUFFIXES):
             findings.append(f"{rel}: junk/secret-looking untracked file")
             continue
@@ -276,6 +391,11 @@ def diff_scan(root: Path = REPO_ROOT) -> Tuple[bool, str]:
                 findings.extend(scan_diff_text(pseudo))
         except OSError:
             continue
+    if packages_before is not None:
+        changed = package_changes(packages_before, installed_packages(root))
+        if changed:
+            findings.append("the installed packages changed while the gate ran (a test installed or removed one; "
+                            f"{VENDORED_WHY}; the owner removes what was added): " + "; ".join(changed))
     if findings:
         return False, "\n".join(findings)
     return True, f"clean: {len(untracked)} untracked file(s) checked, diff scanned"
@@ -452,13 +572,18 @@ def default_gates(root: Path = REPO_ROOT, journal_path: Optional[str] = None, jo
     # own port, whose Origin check trusts any local client that claims the UI's origin (clear the emergency stop,
     # raise the autonomy level). TCP connects now go only to the web, DNS and the ephemeral range, where the suite's
     # own test servers listen; the core (8765), the UI (3000), the phone page (8770) and local services sit below it.
-    # Reading stays open: the tests read the home folder, and Landlock cannot leave backend/config out of a granted
-    # tree (tried 2026-11-01: 79 tests failed on /home/<user>). That limit is known and documented.
+    # Reading: the tests read the home folder (tried 2026-11-01 with own code's read roots: 79 failed on /home/<user>),
+    # and Landlock cannot leave a folder out of a granted tree. Since 2026-12-01 the keys, tokens and backups live in
+    # a folder of their own outside the repository (syrax.paths), and the gate grants reading everything but that
+    # folder (tools.gate_read_roots: "/" entry by entry); every folder stays listable.
     from syrax import tools as _tools
 
+    readable = _tools.gate_read_roots(root) if _confine.abi() >= 1 else None
     pytest_cmd = _confine.wrap([py, "-m", "pytest", "syrax", "-q", "-p", "no:cacheprovider", "-o", "faulthandler_timeout=300"],
-                               [root, gate_tmp], tcp_connect=[*_tools.OWN_TCP_PORTS, *_confine.ephemeral_ports()], allow_bind=True)
+                               [root, gate_tmp], readable=readable, listable=["/"],
+                               tcp_connect=[*_tools.OWN_TCP_PORTS, *_confine.ephemeral_ports()], allow_bind=True)
     npx = _npx()
+    packages_before = installed_packages(root)  # the gates are built right before they run (devloop, full_gate)
     tsc, eslint, node_test = [npx, "tsc", "--noEmit"], [npx, "eslint", "."], [_npm(), "test", "--silent"]
 
     def fe(name: str, cmd: List[str]) -> Gate:
@@ -483,7 +608,8 @@ def default_gates(root: Path = REPO_ROOT, journal_path: Optional[str] = None, jo
         # the desktop HUD's link to the core (hud/link.js) is pure and tested with node --test, no install needed
         Gate("hud_test", [_npm(), "test", "--silent"], cwd=root / "hud"),
         Gate("next_build", isolated_next_build if live else (lambda: isolated_next_build(frontend))),
-        Gate("diff_scan", lambda: diff_scan(root)),
+        # read before any test runs: a test that installs a package (S10) shows up here
+        Gate("diff_scan", lambda: diff_scan(root, packages_before)),
         Gate("performance", lambda: performance_gate(journal_path, journal), required=False, timeout=600),
     ]
 

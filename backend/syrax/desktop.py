@@ -1593,7 +1593,14 @@ class DesktopControl(BaseTool):
         ext, where = "png", "the camera"
         try:
             index = int(value) if str(value or "").strip().isdigit() else 0
-            png = await asyncio.to_thread(camera.capture, index)
+            from syrax import watch
+
+            # 2026-12-01: watch mode holds the camera; it gives one frame on request instead of a second opener failing
+            png = await asyncio.to_thread(watch.snapshot) if watch.active() else None
+            if png:
+                where = "the camera watch mode holds"
+            else:
+                png = await asyncio.to_thread(camera.capture, index)
         except Exception as e:
             from syrax.core import get_core
 

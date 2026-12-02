@@ -2,14 +2,16 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-11-28 12:36 +0600 by the daily ledger at commit `aa83b84`, from the journal's `archive` table: every release attempt SYRAX made to its own code, the commit it started from, the commit it produced, and the quality score measured at that commit. Parent selection (Darwin Gödel Machine style) favours a high score and penalises an ancestor that already has many children. Nothing here is typed by hand.
+Generated 2026-12-01 10:29 +0600 by the daily ledger at commit `b929048`, from the journal's `archive` table: every release attempt SYRAX made to its own code, the commit it started from, the commit it produced, and the quality score measured at that commit. Parent selection (Darwin Gödel Machine style) favours a high score and penalises an ancestor that already has many children. Nothing here is typed by hand.
 
-- Variants committed: 6; attempts that did not land: 21; scored: 2.
-- Best parent now: `8ed173d` (score 88% with 0 child(ren): weight 0.977).
-- Lineage of the running build: `8ed173d` 88% ← `0824def`
+- Variants committed: 8; attempts that did not land: 21; scored: 3.
+- Best parent now: `b929048` (score 90% with 0 child(ren): weight 0.982).
+- Lineage of the running build: `b929048` 90% ← `a15caa2`
 
 | when | decision | parent → head | score | children | weight | objective | summary |
 |---|---|---|---|---|---|---|---|
+| 2026-11-28 12:51 | COMMITTED | `a15caa2` → `b929048` | 90% | 0 | 0.982 | - | docs(matrix): the capability matrix, regenerated from evidence |
+| 2026-11-28 12:41 | COMMITTED | `aa83b84` → `a15caa2` | - | 1 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
 | 2026-11-26 12:15 | COMMITTED | `0824def` → `8ed173d` | 88% | 0 | 0.977 | - | docs(matrix): the capability matrix, regenerated from evidence |
 | 2026-11-26 12:05 | COMMITTED | `711ba5f` → `0824def` | - | 1 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
 | 2026-11-25 18:06 | ROLLED_BACK | `2d4f3e9` → `-` | - | 0 | 0.000 | - | docs(matrix): the capability matrix, regenerated from evidence |

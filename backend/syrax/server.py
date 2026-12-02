@@ -39,7 +39,8 @@ Protocol (JSON over ws://HOST:PORT/ws)
                     quality_runs | quality {event} | brief {event: checked|filed|refused, proof?, problems?, objective_id?} |
                     hunt {event: filed|refused, objective_id?, problems?} |
                     reflection {event} | memories {facts} | memory_exported {path, count} |
-                    notice | error | pong | stopped {queue_held} | brain | brains | brain_models | brain_test
+                    notice | error | pong | stopped {queue_held} | brain | brains | brain_models | brain_test |
+                    watch {event: started|stopped|hush, by?, reason?} (watch.py; a task "watch me" / "camera off")
 
 Sessions are observers: the task runs in ``syrax.core`` and continues when the
 browser disconnects. Journaled events (think, tool_*, ask, answer, final, brain
@@ -68,7 +69,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from app.logger import logger
 
-from syrax import auth, browser, presence, redact, voice
+from syrax import auth, browser, presence, redact, style, voice, watch
 from syrax import brains as brains_mod
 from syrax.brains import PROVIDERS, get_router
 from syrax.core import get_core
@@ -192,10 +193,18 @@ async def lifespan(_: FastAPI):
     if core.autonomy.enabled:
         core.autonomy.start()
         logger.info("autonomy loop started")
+    release_check = None
     try:  # this process runs SYRAX's own last release: record it as running (release.live), once
         from syrax.journal import BACKEND_ROOT as _BACKEND, _git_head
 
-        await core.note_running_release(await asyncio.to_thread(_git_head, _BACKEND.parent))
+        head = await asyncio.to_thread(_git_head, _BACKEND.parent)
+        await core.note_running_release(head)
+        # F12 (audit 2026-11-01): a quick runtime check of that release (imports, /health; no brain), once per commit,
+        # in the background; a failure reverts it through the release path (releasecheck.py)
+        from syrax import releasecheck
+
+        release_check = asyncio.create_task(releasecheck.after_boot(
+            journal, head, lambda: core.autonomy.level, reviewer=getattr(core.devloop, "reviewer", None)))
     except Exception as e:
         logger.warning(f"could not check the running release: {e}")
     try:  # who SYRAX is: a changed persona or principles is on record (core.note_identity)
@@ -234,10 +243,14 @@ async def lifespan(_: FastAPI):
         with contextlib.suppress(Exception):
             await asyncio.wait_for(phone_task, 5)
     watchdog.stop()
+    if release_check is not None:  # a check cut by the shutdown runs again at the next boot (its attempt count)
+        release_check.cancel()
     reminder_loop.cancel()
     alert_loop.cancel()
     checkin_loop.cancel()
     warm.cancel()
+    with contextlib.suppress(Exception):  # watch mode (watch.py) never outlives the server: the camera is let go
+        await watch.stop(by="system", reason="shutdown")
     await core.shutdown()
     browser.shutdown()
     journal.close()
@@ -434,6 +447,7 @@ async def emergency_stop(core, note: str = "", who: str = "operator", session: O
         await core.journal.record("task.stop_requested", {"session": session, "origin": origin, "reason": "emergency stop"},
                                   task_id=running.task_id)
     await asyncio.to_thread(estop.set_stop, core.journal, note, who)
+    await watch.stop(by="estop", reason="emergency stop")  # 2026-12-01: an emergency stop closes the camera too
     await core.autonomy.stop()
     if running is not None and core.busy:
         await core.cancel()
@@ -447,7 +461,10 @@ async def emergency_stop(core, note: str = "", who: str = "operator", session: O
 @app.get("/health")
 async def health():
     router = get_router()
-    return {"name": "SYRAX", "status": "online", "brain": router.active}
+    from syrax import attention
+
+    # 2026-12-01: whether the human is at the computer, as the proactive loop last saw it (memory only, no I/O)
+    return {"name": "SYRAX", "status": "online", "brain": router.active, "attention": attention.last()}
 
 
 # Jobs that belong to the core, not to the browser tab that asked for them
@@ -536,6 +553,7 @@ class Session:
                 "presentation": snap["presentation"],
                 "presence": snap["presence"],
                 "background": snap.get("background", []),
+                "watch": watch.status(),  # the UI's "camera on" badge after a reconnect
             }
         )
         await self.send({"type": "brains", **get_router().describe()})
@@ -551,6 +569,25 @@ class Session:
         # The state now is what is sent last.
         live = getattr(self.core, "state", None) or {}
         await self.send({"type": "state", **(live if self.core.busy and live.get("state") else {"state": "idle"})})
+
+    async def _watch_command(self, want: Optional[str], by: str) -> None:
+        if want == "off":
+            if not await watch.stop(by=by, reason="human command"):
+                await self.send({"type": "notice", "text": "The camera is not watching."})
+            return
+        from syrax import estop
+
+        if await asyncio.to_thread(estop.active, self.core.journal):
+            await self.send({"type": "notice", "text": "Emergency stop is on: watch mode stays off."})
+            return
+        try:
+            st = await watch.start(self.core.journal, by=by)
+        except watch.WatchError as e:
+            await self.send({"type": "notice", "text": f"Watch mode is off: {e}."})
+            return
+        await self.send({"type": "notice", "text": f"Camera on: watching for a face, movement and a palm over the lens "
+                                                   f"(hush). Nothing is saved. Off by itself after {st['max_s'] / 60:g} "
+                                                   "min; say \"camera off\" to stop."})
 
     async def handle(self, msg: dict) -> None:
         kind = msg.get("type")
@@ -571,6 +608,15 @@ class Session:
             # Audit 2026-11-01 (I-05): the web UI does not show the HUD's visibility, so the command looked ignored
             await self.send({"type": "notice", "text": f"HUD visibility: {visibility}. (\"{text[:60]}\" changes the "
                                                        "desktop HUD; it is not a task.)"})
+        elif kind == "task" and style.parse_command(text):
+            # plan item 157 (2026-12-01): "reset style" restarts the adapted reply style's evidence; never a task
+            await asyncio.to_thread(style.reset, journal)
+            await self.send({"type": "notice", "text": "Reply style reset: it adapts again from your next messages "
+                                                       "(SYRAX_STYLE_ADAPT=0 turns adapting off)."})
+        elif kind == "task" and watch.parse_command(text):
+            # 2026-12-01 (plan 204): "watch me" / "camera off" turn watch mode on or off: a command of the human,
+            # never a task and never a tool, so SYRAX's own work cannot open the camera this way
+            await self._watch_command(watch.parse_command(text), by="voice" if msg.get("voice") else "text")
         elif kind == "presence":
             try:
                 await self.core.presence.set(str(msg.get("visibility") or ""), by=str(msg.get("by") or "ui")[:20])
@@ -592,6 +638,13 @@ class Session:
             except RuntimeError as e:
                 await self.send({"type": "error", "message": str(e)})
                 return
+            if started and msg.get("voice"):
+                # plan item 157 (2026-12-01): the stored goal is the words without VOICE_HINT, so this marks the request
+                # as spoken; syrax.style reads it (live talk is known by its "live-" session already)
+                try:
+                    await journal.record("task.voice", {"via": "ws"}, task_id=started)
+                except JournalError:
+                    pass
             if started is None:  # another task started while this one waited
                 await self.send({"type": "notice", "text": "Already executing. Stop it first."})
                 return
@@ -1194,6 +1247,16 @@ async def live_endpoint(ws: WebSocket):
 
 
 def main() -> None:
+    # 2026-12-01: the keys and tokens move once from backend/config to the secrets folder (syrax.paths), before the
+    # first one is read (the lifespan reads them; importing this module only names their paths). Names only are logged.
+    from syrax import paths
+
+    try:
+        moved = paths.migrate()
+        if moved["kept_both"] or moved["failed"]:
+            logger.warning(f"secrets migration: left in backend/config: {', '.join(moved['kept_both'] + moved['failed'])}")
+    except OSError as e:
+        logger.error(f"secrets migration failed ({type(e).__name__}); the secrets folder is {paths.secrets_dir()}")
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
 
 

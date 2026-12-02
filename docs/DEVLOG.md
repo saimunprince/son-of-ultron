@@ -2,11 +2,20 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-11-28 12:36 +0600 by `python -m syrax.devlog` at commit `aa83b84`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-01 10:29 +0600 by `python -m syrax.devlog` at commit `b929048`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-01
+
+- Tasks: 0 finished, 0 failed (17 journal events).
 
 ## 2026-11-28
 
-- Tasks: 0 finished, 0 failed (17 journal events).
+- Tasks: 25 finished, 0 failed (1169 journal events).
+- Quality run #42: 90.0 % of 10 cases; failed: count_files.
+- Incidents: claims sent back 1, restarts 1.
+- Commits SYRAX made to itself: 2
+  - `b929048` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `a15caa2` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-11-26
 
@@ -394,7 +403,7 @@ Generated 2026-11-28 12:36 +0600 by `python -m syrax.devlog` at commit `aa83b84`
 
 ## 2026-10-29
 
-- Tasks: 145 finished, 2 failed (6205 journal events).
+- Tasks: 145 finished, 2 failed (4440 journal events).
 - Objectives closed: 26
   - #-9999673 Verify that the `github_search` tool works on this machine by calling it with a harmless, 
   - #-9999670 My biggest measured limitation right now: Autonomous development loop: repro hunts start o
@@ -438,7 +447,7 @@ Generated 2026-11-28 12:36 +0600 by `python -m syrax.devlog` at commit `aa83b84`
 
 ## 2026-10-28
 
-- Tasks: 25 finished, 1 failed (1132 journal events).
+- Tasks: 25 finished, 1 failed (701 journal events).
 - Objectives closed: 3
   - #-9999678 My biggest measured limitation right now: Skill factory: a skill call runs in a process of
   - #-9999677 My biggest measured limitation right now: Autonomous development loop: rollback covers the
@@ -462,7 +471,7 @@ Generated 2026-11-28 12:36 +0600 by `python -m syrax.devlog` at commit `aa83b84`
 
 ## 2026-10-27
 
-- Tasks: 166 finished, 0 failed (3434 journal events).
+- Tasks: 166 finished, 0 failed (2346 journal events).
 - Objectives closed: 4
   - #-9999682 My biggest measured limitation right now: Skill factory: no automatic skill generation fro
   - #-9999681 My biggest measured limitation right now: Autonomous development loop: push off by default

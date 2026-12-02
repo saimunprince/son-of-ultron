@@ -385,7 +385,12 @@ def run_tests(root: Path, test_files: List[str], timeout: float = TEST_TIMEOUT_S
     # (Linux Landlock via the running server's _confine.py; audit 2026-10-28)
     tmp = tempfile.mkdtemp(prefix="syrax_preflight_tmp_")
     env["TMPDIR"] = tmp
-    cmd = _confine.wrap([venv_python(), "-m", "pytest", *rel, "-q", "-x", "--tb=short", "-p", "no:cacheprovider"], [root, tmp])
+    # and read everything but the secrets folder, like the release gate (2026-12-01, tools.gate_read_roots)
+    from syrax import tools as _tools
+
+    readable = _tools.gate_read_roots(root) if _confine.abi() >= 1 else None
+    cmd = _confine.wrap([venv_python(), "-m", "pytest", *rel, "-q", "-x", "--tb=short", "-p", "no:cacheprovider"], [root, tmp],
+                        readable=readable, listable=["/"])
     try:
         r = subprocess.run(cmd, cwd=str(root / "backend"), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -619,6 +624,26 @@ def _restore(root: Path, before: Dict[str, Optional[bytes]]) -> None:
 _VIEW_NUMBER = re.compile(r"^([ +-])\s*\d+\t")
 
 
+def plus_new_files(diff: str) -> str:
+    """Quality run #43 (2026-12-01, self_patch_new): a brain created a file with `--- /dev/null`, `+++ b/x.py`,
+    `@@ -0,0 +1 @@` and the line `PROBE = 1` without its "+"; git called it a corrupt patch. In a hunk of a new file
+    every line is added, so a line there with no diff mark at all (not "+", " ", "-" or the "\\ No newline" marker)
+    gets a "+". Other diffs, and every marked line, are left exactly as written."""
+    lines = diff.split("\n")
+    out, new, hunk = [], False, False
+    for i, ln in enumerate(lines):
+        if ln.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
+            new, hunk = ln[4:].split("\t", 1)[0].strip() == "/dev/null", False
+        elif ln.startswith("diff --git "):
+            hunk = False
+        elif ln.startswith("@@"):
+            hunk = True
+        elif new and hunk and ln[:1] not in ("+", " ", "-", "\\") and not (ln == "" and i == len(lines) - 1):
+            ln = "+" + ln
+        out.append(ln)
+    return "\n".join(out)
+
+
 def strip_view_numbers(diff: str) -> str:
     """Quality runs #15 and #17 (2026-11-01, self_patch_edit): the brain copied the editor's `cat -n` view into the diff,
     so every context line read "     25\tfrom syrax..." and the patch never applied. When every context and removed
@@ -649,6 +674,7 @@ def apply_patch(diff: str, root: Optional[Path] = None, run: bool = True) -> Dic
         diff += "\n"
     diff = normalize_headers(diff)
     diff = strip_view_numbers(diff)
+    diff = plus_new_files(diff)
     files = diff_paths(diff)
     if not files:
         raise ValueError("not a unified diff: no '--- a/path' / '+++ b/path' headers")

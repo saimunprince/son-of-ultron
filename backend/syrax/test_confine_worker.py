@@ -134,7 +134,12 @@ def test_a_required_boundary_that_cannot_be_set_means_nothing_runs(monkeypatch):
     assert _confine.apply({"writable": ["/tmp"], "require_landlock": False}) is None
 
 
-def test_the_spec_confines_own_work_only(tmp_path):
+def test_the_spec_confines_own_work_only(tmp_path, monkeypatch):
+    # the keys' folder (syrax.paths) is carved out of every grant; the suite's own lies in /tmp, which a human's
+    # boundary grants whole, so here it is a folder that does not exist inside the sealed backend/config
+    from syrax.journal import BACKEND_ROOT
+
+    monkeypatch.setenv("SYRAX_SECRETS_DIR", str(BACKEND_ROOT / "config" / "no-such-secrets"))
     own = tools.confinement("autonomous", "/tmp/o", "/tmp/t", 60)
     human = tools.confinement("conversation", "/tmp/o", "/tmp/t", 60)
     assert "/tmp/t" in own["writable"] and own["require_landlock"] == sys.platform.startswith("linux")

@@ -184,3 +184,9 @@ test('connect: requests the panels on open, reconnects with backoff, sends tasks
   assert.equal(timers.filter(t => t.ms >= 1000 && t.ms <= 10000).length >= 2, true);
   link.close();
 });
+
+test('watch: a palm over the lens is a hush effect; camera on/off only logs', () => {
+  const s = L.initial();
+  assert.deepEqual(kinds(L.reduce(s, { type: 'watch', event: 'hush', gesture: 'palm' }, 1)).includes('hush'), true);
+  assert.equal(kinds(L.reduce(s, { type: 'watch', event: 'started', by: 'text' }, 2)).includes('hush'), false);
+});

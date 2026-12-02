@@ -265,6 +265,19 @@ def _source_hash(skill_dir: Path) -> str:
     return h.hexdigest()
 
 
+def vendored_files(skill_dir: Path) -> List[str]:
+    """What in a skill's folder marks a vendored package (verify.vendored_reason), as "path: why"."""
+    from syrax.verify import vendored_reason
+
+    out = []
+    for p in sorted(Path(skill_dir).rglob("*")):
+        rel = p.relative_to(skill_dir).as_posix()
+        why = vendored_reason(rel + "/x" if p.is_dir() and not p.is_symlink() else rel)  # an empty six.dist-info/ counts too
+        if why:
+            out.append(f"{rel}: {why}")
+    return out
+
+
 def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
     """Compile and test a skill in a subprocess. Returns evidence, never raises.
 
@@ -306,15 +319,23 @@ def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
 
     readable = [*_tools.read_roots(), str(skill_dir), str(skill_dir.parent), str(skill_dir.parent.parent), tmp, guard.SITE_DIR]
     before = _source_hash(skill_dir)
+    # Audit 2026-11-01 (S11): Windows has no Landlock, so _confine.wrap left the run unconfined there. It now runs at
+    # Low integrity in a kill-on-close job (syrax._winconfine): it may write only the skill's folder and its TMP, and
+    # may not read the secrets folder. A no-op off Windows.
+    from syrax import _winconfine
+
+    if _winconfine.available():
+        env["TEMP"] = env["TMP"] = tmp
+    cmd = _confine.wrap([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(skill_dir),
+                         str(skill_dir / "test_skill.py")], [skill_dir, tmp], readable=readable,
+                        listable=_tools.list_roots(), tcp_connect=_tools.OWN_TCP_PORTS)
     try:
-        proc = subprocess.run(
-            # --rootdir: pytest lists every folder between its rootdir and the test; under %TEMP% that
-            # once tripped over a Chrome temp folder vanishing mid-listing (2026-10-12) and failed good skills
-            _confine.wrap([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(skill_dir),
-                           str(skill_dir / "test_skill.py")], [skill_dir, tmp], readable=readable,
-                          listable=_tools.list_roots(), tcp_connect=_tools.OWN_TCP_PORTS),
-            cwd=str(BACKEND_ROOT), capture_output=True, text=True, timeout=timeout, env=env,
-        )
+        with _winconfine.boundary([skill_dir, tmp]):
+            proc = subprocess.run(
+                # --rootdir: pytest lists every folder between its rootdir and the test; under %TEMP% that
+                # once tripped over a Chrome temp folder vanishing mid-listing (2026-10-12) and failed good skills
+                _winconfine.wrap(cmd), cwd=str(BACKEND_ROOT), capture_output=True, text=True, timeout=timeout, env=env,
+            )
     except subprocess.TimeoutExpired:
         shutil.rmtree(tmp, ignore_errors=True)
         return {"status": "FAILED", "stage": "test", "evidence": f"tests timed out after {timeout}s", "passed": 0, "failed": 0, "ms": int((time.monotonic() - started) * 1000)}
@@ -325,6 +346,13 @@ def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
         return {"status": "FAILED", "stage": "tampered", "evidence": "the tests changed the skill's own source files "
                 "(skill.py, test_skill.py or __init__.py) while they ran; what was scanned is not what would be registered",
                 "passed": 0, "failed": 0, "ms": int((time.monotonic() - started) * 1000)}
+    # Audit 2026-11-01 (S10): the tests may write the skill's folder and reach the web, so they could install a
+    # package into it (pip/uv --target); the copy would ride along with the skill. Installing is the owner's decision.
+    vendored = vendored_files(skill_dir)
+    if vendored:
+        return {"status": "FAILED", "stage": "vendored", "evidence": "the skill's folder holds a vendored package after its "
+                "tests ran: " + "; ".join(vendored[:6]) + ". Installing a package is the owner's decision; SYRAX never "
+                "installs one, not in a test either.", "passed": 0, "failed": 0, "ms": int((time.monotonic() - started) * 1000)}
     out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
     passed, failed = _summary(out)
     ok = proc.returncode == 0 and passed > 0 and failed == 0
@@ -948,6 +976,14 @@ class SkillFactory:
             return {"status": "FAILED", "passed": 0, "failed": 0, "stage": "safety",
                     "evidence": "refused before running: the code " + "; ".join(unsafe)
                                 + ". Skills must not harm the host; a human adds such capabilities by hand."}
+        from syrax.verify import VENDORED_WHY, install_reasons
+
+        installs = install_reasons(*sources) + [f"brings {v}" for v in vendored_files(skill_dir)]
+        if installs:  # S10: its tests would install a package (or one rides along in its folder); never run them
+            return {"status": "FAILED", "passed": 0, "failed": 0, "stage": "dependencies",
+                    "evidence": "refused before running: the code " + "; ".join(installs) + f". {VENDORED_WHY}: SYRAX never "
+                                "installs a package, not in a test either; use the standard library or what is installed, "
+                                "or ask the owner to install it."}
         missing = missing_dependencies(skill_dir, own={self.root.name})
         if missing:  # its tests would only crash on the import; nothing is installed here
             return {"status": "FAILED", "passed": 0, "failed": 0, "stage": "dependencies", "missing": missing,

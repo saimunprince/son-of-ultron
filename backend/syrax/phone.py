@@ -6,7 +6,7 @@ at most stop SYRAX, which is the safe direction.
 
 - Off until the owner turns it on: `python syrax.py --phone on` (backend/config/phone.json; only a human writes config).
 - A separate small server on the LAN address (PORT, default 8770); the core itself stays on 127.0.0.1.
-- Its own token (backend/config/phone.token, owner-readable only), never the core's ws.token. The link carries it after
+- Its own token (phone.token in the secrets folder, syrax.paths; owner-readable only), never the core's ws.token. The link carries it after
   `#`, so it is not sent in requests, logs or Referer; the page sends it as X-SYRAX-Token.
 - Plain HTTP on the home network: someone who can read the WiFi traffic can read the status and could stop SYRAX."""
 
@@ -22,11 +22,11 @@ from typing import Any, Callable, Optional
 
 from fastapi import Request
 
-from syrax import auth
+from syrax import auth, paths
 from syrax.journal import BACKEND_ROOT
 
 SETTINGS = BACKEND_ROOT / "config" / "phone.json"
-TOKEN_FILE = BACKEND_ROOT / "config" / "phone.token"
+TOKEN_FILE = paths.secret_file("phone.token")  # the secrets folder (syrax.paths, 2026-12-01)
 PORT = 8770
 
 

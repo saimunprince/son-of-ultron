@@ -40,6 +40,7 @@ from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
 
 from syrax import redact  # the one credential pattern; imports nothing but `re` itself
 from syrax import intent  # the intent ledger's pure helpers (stdlib only)
+from syrax import paths  # where the secrets live (stdlib only)
 
 log = logging.getLogger("syrax.journal")
 
@@ -404,7 +405,7 @@ _WIRE = {
     "checkpoint.created": "checkpoint",
     "verification.completed": "verification",
 }
-_GROUPED = ("task", "recovery", "brain", "objective", "cycle", "reflection", "autonomy", "knowledge", "research", "skill", "code", "commit", "push", "rollback", "maintenance", "presentation", "benchmark", "experiment", "quality", "permission", "claim", "reminder", "alert", "topic", "checkin", "camera", "live", "presence", "intent", "change", "plan")
+_GROUPED = ("task", "recovery", "brain", "objective", "cycle", "reflection", "autonomy", "knowledge", "research", "skill", "code", "commit", "push", "rollback", "maintenance", "presentation", "benchmark", "experiment", "quality", "permission", "claim", "reminder", "alert", "topic", "checkin", "camera", "live", "presence", "intent", "change", "plan", "watch")
 
 
 @dataclass(frozen=True)
@@ -838,16 +839,29 @@ class Journal:
 
     # ——— integrity chain (2026-10-29, AUDIT_2026-10-28 open item) ———
 
+    @property
+    def key_path(self) -> Path:
+        """Where this journal's chain key lives (syrax.paths.journal_key_file)."""
+        return paths.journal_key_file(self.path)
+
     def _chain_key(self) -> bytes:
-        """The HMAC key: a file beside the journal (mode 600), made on first use. It lies in backend/config, which
-        SYRAX's own code may neither read nor write (Landlock, guard), so its code cannot forge a chain."""
+        """The HMAC key (mode 600), made on first use. The live journal's is in the secrets folder (syrax.paths,
+        2026-12-01), which SYRAX's own code may neither read nor write (Landlock, guard), so its code cannot forge a
+        chain; any other journal's key lies beside it."""
         key = getattr(self, "_key_cache", None)
         if key is None:
-            path = Path(f"{self.path}.key")
+            path, legacy = self.key_path, Path(f"{self.path}.key")
             try:
                 key = path.read_bytes()
             except FileNotFoundError:
+                key = None
+            if key is None and legacy != path and legacy.is_file():
+                # not moved yet (paths.migrate runs at start): the old key, never a new one beside it (a new key would
+                # fail every chained event, and the migration would then keep it over the real one)
+                key = legacy.read_bytes()
+            if key is None:
                 key = os.urandom(32)
+                paths.ensure_parent(path)
                 fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "wb") as f:
                     f.write(key)
@@ -2335,6 +2349,22 @@ class Journal:
                 "AND result IS NOT NULL AND result<>'' ORDER BY created DESC LIMIT ?", (n,),
             ).fetchall()
         return [{"ts": r["updated"], "user": r["goal"], "reply": r["result"]} for r in reversed(rows)]
+
+    def human_messages(self, n: int = 40, since: Optional[float] = None) -> List[dict]:
+        """The human's last `n` requests (conversation tasks, whatever their outcome), oldest first, each with
+        `voice`: asked in live talk (session "live-...") or marked `task.voice` by the server. Plan item 157
+        (2026-12-01): the evidence syrax.style adapts the reply style from; the goal is the masked copy of what
+        the human said, never the hint the server appends to it."""
+        n = max(1, min(int(n), 200))
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT t.task_id, t.goal, t.created, t.session_id, EXISTS (SELECT 1 FROM events e WHERE e.task_id=t.task_id "
+                "AND e.type='task.voice') AS marked FROM tasks t WHERE t.kind='conversation'"
+                + (" AND t.created>?" if since else "") + " ORDER BY t.created DESC LIMIT ?",
+                ((since, n) if since else (n,)),
+            ).fetchall()
+        return [{"task_id": r["task_id"], "text": r["goal"], "ts": r["created"],
+                 "voice": bool(r["marked"]) or str(r["session_id"] or "").startswith("live-")} for r in reversed(rows)]
 
     def presentation_stats(self, since: Optional[float] = None) -> Dict[str, dict]:
         """Per kind: how many elements were shown, how many a human dismissed and how fast,

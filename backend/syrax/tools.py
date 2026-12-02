@@ -146,7 +146,7 @@ def read_roots(repo: Optional[str] = None) -> list:
 
     walk(root)
     out += [str(root / f) for f in UNSEALED if (root / f).is_file()]
-    return out
+    return _carve(out, secret_places())  # a granted tree that holds the secrets folder (SYRAX_SECRETS_DIR set inside one)
 
 
 def list_roots(repo: Optional[str] = None) -> list:
@@ -214,6 +214,57 @@ def _grant(root, sealed: set) -> list:
     return out
 
 
+def secret_places() -> set:
+    """The secrets folder (syrax.paths.secrets_dir: the brain keys, the tokens, the journal's chain key and the
+    backups), as a real path: no confinement of code SYRAX may have written grants reading it."""
+    from pathlib import Path
+
+    from syrax import paths
+
+    return {Path(os.path.realpath(paths.secrets_dir()))}
+
+
+def _carve(roots, sealed: set) -> list:
+    """`roots` with every sealed path carved out: a root that is, or lies in, a sealed path is dropped; a root that
+    holds one is replaced by its entries (_grant). Landlock cannot deny beneath a grant, so this is done before."""
+    from pathlib import Path
+
+    shut = [str(x) for x in sealed]
+
+    def inside(a: str, b: str) -> bool:
+        return a == b or a.startswith(b.rstrip("/") + "/")
+
+    out = []
+    for r in roots:
+        real = os.path.realpath(r)
+        if any(inside(real, s) for s in shut):
+            continue
+        if any(inside(s, real) for s in shut):
+            out += _grant(Path(r), sealed)
+        else:
+            out.append(r)
+    return out
+
+
+def gate_read_roots(repo=None) -> list:
+    """What the release gate's tests (and the preflight's, and compare_versions') may read (2026-12-01, AUDIT_2026-11-01
+    section 7): the whole file system except the secrets folder, and except the old place of each secret in the
+    repositories (backend/config/<name>, backend/config/backups: an old copy the migration left beside a new one).
+    The tests read the home folder (tried 2026-11-01 with read_roots: 79 failed), so "/" is granted entry by entry
+    and only the ancestors of a sealed path are walked into (/home, ~, ~/.local, ~/.local/share). backend/config
+    itself stays readable as it was (config.toml, the journal). Pass `listable=["/"]` with it: every folder may be
+    listed (names only), so a test that lists the home folder still runs."""
+    from pathlib import Path
+
+    from syrax import paths
+    from syrax.journal import BACKEND_ROOT
+
+    roots = {Path(repo) if repo else BACKEND_ROOT.parent, BACKEND_ROOT.parent}
+    repos = {Path(r) for base in roots for r in _repositories(Path(base))}
+    old = {Path(os.path.realpath(r / "backend" / "config" / n)) for r in repos for n in (*paths.SECRET_NAMES, paths.BACKUPS)}
+    return _grant(Path("/"), secret_places() | old)
+
+
 def _repositories(repo) -> list:
     """`repo` and, when it is a git worktree (a `.git` file "gitdir: <main>/.git/worktrees/<name>"), the main
     repository it belongs to: a gate or a test runs from a worktree, and the live keys sit in the main one."""
@@ -239,13 +290,16 @@ def human_boundary(tmpdir: str, out_path: str) -> dict:
 
     home, repo = Path.home(), BACKEND_ROOT.parent
     repos = _repositories(repo)
-    secrets = {(home / s).resolve() for s in HUMAN_SECRETS} | {(r / s).resolve() for r in repos for s in SEALED}
+    secrets = ({(home / s).resolve() for s in HUMAN_SECRETS} | {(r / s).resolve() for r in repos for s in SEALED}
+               | secret_places())  # 2026-12-01: the keys' own folder (syrax.paths)
     dots = {e.resolve() for e in home.iterdir() if e.name.startswith(".") and e.name not in HUMAN_WRITE_DOT} if home.is_dir() else set()
     no_write = secrets | dots | {(r / d).resolve() for r in repos for d in (".git", ".syrax")}
     readable = [p for p in (*SYSTEM_READ, *OTHER_READ, *HUMAN_TMP) if os.path.exists(p)]
     readable += sorted({sys.prefix, sys.base_prefix, os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))})
+    readable = _carve(readable, secret_places())  # system trees: only the keys' folder is carved out of them
     readable += _grant(home, secrets) + _grant(repo, secrets) + [str(repo / f) for f in UNSEALED if (repo / f).is_file()]
-    writable = [str(config.workspace_root), *map(str, WRITE_ROOTS), tmpdir, out_path, *HUMAN_TMP, "/dev/null", "/dev/shm"]
+    writable = _carve([str(config.workspace_root), *map(str, WRITE_ROOTS), tmpdir, out_path, *HUMAN_TMP], secret_places())
+    writable += ["/dev/null", "/dev/shm"]
     writable += _grant(home, no_write) + _grant(repo, no_write)  # the repository wherever it lies, minus its .git
     return {"readable": readable, "writable": writable, "listable": sorted({str(home), *list_roots()})}
 
@@ -261,7 +315,7 @@ def confinement(kind: Optional[str], out_path: str, tmpdir: str, timeout: int) -
     if kind in CONFINED_KINDS:
         from app.config import config
 
-        spec["writable"] = [str(config.workspace_root), *map(str, WRITE_ROOTS), tmpdir, out_path, "/dev/null", "/dev/shm"]
+        spec["writable"] = _carve([str(config.workspace_root), *map(str, WRITE_ROOTS), tmpdir, out_path], secret_places()) + ["/dev/null", "/dev/shm"]
         spec["readable"], spec["listable"] = read_roots(), list_roots()
         spec["scrub_env"] = True  # no credentials, agents or session bus for own code (2026-10-29)
         # TCP only to the web and DNS, no listening port: own code cannot drive the core (8765), the UI (3000), the

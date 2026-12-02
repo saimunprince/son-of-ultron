@@ -43,14 +43,16 @@ from app.logger import logger
 from app.tool.base import BaseTool, ToolResult
 
 from syrax.journal import BACKEND_ROOT, Journal, JournalError
-from syrax.verify import Gate, Verification, default_gates, run_gates, scan_diff_text
+from syrax.verify import (VENDORED_WHY, Gate, Verification, default_gates, install_reasons, installed_packages, package_changes,
+                          run_gates, scan_diff_text, vendored_reason)
 
 REPO_ROOT = BACKEND_ROOT.parent
 # What SYRAX may change on its own. Everything else needs a human commit.
 SCOPE = ("backend/syrax/", "backend/skills/", "frontend/components/", "frontend/lib/", "frontend/app/", "docs/", "README.md")
 # Dependency manifests: radar proposes upgrades, the human decides (in SCOPE until the 2026-10-25 audit)
 DEPENDENCIES = ("backend/requirements-syrax.txt",)
-FORBIDDEN = (".env", "config/config.toml", "config/brains.json", "journal.db", ".git/", "node_modules/", ".venv/", ".next/")
+FORBIDDEN = (".env", "config/config.toml", "config/brains.json", "config/brains.tmp", "config/ws.token", "config/phone.token",
+             "config/portal.token", "journal.db", "config/backups/", "syrax-secrets", ".git/", "node_modules/", ".venv/", ".next/")
 SNAPSHOT_DIR = BACKEND_ROOT / "config" / "rollback"
 WORKTREES_DIR = REPO_ROOT / ".syrax" / "worktrees"  # one per autonomous task (M1, isolated evolution)
 
@@ -248,12 +250,16 @@ JUDGES = (
     "backend/syrax/tools.py", "backend/syrax/_pyexec_child.py", "backend/syrax/review.py",  # _pyexec_child installs the guard in every python_execute worker
     "backend/syrax/_skill_child.py",  # and in every skill call's process (skills.IsolatedSkill)
     "backend/syrax/_confine.py",  # the kernel boundary (Landlock, rlimits, process group) around SYRAX's own code
+    "backend/syrax/_winconfine.py",  # its Windows counterpart for skill tests: Low integrity, a job (audit S11)
+    "backend/syrax/paths.py",  # where the secrets live, outside every read grant of own code (2026-12-01)
     # and the operator's controls (audit 2026-10-28): the emergency stop, the socket that carries stop / estop /
     # autonomy, the core that refuses self-started work and cancels, the resource gate, the isolation redirect,
     # credential masking and the known-good fallback. A self-release must not rewrite what stops it.
     "backend/syrax/estop.py", "backend/syrax/server.py", "backend/syrax/core.py", "backend/syrax/resources.py",
     "backend/syrax/background.py",  # the background lane's loop and its folder tools (2026-11-26): it confines web reading
     "backend/syrax/editor.py", "backend/syrax/redact.py", "backend/syrax/knowngood.py",
+    # and what reverts a bad own release (F12): the runtime check after it lands and the revert path
+    "backend/syrax/releasecheck.py", "backend/syrax/revert.py",
     # and what measures it: a system that reports its own rise must not edit the ruler
     "backend/syrax/rise.py", "backend/syrax/capmatrix.py", "backend/syrax/contracts.py", "backend/syrax/ledger.py",
     "backend/syrax/repro.py",
@@ -413,7 +419,7 @@ def edit_problems(path: str, root: Path) -> List[str]:
         return []
     if name.startswith("test_") or name.endswith(".test.ts"):
         return [f"{path}: existing tests are the contract; add a new test instead of changing this one"]
-    return scope_problems({path: "M"})
+    return scope_problems({path: "M"}) or vendored_problems({path: "M"})
 
 
 _PATH_TOKEN = re.compile(r"[\w./-]+\.\w+")
@@ -479,6 +485,45 @@ def scope_problems(files: Dict[str, str]) -> List[str]:
             problems.append(f"{path}: dependencies are the owner's decision: propose, do not change")
         elif not any(path.startswith(s) or path == s.rstrip("/") for s in SCOPE):
             problems.append(f"{path}: outside the self-modification scope {SCOPE}")
+    return problems
+
+
+# Audit 2026-11-01 (S10): packages could be vendored through tests. DEPENDENCIES kept the manifest the owner's, but a
+# release could carry a copied package inside the scope (backend/syrax/somepkg/ with its .dist-info, a .whl, a .pth, a
+# compiled library, a nested requirements.txt or package.json), and a new test could install one while the gate ran
+# (`uv pip install --target` reached PyPI from the confined gate, 2026-12-01). Both are refused before the gate; what a
+# computed command still installs is caught after the run (verify.diff_scan: untracked vendored files, packages_before).
+INSTALL_SCANNED = (".py", ".pyw", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".sh", ".bash", ".ps1", ".cmd", ".bat")
+
+
+def vendored_problems(files: Dict[str, str]) -> List[str]:
+    problems = []
+    for path, st in files.items():
+        why = None if st == "D" or path in DEPENDENCIES else vendored_reason(path)  # the manifest has its own reason
+        if why:
+            problems.append(f"{path}: vendored package ({why}): {VENDORED_WHY}; propose the package to the owner")
+    return problems
+
+
+def install_problems(root: Path, files: Dict[str, str]) -> List[str]:
+    """Code the change adds (a new file whole, the added lines of a changed one) that installs packages or loads them
+    from the installed folders: a test that runs it installs while the gate runs, outside every manifest."""
+    problems = []
+    for path, st in sorted(files.items()):
+        if st == "D" or not path.lower().endswith(INSTALL_SCANNED) or not (Path(root) / path).is_file():
+            continue
+        if st == "??":
+            try:
+                added = (Path(root) / path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+        else:
+            diff = _git(["diff", "HEAD", "--", path], root).stdout
+            added = "\n".join(ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+        reasons = install_reasons(added)
+        if reasons:
+            problems.append(f"{path}: {'; '.join(reasons)}: {VENDORED_WHY}; SYRAX never installs a package, not in a "
+                            "test either: use the standard library or what is installed, or propose the package to the owner")
     return problems
 
 
@@ -619,7 +664,7 @@ class DevLoop:
                 raise ValueError("nothing to release: the only changes in the tree predate this task (a human's uncommitted work: "
                                  + ", ".join(sorted(all_files)) + ")")
             raise ValueError("nothing to release: the working tree has no changes")
-        problems = scope_problems(files)
+        problems = scope_problems(files) + vendored_problems(files) + install_problems(self.root, files)  # S10
         task_id = self.task_id_provider()
         task = self.journal.task(task_id) if task_id else None
         judged = judge_problems(files)  # every task kind: only a human-made commit changes the judges
@@ -682,7 +727,12 @@ class DevLoop:
         tests = selfedit.covering_tests(self.root, py) if py else []
         if not tests:
             return
+        packages_before = installed_packages(self.root)
         result = selfedit.run_tests(self.root, tests)
+        changed = package_changes(packages_before, installed_packages(self.root))
+        if changed:  # S10: the gate reads its own baseline after this run, so the preflight checks its own
+            raise ValueError(f"refused: the installed packages changed while your tests ran; {VENDORED_WHY}, SYRAX never "
+                             "installs one, not in a test either: " + "; ".join(changed))
         if not result["ok"]:
             # Live 2026-10-15 (objective 249): an existing test pinned the old behaviour (`gpu is None`); SYRAX
             # edited it, was refused (existing tests are the contract), reverted, and ended without saying why.

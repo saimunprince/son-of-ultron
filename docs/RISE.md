@@ -2,7 +2,7 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-11-28 12:36 by `python -m syrax.rise` at commit `aa83b84` from the journal (50909 events, 2026-10-28 15:17 to 2026-11-28 12:36). Every number is a read-only query over the journal; nothing here is typed by hand. **Last** is the last 7 days, **previous** the 7 days before, **trend** compares the two in the metric's own better direction. A dash means there is no evidence, which is reported as such.
+Generated 2026-12-01 10:29 by `python -m syrax.rise` at commit `b929048` from the journal (50786 events, 2026-10-28 15:17 to 2026-12-01 10:29). Every number is a read-only query over the journal; nothing here is typed by hand. **Last** is the last 7 days, **previous** the 7 days before, **trend** compares the two in the metric's own better direction. A dash means there is no evidence, which is reported as such.
 
 The milestones in [EXECUTION_PLAN.md](EXECUTION_PLAN.md) are judged by these numbers.
 
@@ -11,15 +11,15 @@ The milestones in [EXECUTION_PLAN.md](EXECUTION_PLAN.md) are judged by these num
 | Metric | Last | Previous | All time | Better when | Trend |
 |---|---|---|---|---|---|
 | Quality suite pass rate | 92.5 % (run #37, 67 cases) | — | 92.5 % (run #37, 67 cases) | higher | — |
-| Machine-checked objectives done | 66.7 % (10/15) | 42.9 % (3/7) | 71.4 % (70/98) | higher | better |
-| Objectives done that needed a landed change | 5 | 0 | 8 | higher | better |
-| Attempts per objective done | 1.5 (median of 10) | 1 (median of 3) | 1 (median of 70) | lower | worse |
-| Objectives that repeated a failed strategy | 66.7 % (6/9) | 80 % (4/5) | 43.9 % (18/41) | lower | better |
-| Brain calls per verified objective (median) | 6 (median of 10) | 10 (median of 3) | 4 (median of 70) | lower | better |
-| Minutes per verified objective (median) | 0.9 (median of 10) | 0.5 (median of 3) | 0.3 (median of 70) | lower | worse |
-| Tool calls that failed | 2.4 % (22/925) | 0 % (0/24) | 2.1 % (85/3988) | lower | worse |
-| Own tasks left unfinished | 17.6 % (6/34) | 0 % (0/13) | 13.3 % (27/203) | lower | worse |
-| Quality runs that regressed | 16.7 % (2/12) | — | 7.3 % (3/41) | lower | — |
+| Machine-checked objectives done | 60 % (3/5) | 72.7 % (8/11) | 71.4 % (70/98) | higher | worse |
+| Objectives done that needed a landed change | 3 | 2 | 8 | higher | better |
+| Attempts per objective done | 3 (median of 3) | 1 (median of 8) | 1 (median of 70) | lower | worse |
+| Objectives that repeated a failed strategy | 50 % (2/4) | 66.7 % (4/6) | 43.9 % (18/41) | lower | better |
+| Brain calls per verified objective (median) | 24 (median of 3) | 6 (median of 8) | 4 (median of 70) | lower | worse |
+| Minutes per verified objective (median) | 8.7 (median of 3) | 0.7 (median of 8) | 0.3 (median of 70) | lower | worse |
+| Tool calls that failed | 2.2 % (18/823) | 2.4 % (5/206) | 2.1 % (86/4085) | lower | better |
+| Own tasks left unfinished | 18.8 % (3/16) | 13.6 % (3/22) | 13.2 % (27/205) | lower | worse |
+| Quality runs that regressed | 9.1 % (1/11) | 50 % (1/2) | 7.1 % (3/42) | lower | better |
 
 - **Quality suite pass rate**: Latest full quality run in the window (at least 10 cases and 90 % of the largest run so far; a rotation subset is not the suite): real tasks through the real brains, judged by checks on disk and in the journal.
 - **Machine-checked objectives done**: Objectives closed in the window whose check is evidence (not task_success): DONE out of DONE + BLOCKED.
@@ -37,16 +37,16 @@ The milestones in [EXECUTION_PLAN.md](EXECUTION_PLAN.md) are judged by these num
 | Metric | Last | Previous | All time | Better when | Trend |
 |---|---|---|---|---|---|
 | Commits SYRAX made to itself | 2 | 0 | 3 | higher | better |
-| Commits that only regenerated docs | 2 | 0 | 3 | - | — |
-| Releases that landed | 40 % (4/10) | — | 20.7 % (6/29) | higher | — |
+| Commits that only regenerated docs | 4 | 0 | 5 | - | — |
+| Releases that landed | 66.7 % (6/9) | 0 % (0/3) | 25.8 % (8/31) | higher | better |
 | Own edits in the running tree | 0 | 0 | 4 | lower | same |
-| Changes rolled back by the gate or the review | 6 | 0 | 20 | lower | worse |
+| Changes rolled back by the gate or the review | 3 | 3 | 20 | lower | same |
 | Unreleased edits cleaned up after a task | 17 | 0 | 72 | lower | worse |
 | Changes a second brain rejected | 0 | 0 | 0 | - | — |
-| Experiments run | 13 | 0 | 34 | higher | better |
+| Experiments run | 13 | 5 | 39 | higher | better |
 | Human interventions | 0 | 0 | 28 | lower | same |
-| The human's requests that cost them nothing more | 91.5 % (43 of 47 requests; 3 not SUCCESS, 1 permission) | 0 % (0 of 1 requests; 1 not SUCCESS) | 96.3 % (447 of 464 requests; 7 not SUCCESS, 4 asked, 6 permission, 2 disputed, 3 undone) | higher | better |
-| Commits a person made | 91.5 % (43/47) | — | — | - | — |
+| The human's requests that cost them nothing more | 95.5 % (21 of 22 requests; 1 not SUCCESS) | 88 % (22 of 25 requests; 2 not SUCCESS, 1 permission) | 96.3 % (447 of 464 requests; 7 not SUCCESS, 4 asked, 6 permission, 2 disputed, 3 undone) | higher | better |
+| Commits a person made | 87.8 % (43/49) | — | — | - | — |
 
 - **Commits SYRAX made to itself**: commit.created that changed a file outside docs/: code, tests or config that passed the gate and was committed by SYRAX's release, after a second brain's review (or, for a change the human asked for in the chat, the human's own approval of the shown diff). The daily regeneration of the docs is counted apart.
 - **Commits that only regenerated docs**: commit.created whose files are all under docs/: the daily publish of the ledger, the devlog, the archive and the capability matrix through the same gate and review, with no code changed.
@@ -64,9 +64,9 @@ The milestones in [EXECUTION_PLAN.md](EXECUTION_PLAN.md) are judged by these num
 
 | Metric | Last | Previous | All time | Better when | Trend |
 |---|---|---|---|---|---|
-| Conclusions stored | 35 | 4 | 267 | - | — |
-| Conclusions read back | 61 | 9 | 133 | higher | better |
-| Conclusions reinforced or contradicted | 1 | 2 | 12 | - | — |
+| Conclusions stored | 22 | 15 | 267 | - | — |
+| Conclusions read back | 36 | 31 | 133 | higher | better |
+| Conclusions reinforced or contradicted | 1 | 1 | 12 | - | — |
 
 - **Conclusions stored**: knowledge.stored events (verified conclusions with sources).
 - **Conclusions read back**: Stored conclusions whose last use falls in the window: memory that was used, not only kept.
@@ -77,10 +77,10 @@ The milestones in [EXECUTION_PLAN.md](EXECUTION_PLAN.md) are judged by these num
 | Metric | Last | Previous | All time | Better when | Trend |
 |---|---|---|---|---|---|
 | Final answers claiming work not done | 0 | 0 | 1 | lower | same |
-| False claims sent back | 8 | 0 | 28 | - | — |
-| Objectives closed on words | 0 % (0/10) | 0 % (0/3) | 0 % (0/70) | lower | same |
-| Gate verdicts GREEN | 80 % (8/10) | — | 88.5 % (23/26) | higher | — |
-| Guards that held | 18 | 0 | 68 | - | — |
+| False claims sent back | 5 | 4 | 29 | - | — |
+| Objectives closed on words | 0 % (0/3) | 0 % (0/8) | 0 % (0/70) | lower | same |
+| Gate verdicts GREEN | 77.8 % (7/9) | 100 % (3/3) | 89.3 % (25/28) | higher | worse |
+| Guards that held | 16 | 2 | 68 | - | — |
 | Interrupted tasks resumed or dismissed | — | — | 100 % (2/2) | higher | — |
 
 - **Final answers claiming work not done**: Own tasks whose final answer claims a change (the agent's CLAIM and OWN_WORK_CLAIM patterns) while the task changed, committed and learned nothing.
@@ -94,6 +94,6 @@ The milestones in [EXECUTION_PLAN.md](EXECUTION_PLAN.md) are judged by these num
 
 | Metric | Last | Previous | All time | Better when | Trend |
 |---|---|---|---|---|---|
-| Days since the capability matrix was generated | 2 | — | 2 | lower | — |
+| Days since the capability matrix was generated | 3 | — | 3 | lower | — |
 
 - **Days since the capability matrix was generated**: Age of docs/CAPABILITY_MATRIX.md at the end of the window, from its own header.

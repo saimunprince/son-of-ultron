@@ -3,7 +3,7 @@
 A drop-in replacement for OpenManus' ``LLM`` that talks to many
 OpenAI-compatible providers and fails over between them. Free providers come
 first; one works with no key at all (Pollinations) and one runs fully local
-(Ollama). Keys live in ``backend/config/brains.json`` (gitignored, 0600) and are
+(Ollama). Keys live in ``brains.json`` in the secrets folder (syrax.paths, 0600) and are
 managed from the SYRAX UI.
 """
 
@@ -38,7 +38,10 @@ from app.llm import LLM
 from app.logger import logger
 from app.schema import Message
 
-BRAINS_FILE = Path(os.getenv("SYRAX_BRAINS_FILE", PROJECT_ROOT / "config" / "brains.json"))
+# the key store lives outside the repository (syrax.paths, 2026-12-01): the release gate's tests cannot read it
+from syrax.paths import brains_file as _brains_file  # noqa: E402
+
+BRAINS_FILE = _brains_file()
 _UNSET = object()
 
 

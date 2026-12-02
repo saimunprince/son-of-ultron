@@ -294,6 +294,11 @@
           fx.push({ kind: 'presence', visibility: e.visibility });
         }
         break;
+      case 'watch':
+        // watch mode (backend/syrax/watch.py, 2026-12-01): a palm over the lens asks every face to stop speaking
+        if (e.event === 'hush') { log('HUSH · PALM OVER THE LENS'); fx.push({ kind: 'hush' }); }
+        else if (e.event === 'started' || e.event === 'stopped') log('CAMERA ' + (e.event === 'started' ? 'ON' : 'OFF'));
+        break;
       case 'recovery':
         // journal.py recovery.started {boot_id, task_ids} / recovery.verified {recovery} / recovery.completed {boot_id, count, task_ids};
         // mark_resumed_sync recovery.resumed {session_id, boot_id} + task_id (core.py resume): the interrupted task runs again

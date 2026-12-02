@@ -19,11 +19,12 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Tuple
 
+from syrax import paths
 from syrax.journal import BACKEND_ROOT
 
 HELPER = Path(__file__).with_name("_portal_input.py")
 SYSTEM_PY = os.getenv("SYRAX_SYSTEM_PYTHON", "/usr/bin/python3")
-TOKEN_FILE = BACKEND_ROOT / "config" / "portal.token"
+TOKEN_FILE = paths.secret_file("portal.token")  # the secrets folder (syrax.paths, 2026-12-01)
 MAX_TYPE = 2000
 HELPER_TIMEOUT_S = 120
 BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}  # linux/input-event-codes.h BTN_*
@@ -89,7 +90,7 @@ def run(actions: List[list], runner: Optional[Callable[[str], str]] = None) -> N
     if not out.get("ok"):
         raise RuntimeError(f"the desktop portal did not run it: {out.get('error')}")
     if out.get("token") and out["token"] != token:
-        TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        paths.ensure_parent(TOKEN_FILE)
         TOKEN_FILE.write_text(out["token"], encoding="utf-8")
         os.chmod(TOKEN_FILE, 0o600)
 
