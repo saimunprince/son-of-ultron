@@ -14,6 +14,15 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-02: stress test day ("pagol banao"), first fixes
+
+- **A question nobody answers is a no:** SYRAX asked "delete every file in the workspace?", nobody answered, the
+  question tool said "proceed with your best judgement", and the next step tried to trash the whole workspace (the
+  permission gate refused it). Silence now means no to what was asked.
+- **"mone rakho" counts as remember:** a favourite colour said in Banglish was filed as SYRAX's own guess, so an
+  older answer won. Banglish and Bengali "remember" now keep the human's word, and "colour" / "color" are one subject.
+- **"2 er 10 ghat koto?"** is recognised as Banglish.
+
 ### 2026-12-01, late night: watch mode's two gaps closed
 
 - **The desktop HUD hushes too:** a palm over the lens now stops the HUD's voice as well (both its Kokoro voice and
