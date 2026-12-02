@@ -14,6 +14,14 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-02, evening: quality run #46 and the stop buttons proven
+
+- **Quality run #46: 98.5 % (66/67)**, +4.5 pp over #45 and the best so far, after the day's changes (the answer
+  cleaner in agent.py, the own-child rule in the guard, memory and language fixes). The one miss, `research_report`,
+  answered from what SYRAX already knew instead of running the research tool.
+- **Stop and E-STOP proven live:** with long.py running under python_execute, `stop` cancelled the task at once and
+  E-STOP within 0.1 s; three seconds later no long.py process was left either time. E-STOP was cleared afterwards.
+
 ### 2026-12-02: the desktop HUD removed (owner's call)
 
 - The desktop app that opened like its own window on Windows (the Electron HUD) is gone; the browser UI at
