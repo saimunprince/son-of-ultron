@@ -86,22 +86,57 @@ SHELL = (re.compile(r"\bsubprocess\.|\bos\.(system|popen|spawn\w*|exec\w*)\b|\bp
 FILE_WRITE = re.compile(r"open\([^)]*['\"][wax+]|\.write(?:_text|_bytes)?\(|\.save\(|os\.(?:remove|unlink|rename|replace|makedirs|mkdir)|shutil\.|\.unlink\(|\.mkdir\(")
 
 
+# Live 2026-12-02 (stress test): "write slow.py and run it, show the output" started slow.py with subprocess.Popen,
+# read three seconds of it and ended it with proc.terminate(); that was refused as "kills processes", and so was the
+# retry. Ending a process the same code just started harms nothing. A .terminate()/.kill() is the code's own when
+# every assignment to that name is a Popen / Process the code creates itself (a name later rebound to anything else,
+# say psutil.Process(pid), stays refused); os.kill, pkill, taskkill and the rest stay refused always.
+_OWN_CHILD = re.compile(r"(?:subprocess\.)?Popen\(|(?:multiprocessing\.|mp\.)?Process\((?!\s*\d)|"
+                        r"asyncio\.create_subprocess_(?:exec|shell)\(")
+_ENDS = re.compile(r"\b([A-Za-z_]\w*)\.(?:terminate|kill)\s*\(")
+
+
+def _own_children_only(text: str) -> bool:
+    """True when every .terminate()/.kill() in `text` is on a name bound only to a child the code itself starts."""
+    names = set(_ENDS.findall(text))
+    if not names or len(_ENDS.findall(text)) != len(re.findall(r"\.(?:terminate|kill)\s*\(", text)):
+        return False  # something like self.p.kill() or procs[0].kill(): not provably the code's own
+    for name in names:
+        binds = re.findall(rf"(?m)(?:^|[;(\s])(?:await\s+)?{re.escape(name)}\s*=(?!=)\s*(?:await\s+)?([^\n]*)", text)
+        binds += re.findall(rf"\bas\s+{re.escape(name)}\b()", text)  # with subprocess.Popen(...) as name
+        withs = re.findall(rf"with\s+([^\n]*?)\s+as\s+{re.escape(name)}\b", text)
+        if not binds or any(b and not _OWN_CHILD.match(b.strip()) for b in binds) or any(not _OWN_CHILD.search(w) for w in withs):
+            return False
+    return True
+
+
 def host_harm(text: str) -> list:
-    return [why for rx, why in HOST_HARM if rx.search(text or "")]
+    text = text or ""
+    out = []
+    for rx, why in HOST_HARM:
+        if not rx.search(text):
+            continue
+        if why == "kills processes":
+            rest = re.sub(r"\.(?:terminate|kill)\s*\(", "", text) if _own_children_only(text) else text
+            if not rx.search(rest):
+                continue
+        out.append(why)
+    return out
 
 
 # Live 2026-10-27 (audit): SYRAX could drive its own control interface as if it were the human. python_execute code
 # that opens ws://127.0.0.1:8765/ws (or requests/urllib/httpx to it) was only EXTERNAL_READ, and a browser call could
-# open the HUD (http://127.0.0.1:8765/hud/) or the UI, whose Origin the core trusts in full (auth.verdict). Through /ws
+# open the HUD page on the core's port (removed 2026-12-02) or the UI, whose Origin the core trusts in full (auth.verdict). Through /ws
 # it could start a task authorized by its own words, force-resume, forget memories, close its own objectives, save
 # brains, change autonomy, enable skills. Code and browser calls that target the core's host:port, its UI's or an
 # allowed origin are refused for every task kind, like HOST_HARM; the runtime guard (_guard_core_socket) refuses a
 # python child's connect to the core's port, also when the code computes the address.
-SELF_CONTROL_WHY = ("would control SYRAX itself through its own interface (the core's port, its HUD or UI page); "
+SELF_CONTROL_WHY = ("would control SYRAX itself through its own interface (the core's port or its UI page); "
                     "only the human drives SYRAX's controls")
 CORE_PORT = 8765
 UI_PORT = 3000
-CORE_PATHS = ("ws", "live", "token", "self", "voice", "stt", "upload", "hud")
+# 2026-12-02: "hud" left with the desktop HUD's routes; the core's host:port stays refused whatever the path
+CORE_PATHS = ("ws", "live", "token", "self", "voice", "stt", "upload")
 _LOOPBACK_RX = r"127(?:\.\d{1,3}){3}|localhost|\[::1\]|::1|0\.0\.0\.0|\[::\]"
 _LOOPBACK_ANY = re.compile(rf"(?<![\w.:-])(?:{_LOOPBACK_RX})(?![\w-])", re.I)
 _CORE_PATHS_RX = "|".join(CORE_PATHS)

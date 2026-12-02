@@ -30,7 +30,7 @@ need to say more.
 
 ## This round
 
-Updated on the main PC with every push that needs a check here. Last update: 2026-12-01, S11 (Windows skill-test confinement) added.
+Updated on the main PC with every push that needs a check here. Last update: 2026-12-02, the desktop HUD removed.
 
 - The gate on e0fe925 failed only `test_background_lane.py::test_background_writes_stay_in_their_own_folder`: its
   setup made a symlink, which Windows refuses without admin rights or Developer Mode. The test now falls back to a
@@ -53,5 +53,10 @@ Updated on the main PC with every push that needs a check here. Last update: 202
   `test_low_integrity_writes_only_the_labelled_folder` must print nothing but a pass. If it fails, report its output
   (it holds only `ok` / `denied` words and a Windows error, no secrets). Then ask SYRAX for one small new skill (for
   example "make a skill that counts words in a text") and report whether it ends VERIFIED.
-- Login start: after the next reboot, SYRAX must start in the background with no window of its own (no HUD, no
+- Login start: after the next reboot, SYRAX must start in the background with no window of its own (no
   browser tab). Report yes/no; `python syrax.py --status` should still show it running.
+- The desktop HUD (the Electron app that opened like a desktop app) is removed: the browser UI
+  (http://localhost:3000) is SYRAX's only face. After `git pull`, an old `hud` folder may stay behind in the
+  checkout because its `node_modules` is untracked; the owner can delete that folder by hand. Do not delete it
+  yourself. Report yes/no: the folder is still there, `python syrax.py` opens only the browser UI, and the gate
+  no longer has a `hud_test` step.

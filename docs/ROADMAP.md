@@ -163,7 +163,7 @@ Intent + state + context + importance + user attention + history →
 show / hide / replace / expand / minimise / voice-only / full-screen.
 
 - PARTIAL: `presentation.py`, `Stage.tsx`, dismissal learning.
-- DONE (2026-10-14): Visible Work Presence, Levels 1-2. The desktop HUD (`hud/`, served by the core) shows the live task, phase,
+- DONE (2026-10-14): Visible Work Presence, Levels 1-2. The desktop HUD (served by the core; removed 2026-12-02, owner's call) showed the live task, phase,
   tool, target window and event log from the journal; "hide" / "show" / "go minimal" by text or voice set visible / minimal / hidden
   (`presence.py`, never a task, journaled, kept across restarts); the window SYRAX acted in is observed only right after a desktop or
   browser call, private titles never recorded. Level 3 stays the owner's decision.

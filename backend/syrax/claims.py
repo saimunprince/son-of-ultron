@@ -717,14 +717,17 @@ def invented_paths(answer: str, seen: str, goal: str = "") -> List[str]:
 # word, and the brain is told where, so a count or a search runs on the file.
 PASTE_CHARS = 2000
 PASTE_NOTE = ("THE HUMAN'S MESSAGE is long ({chars} characters, {lines} lines) and is saved word for word at {path}. "
-              "To count, measure, search, sort or change any part of it, run python_execute on that file; never "
-              "estimate a count by reading.")
+              "To count, measure, search, sort or change any part of it, run python_execute that opens that file; never "
+              "estimate a count by reading, and never copy the text into your code (live 2026-12-02: a retyped copy "
+              "counted 855 where the file held 634).")
 
 
 # Live 2026-11-06 (after PASTE_NOTE): the brain still answered "625" with no tool. A count asked of a saved long
 # message with no python run is sent back once.
 COUNT_ASK = re.compile(r"\b(?:count|how many)\b[^.\n]{0,40}\b(?:words?|lines?|letters?|characters?|chars|sentences?|"
-                       r"times|occurrences?)\b|\b(?:word|line|character|letter) count\b", re.I)
+                       r"times|occurrences?)\b|\b(?:word|line|character|letter) count\b"
+                       # Banglish and Bengali (live 2026-12-02: "koybar ache gune bolo")
+                       r"|\b(?:koybar|koy bar|kotobar|koto bar|koyta|koiti|gune|guno|gunte)\b|কয়বার|কতবার|কয়টা|গুনে|গোনো", re.I)
 COUNT_NUDGE = ("You answered a count without running anything. The human's message is saved at {path}: run "
                "python_execute on that file to count exactly, counting only the text the request points at (usually "
                "what follows the colon), never the request's own words, then answer with the number.")
@@ -900,16 +903,24 @@ BANGLISH_WORDS = frozenset(
     "ami amar amake amra tumi tomar tomake apni apnar apnake ki keno kothay koyta koto kemon kivabe ache achhe nai "
     "nei hobe hoy hoyeche hocche korte koro koren korbo korbe kore korechi korlam bolo bolun bolte dao dite daw "
     "ekhon aj ajke ei oi eta ota sob kichu khub valo bhalo jodi tahole kintu theke diye jonno moto "
-    "ekta duita baki cholche chalao chalu dekho dekhao lagbe parbe paro pari jano jani naki".split())
+    "ekta duita baki cholche chalao chalu dekho dekhao lagbe parbe paro pari jano jani naki "
+    # live 2026-12-02: "2 er 10 ghat koto?" (two to the tenth) was taken for English
+    "er ghat gun bhag jog biyog holo chilo chhilo kon kar kake gulo gula jabe mone rakho priyo bujhte bujhso "
+    # live 2026-12-02, round 4: a Banglish request full of code words ("slow.py e emon script likho ...") was English
+    "likho lekho emon jeta jodi prottek protti tarpor chaliye chalaw bondho dio diyo porjonto dhore puro shesh "
+    "kina ekhono kivabe ar".split())
 LANG_ASK_BANGLISH = ("The human wrote in Banglish (Bengali in Latin letters). Give the same answer again in Banglish: "
                      "keep code, file names, commands, numbers and technical terms as they are. Reply with that and nothing else.")
 
 
 def banglish(text: str, share: float = 0.25, hits: int = 2) -> bool:
     """Whether `text` is Bengali written in Latin letters: at least `hits` distinct Banglish words that make up at
-    least `share` of its words."""
+    least `share` of its words. Five distinct Banglish words are Banglish whatever their share (2026-12-02: file names,
+    code and English terms in a Banglish request drowned its share)."""
     words = re.findall(r"[a-z]+", (text or "").lower())
     found = [w for w in words if w in BANGLISH_WORDS]
+    if share >= 0.25 and hits >= 2 and len(set(found)) >= 5:
+        return True
     return bool(words) and len(set(found)) >= hits and len(found) / len(words) >= share
 
 
@@ -917,3 +928,32 @@ def bengali(text: str, share: float = 0.3) -> bool:
     """Whether at least `share` of the letters in `text` are Bengali script."""
     letters = _LETTER.findall(text or "")
     return bool(letters) and len(_BENGALI.findall(text or "")) / len(letters) >= share
+
+
+# Live 2026-12-02 (stress test): a brain (gpt-oss on Cerebras) wrote its answer twice in one message ("আমার নাম SYRAX.
+# I am SYRAX..." and the weather line twice), and a re-ask for the language came back as the instruction itself, or as
+# the old answer with the new one glued on. These clean what reaches the human; they never add words.
+def collapse_doubled(text: str) -> str:
+    """`text` once when it is the same answer written twice back to back; unchanged otherwise."""
+    t = (text or "").strip()
+    n = len(t)
+    if n < 8:
+        return text
+    for k in range(max(1, n // 2 - 3), min(n, n // 2 + 4)):
+        a, b = t[:k].strip(), t[k:].strip()
+        if a and a == b:
+            return a
+    return text
+
+
+def clean_reask(text: str, ask: str, previous: str) -> str:
+    """What a re-ask answered, cleaned: "" when it only echoed the instruction (keep the previous answer then); the new
+    part alone when it repeated the previous answer first; `text` otherwise."""
+    t = collapse_doubled((text or "").strip())
+    a = (ask or "").strip()
+    if a and (a[:80] in t or (len(t) >= 40 and t in a)):  # a short answer ("ready") may well be a word of the ask
+        return ""
+    p = (previous or "").strip()
+    if p and t.startswith(p) and t[len(p):].strip():
+        return t[len(p):].strip()
+    return t

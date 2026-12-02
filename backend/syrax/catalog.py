@@ -79,7 +79,7 @@ CATALOG: List[Feature] = [
     Feature("live_sight", "Sees the screen and the human live", "Voice", HAVE,
             "In live talk, sees the shared screen and the human on the camera in real time and talks about them.",
             "the SCREEN button (frontend/lib/live.ts shareScreen) shares a screen or window; about one picture a second goes "
-            "over /live to Gemini Live (live.py frame, rate- and size-capped), with the HUD's camera in its corner, or the "
+            "over /live to Gemini Live (live.py frame, rate- and size-capped), with the UI's camera in its corner, or the "
             "camera alone when no screen is shared. Sharing on/off is journaled; pictures go to Google only while it is on",
             risk="EXTERNAL_READ"),
     Feature("speech_interrupt", "Stop speaking on command", "Voice", HAVE, "Saying 'stop' cuts SYRAX's speech at once.",
@@ -177,7 +177,7 @@ CATALOG: List[Feature] = [
             "openrouter, ...) read it. The image goes to that brain's provider", risk="EXTERNAL_READ", seen_in="Mark-LV, Mark-XXXIX-OR"),
     Feature("webcam", "Look through the camera", "Computer control", HAVE, "'Look at me' through the webcam.",
             "desktop action camera (camera.py, opencv-python-headless, approved 2026-10-12): one frame on request, released at "
-            "once, journaled as camera.captured and shown in the UI; when the HUD holds the camera for hand tracking, the HUD "
+            "once, journaled as camera.captured and shown in the UI; when the browser UI holds the camera for hand tracking, it "
             "gives the frame (camera.from_hud); SYSTEM, so never in SYRAX's own work", risk="SYSTEM", seen_in="Mark-LV"),
     Feature("see_media", "Sees pictures and videos it is given", "Computer control", HAVE,
             "Looks at a picture or a video the human drops or pastes, and answers about it.",

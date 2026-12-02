@@ -65,7 +65,7 @@ import starlette.websockets
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import Response
 
 from app.logger import logger
 
@@ -94,51 +94,8 @@ ALLOWED_ORIGINS = {
     ).split(",")
     if o.strip()
 }
-# A page this server serves (the HUD at /hud) talks to it from the server's own origin.
-CORE_ORIGINS = {f"http://{h}:{PORT}" for h in ("127.0.0.1", "localhost", HOST)}
-ALLOWED_ORIGINS |= CORE_ORIGINS
-
-# The desktop HUD (hud/): served by SYRAX itself so it runs on the core's origin; only these
-# files, never the folder (node_modules and the Electron shell stay on disk).
-HUD_DIR = Path(__file__).resolve().parents[2] / "hud"
-HUD_FILES = {"hud.html": "text/html; charset=utf-8", "link.js": "text/javascript; charset=utf-8"}
-# Public feeds the HUD draws that send no CORS headers (fine from file://, blocked from the core's origin):
-# the core fetches them for the page, this allowlist only, cached a minute.
-HUD_FEEDS = {
-    # 2026-10-27: products/solar-wind/ is gone (404); the real-time solar wind is json/rtsw (newest first, objects)
-    "solar": "https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json",
-    "kp": "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json",
-}
-HUD_FEED_TTL_S = 60
-HUD_SOLAR_ROWS = 120  # the HUD draws the last 120 readings; the upstream file is ~2.4 MB of 1-minute rows
-# The HUD reads the tables NOAA served before (a header row, then rows): [time_tag, density, speed, temperature]
-# for the solar wind, [time_tag, Kp, ...] for Kp. Upstream now sends lists of objects; they are put back in that shape.
-_HUD_TABLES = {
-    "solar": ("time_tag", "proton_density", "proton_speed", "proton_temperature"),
-    "kp": ("time_tag", "Kp", "a_running", "station_count"),
-}
-
-
-def _hud_table(name: str, body: bytes) -> bytes:
-    """``body`` as the table the HUD reads, oldest row first; anything that is not a list of objects is passed on."""
-    try:
-        rows = json.loads(body)
-    except ValueError:
-        return body
-    cols = _HUD_TABLES.get(name)
-    if not cols or not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
-        return body
-    rows = sorted((r for r in rows if r.get(cols[2 if name == "solar" else 1]) is not None), key=lambda r: str(r.get("time_tag")))
-    if name == "solar":
-        rows = rows[-HUD_SOLAR_ROWS:]
-    return json.dumps([list(cols)] + [[r.get(c) for c in cols] for r in rows]).encode("utf-8")
-_hud_feed_cache: dict = {}
-# Review 2026-10-27: NOAA answers 404 for plasma-1-day.json (the logs had a warning for each HUD poll). The right
-# product URL could not be established from the code, so a failing feed fails quietly: upstream is asked again only
-# after HUD_FEED_RETRY_S, one log line per feed per HUD_FEED_LOG_S, and the HUD shows no data (it gets a 502).
-HUD_FEED_RETRY_S = 600
-HUD_FEED_LOG_S = 3600
-_hud_feed_failures: dict = {}  # name -> (when it last failed, when that was last logged)
+# 2026-12-02: the desktop HUD page the core served is gone (owner's call), and with it the core's own origin
+# as a trusted page origin: the core serves no page now, the browser UI (frontend/) is the only face.
 
 
 @asynccontextmanager
@@ -289,10 +246,9 @@ def _ws_allowed(ws: WebSocket) -> tuple:
 
 @app.get("/token")
 async def token_for_page(request: Request):
-    """The token, for a page the core serves or expects, so it can present it too. Only the Origin header names a
-    page; a Referer counts only with no Origin and only when it is the core's own origin, never another allowed one
-    (audit 2026-10-25: any local process can write a Referer; auth.page_may_read_token has the rule)."""
-    ok, why = auth.page_may_read_token(request.headers.get("origin"), request.headers.get("referer"), ALLOWED_ORIGINS, CORE_ORIGINS)
+    """The token, for a page the core expects, so it can present it too. Only the Origin header names a page; a
+    Referer never does (audit 2026-10-25: any local process can write one; auth.page_may_read_token has the rule)."""
+    ok, why = auth.page_may_read_token(request.headers.get("origin"), ALLOWED_ORIGINS)
     if not ok:
         raise HTTPException(status_code=403, detail=why)
     return {"token": auth.token()}
@@ -357,56 +313,6 @@ async def tts(request: Request):
     return Response(content=audio, media_type="audio/mpeg")
 
 
-@app.get("/hud")
-async def hud_redirect():
-    # the page lives at /hud/ so its relative `link.js` resolves beside it (live 2026-10-13: at /hud the
-    # script loaded from /link.js, 404, and the HUD stayed black)
-    return RedirectResponse("/hud/", status_code=308)
-
-
-@app.get("/hud/")
-async def hud_page():
-    return await hud_file("hud.html")
-
-
-@app.get("/hud/feed/{name}")
-async def hud_feed(name: str):
-    if name not in HUD_FEEDS:
-        raise HTTPException(status_code=404, detail="no such feed")
-    hit = _hud_feed_cache.get(name)
-    if hit and time.time() - hit[0] < HUD_FEED_TTL_S:
-        return Response(content=hit[1], media_type="application/json")
-    failed = _hud_feed_failures.get(name)
-    if failed and time.time() - failed[0] < HUD_FEED_RETRY_S:
-        raise HTTPException(status_code=502, detail="feed unavailable")
-    import httpx
-
-    try:
-        async with httpx.AsyncClient(timeout=10) as http:
-            r = await http.get(HUD_FEEDS[name])
-            r.raise_for_status()
-            body = r.content
-    except Exception as e:
-        now = time.time()
-        logged = failed[1] if failed else 0.0
-        if now - logged >= HUD_FEED_LOG_S:
-            logger.warning(f"HUD feed {name} failed: {e} (said once an hour; the HUD shows no {name} data meanwhile)")
-            logged = now
-        _hud_feed_failures[name] = (now, logged)
-        raise HTTPException(status_code=502, detail="feed unavailable")
-    _hud_feed_failures.pop(name, None)
-    body = _hud_table(name, body)
-    _hud_feed_cache[name] = (time.time(), body)
-    return Response(content=body, media_type="application/json")
-
-
-@app.get("/hud/{name}")
-async def hud_file(name: str):
-    if name not in HUD_FILES or not (HUD_DIR / name).is_file():
-        raise HTTPException(status_code=404, detail="no such HUD file")
-    return FileResponse(HUD_DIR / name, media_type=HUD_FILES[name], headers={"Cache-Control": "no-cache"})
-
-
 @app.get("/voice")
 async def voice_status(request: Request):
     _check_origin(request)  # which ear and voice this machine runs is internal state (audit 2026-10-25)
@@ -419,7 +325,7 @@ async def voice_status(request: Request):
 
 # /self: the story sections (who SYRAX is, how it did) stay readable like /health; the sections that describe this
 # machine and this checkout (host, disk, paths, git state, the running task: summary, structure, runtime, all) need an
-# allowed Origin or the token, as /stt does (audit 2026-10-25). The HUD and the UI never read /self; probe.py sends
+# allowed Origin or the token, as /stt does (audit 2026-10-25). The UI never reads /self; probe.py sends
 # the UI's Origin; a local script passes ?token= or X-SYRAX-Token (`python syrax.py --token`).
 SELF_OPEN_SECTIONS = {"identity", "behavior", "capabilities", "performance", "weaknesses", "proposals", "brains", "changes"}  # changes: commit subjects, public in git
 
@@ -597,7 +503,7 @@ class Session:
         if kind == "ping":
             await self.send({"type": "pong"})
         elif kind == "vitals":
-            # live readings for the HUD's gauges (2026-11-03, the JARVIS theme): CPU load, memory, disk, temperatures
+            # live readings for the UI's gauges (2026-11-03, the JARVIS theme): CPU load, memory, disk, temperatures
             from syrax import resources
 
             await self.send({"type": "vitals", **await asyncio.to_thread(resources.snapshot)})
@@ -605,9 +511,10 @@ class Session:
             # "hide" / "show" / "go minimal": a visibility change, never a task, allowed while one runs
             visibility = presence.parse_command(text)
             await self.core.presence.set(visibility, by="voice" if msg.get("voice") else "text")
-            # Audit 2026-11-01 (I-05): the web UI does not show the HUD's visibility, so the command looked ignored
-            await self.send({"type": "notice", "text": f"HUD visibility: {visibility}. (\"{text[:60]}\" changes the "
-                                                       "desktop HUD; it is not a task.)"})
+            # Audit 2026-11-01 (I-05): the web UI does not show the visibility, so the command looked ignored. The
+            # desktop HUD that acted on it was removed 2026-12-02; the level is still kept and journaled.
+            await self.send({"type": "notice", "text": f"Visibility: {visibility}. (\"{text[:60]}\" is a visibility "
+                                                       "command, it is not a task; the browser UI has no hidden or minimal view.)"})
         elif kind == "task" and style.parse_command(text):
             # plan item 157 (2026-12-01): "reset style" restarts the adapted reply style's evidence; never a task
             await asyncio.to_thread(style.reset, journal)

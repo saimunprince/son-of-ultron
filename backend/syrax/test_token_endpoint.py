@@ -1,10 +1,9 @@
 """Audit 2026-10-25 ("/token trusts the Referer"): GET /token handed the token to any request whose Origin OR
 Referer began with an allowed origin. A Referer is a header any local process can write, and it is not an Origin.
-The UI (localhost:3000) and the HUD (served by the core at /hud) send an Origin on every websocket and
-cross-origin call and never read /token themselves. Only the Origin names a page now. A request with no Origin
-may be a same-origin GET from a page the core serves itself (a browser omits the Origin on some same-origin
-GETs): then, and only then, the Referer counts, and only when its origin is the core's own, never another allowed
-origin (auth.page_may_read_token)."""
+The UI (localhost:3000) sends an Origin on every websocket and cross-origin call and never reads /token itself.
+Only the Origin names a page now. Until 2026-12-02 a request with no Origin whose Referer was the core's own origin
+read it too, for the desktop HUD page the core served; that HUD was removed (owner's call), the core serves no page,
+and its own origin is no longer a trusted page origin (auth.page_may_read_token)."""
 
 from syrax import auth, server
 from syrax.test_bridge import ORIGIN, TestClient
@@ -21,8 +20,6 @@ def client(monkeypatch) -> TestClient:
 def test_an_allowed_origin_reads_the_token(monkeypatch):
     c = client(monkeypatch)
     assert c.get("/token", headers=ORIGIN).json() == {"token": "SECRET"}  # the UI
-    assert c.get("/token", headers={"origin": CORE}).json() == {"token": "SECRET"}  # the HUD, served by the core
-    assert c.get("/token", headers={"origin": f"http://localhost:{server.PORT}"}).json() == {"token": "SECRET"}
 
 
 def test_a_referer_from_an_allowed_origin_that_is_not_the_core_is_not_an_origin(monkeypatch):
@@ -32,11 +29,12 @@ def test_a_referer_from_an_allowed_origin_that_is_not_the_core_is_not_an_origin(
         assert r.status_code == 403 and r.json()["detail"] == REFUSED, ref
 
 
-def test_a_same_origin_referer_from_the_core_itself_reads_the_token(monkeypatch):
+def test_the_core_s_own_origin_is_no_page_of_ours_any_more(monkeypatch):
+    # 2026-12-02: the core served the desktop HUD page; it serves none now, so neither its Origin nor its Referer reads
     c = client(monkeypatch)
-    assert c.get("/token", headers={"referer": f"{CORE}/hud/"}).json() == {"token": "SECRET"}
-    assert c.get("/token", headers={"referer": f"http://localhost:{server.PORT}/hud/hud.html?syrax=1#top"}).json() == {"token": "SECRET"}
-    assert c.get("/token", headers={"referer": f"{CORE}"}).json() == {"token": "SECRET"}
+    for h in ({"origin": CORE}, {"origin": f"http://localhost:{server.PORT}"}, {"referer": f"{CORE}/"}, {"referer": CORE}):
+        assert c.get("/token", headers=h).status_code == 403, h
+    assert CORE not in server.ALLOWED_ORIGINS
 
 
 def test_no_headers_and_lookalikes_are_refused(monkeypatch):
@@ -45,25 +43,17 @@ def test_no_headers_and_lookalikes_are_refused(monkeypatch):
     assert c.get("/token", headers={"origin": "http://evil.example"}).status_code == 403
     assert c.get("/token", headers={"origin": "http://localhost:30000"}).status_code == 403  # a prefix is not the origin
     assert c.get("/token", headers={"origin": "null"}).status_code == 403  # an opaque origin (file://) is no page of ours
-    assert c.get("/token", headers={"origin": "http://evil.example", "referer": f"{CORE}/hud/"}).status_code == 403  # a foreign Origin, whatever the Referer
-    assert c.get("/token", headers={"referer": f"{CORE}.evil.example/hud/"}).status_code == 403
-    assert c.get("/token", headers={"referer": f"http://evil.example/?next={CORE}/hud/"}).status_code == 403
-    assert c.get("/token", headers={"referer": f"https://127.0.0.1:{server.PORT}/hud/"}).status_code == 403  # the scheme is part of the origin
+    assert c.get("/token", headers={"origin": "http://evil.example", "referer": f"{CORE}/page/"}).status_code == 403  # a foreign Origin, whatever the Referer
+    assert c.get("/token", headers={"referer": f"{CORE}.evil.example/page/"}).status_code == 403
+    assert c.get("/token", headers={"referer": f"http://evil.example/?next={CORE}/page/"}).status_code == 403
+    assert c.get("/token", headers={"referer": f"https://127.0.0.1:{server.PORT}/page/"}).status_code == 403  # the scheme is part of the origin
     assert c.get("/token", headers={"referer": "not a url"}).status_code == 403
     assert c.get("/token", headers={"referer": ""}).status_code == 403
 
 
 def test_the_rule_itself():
-    allowed = {"http://localhost:3000", "http://127.0.0.1:3000", CORE}
-    core = {CORE}
-    assert auth.page_may_read_token("http://localhost:3000", None, allowed, core) == (True, "origin")
-    assert auth.page_may_read_token(CORE, None, allowed, core) == (True, "origin")
-    assert auth.page_may_read_token("http://evil.example", None, allowed, core) == (False, "origin http://evil.example not allowed")
-    assert auth.page_may_read_token("http://evil.example", f"{CORE}/hud/", allowed, core)[0] is False
-    assert auth.page_may_read_token(None, f"{CORE}/hud/", allowed, core) == (True, "referer same-origin with the core")
-    assert auth.page_may_read_token(None, "http://localhost:3000/", allowed, core) == (False, REFUSED)
-    assert auth.page_may_read_token(None, None, allowed, core) == (False, REFUSED)
-    assert auth.page_origin(f"{CORE}/hud/?a=1#x") == CORE
-    assert auth.page_origin(f"HTTP://127.0.0.1:{server.PORT}/hud/") == CORE  # scheme and host are case-insensitive
-    assert auth.page_origin("not a url") is None and auth.page_origin("") is None and auth.page_origin(None) is None
-    assert auth.page_origin("http:///path") is None  # no host, no origin
+    allowed = {"http://localhost:3000", "http://127.0.0.1:3000"}
+    assert auth.page_may_read_token("http://localhost:3000", allowed) == (True, "origin")
+    assert auth.page_may_read_token(CORE, allowed) == (False, f"origin {CORE} not allowed")
+    assert auth.page_may_read_token("http://evil.example", allowed) == (False, "origin http://evil.example not allowed")
+    assert auth.page_may_read_token(None, allowed) == (False, REFUSED)

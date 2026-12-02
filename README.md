@@ -73,39 +73,15 @@ the ports; `SYRAX_OPEN_UI=1` opens the browser once both answer. A login start o
 but not on Windows, where SYRAX starts in the background (`SYRAX_OPEN_UI=1` / `0` overrides both).
 When you move the UI with `SYRAX_UI_PORT`, set `SYRAX_ALLOWED_ORIGINS` to the same port too (for example `http://localhost:3001,http://127.0.0.1:3001`), otherwise the core refuses the UI (HTTP 403); and if another program holds the UI port, the service launcher now refuses to start and names the port in syrax.log.
 
-## Desktop HUD (the main face)
+## One face: the browser UI
 
-`hud/` is SYRAX's desktop app: an Electron shell around one canvas HUD that
-shows the core's **real** state, nothing invented. The core serves the page
-itself at `http://127.0.0.1:8765/hud`, so it talks to SYRAX from SYRAX's own
-origin; the shell shows its local copy while the core is down and reloads from
-the core once it answers.
+The browser UI (`frontend/`, http://localhost:3000) is SYRAX's only face. The
+Electron desktop HUD was removed on 2026-12-02 at the owner's request.
 
-```powershell
-cd hud; npm install        # once: Electron + systeminformation
-.\SYRAX.cmd                # or: npm start
-```
-
-Say or type **hide**, **show** or **go minimal**: the HUD leaves the screen,
-fills it, or shrinks to a small always-on-top core in the corner. The level
-is the core's (`presence.changed` in the journal, kept across restarts), never
-a task, and a running task keeps running. While hidden, Ctrl+Shift+Space
-brings SYRAX back.
-
-What is live on the HUD (all of it arrives over `/ws`, mapped in
-`hud/link.js`): link state, task state, phase and current tool; the brain in
-use and how many are ready; the running build, core uptime and whether a newer
-build waits on disk; open objectives, skills, memories, the last quality run;
-tool calls OK / failed / refused by SYRAX's own guard; the event log of what
-SYRAX does to itself (commits, rollbacks, skills, guard refusals, false claims
-sent back); the cognition panel streams the real steps and tool calls of the
-running task; replies are spoken with SYRAX's own voice (`POST /tts`, edge-tts
-in `backend/syrax/voice.py`, the same voice as the browser UI) and the
-browser's own voice only when the core is silent. Machine telemetry (CPU, GPU,
-disks, processes) comes from the Electron main process. Type a command, or
-press **V** and speak; `stop` aborts the running task. When the HUD is
-installed, `python syrax.py --service` opens it at login instead of the
-browser UI (`SYRAX_HUD=0` keeps the browser).
+Say or type **hide**, **show** or **go minimal**: the level is the core's
+(`presence.changed` in the journal, kept across restarts), never a task, and a
+running task keeps running. The browser UI has no hidden or minimal view, so
+it answers with a notice and stays as it is.
 
 ## Start at login
 
@@ -363,8 +339,8 @@ truncates its WAL. Details: `docs/AUTONOMY.md`, `docs/OPERATIONS.md`.
 
 ## Who may talk to the core
 
-A page SYRAX serves or expects (the UI on its port, the HUD the core serves
-at `/hud/`) is trusted by its Origin, as before. A connection with no Origin
+A page SYRAX expects (the UI on its port) is trusted by its Origin, as
+before; the core serves no page of its own. A connection with no Origin
 (a script, curl, another process on this machine) needs the token for `/ws`,
 `/live` and the writing endpoints (`/stt`, `/tts`, `/upload`): pass it as
 `?token=…` on the socket URL or the `X-SYRAX-Token` header. The token is

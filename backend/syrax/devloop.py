@@ -423,7 +423,7 @@ def edit_problems(path: str, root: Path) -> List[str]:
 
 
 _PATH_TOKEN = re.compile(r"[\w./-]+\.\w+")
-_REPO_TOPS = ("backend/", "docs/", "frontend/", "hud/")
+_REPO_TOPS = ("backend/", "docs/", "frontend/")
 
 
 def case_files(case_ids) -> Dict[str, List[str]]:

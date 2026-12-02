@@ -56,7 +56,7 @@ def test_the_new_rows_name_their_code_tests_and_probes():
     assert "syrax.test_feature_catalog::test_shipped_skills_are_installed_verified_and_registered" in c["youtube_play"].tests
     assert c["store_apps"].label == "Windows Store apps (list and launch)" and c["store_apps"].tests == ["syrax.test_store_apps::*"]
     assert c["store_apps"].live == ["apps_used"] and "_win_start_apps" in c["store_apps"].where
-    assert c["presence"].live == ["presence_events"] and "hud/*.test.js" in c["presence"].note
+    assert c["presence"].live == ["presence_events"] and "removed 2026-12-02" in c["presence"].note
 
 
 def test_a_media_reading_is_desktop_truth_s_evidence(tmp_path):

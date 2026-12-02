@@ -5,11 +5,12 @@ command ("hide", "show", "go minimal", typed or spoken) or by a `presence`
 message. A level never touches execution: a running task keeps running, and
 a command that is only a visibility change is never a task. The level is
 journaled (`presence.changed`, by whom) and kept across restarts; every
-connected face (the HUD, the browser UI) receives it and acts on it.
+connected face receives it.
 
-What the faces show at each level is theirs: the HUD fills the screen when
-visible, shrinks to a small always-on-top core in a corner when minimal, and
-leaves the screen when hidden (Ctrl+Shift+Space brings it back).
+What a face shows at each level is its own. The desktop HUD that filled the
+screen, shrank to a corner or left it was removed 2026-12-02 (owner's call);
+the browser UI, now the only face, has no hidden or minimal view, so the level
+is kept and journaled for a face that may act on it again.
 """
 
 from __future__ import annotations

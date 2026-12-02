@@ -304,13 +304,13 @@ def install_reasons(*texts: str) -> List[str]:
 
 def _package_dirs(root: Path) -> List[Path]:
     """The folders where installed packages live for the gate: the interpreter the tests run with (its venv's
-    site-packages), the venv in ``root`` and in the running tree, and the node_modules of the frontend and the HUD."""
+    site-packages), the venv in ``root`` and in the running tree, and the node_modules of the frontend."""
     out: List[Path] = []
     venvs = [Path(venv_python()).parent.parent, Path(root) / "backend" / ".venv", REPO_ROOT / "backend" / ".venv"]
     for venv in venvs:
         out += list(venv.glob("lib/python*/site-packages")) + list(venv.glob("Lib/site-packages"))
     for base in (Path(root), REPO_ROOT):
-        out += [base / "frontend" / "node_modules", base / "hud" / "node_modules"]
+        out += [base / "frontend" / "node_modules"]
     out.append(FRONTEND_ROOT / "node_modules")
     seen, dirs = set(), []
     for d in out:
@@ -605,8 +605,6 @@ def default_gates(root: Path = REPO_ROOT, journal_path: Optional[str] = None, jo
         fe("tsc", tsc),
         fe("eslint", eslint),
         fe("node_test", node_test),
-        # the desktop HUD's link to the core (hud/link.js) is pure and tested with node --test, no install needed
-        Gate("hud_test", [_npm(), "test", "--silent"], cwd=root / "hud"),
         Gate("next_build", isolated_next_build if live else (lambda: isolated_next_build(frontend))),
         # read before any test runs: a test that installs a package (S10) shows up here
         Gate("diff_scan", lambda: diff_scan(root, packages_before)),

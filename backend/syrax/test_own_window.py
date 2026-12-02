@@ -16,7 +16,6 @@ from syrax import desktop as D
 from syrax import sight, winctl, wininput
 
 CHROME = {"title": "SYRAX - Google Chrome", "process": "chrome.exe", "pid": 3}
-HUD = {"title": "SYRAX", "process": "electron.exe", "pid": 4}
 TELEGRAM = {"title": "bro bhi – Telegram", "process": "Telegram.exe", "pid": 7}
 REFUSAL = ("the window in front is SYRAX's own ({}): bring the target to the front first with desktop window focus "
            "<part of its title> or launch_app, then try again")
@@ -40,7 +39,7 @@ def act(action, **kw):
     return asyncio.run(D.DesktopControl().execute(action=action, **kw))
 
 
-@pytest.mark.parametrize("w", [CHROME, HUD, {"title": "SYRAX", "process": "msedge.exe"}, {"title": "Chat - SYRAX", "process": "firefox.exe"},
+@pytest.mark.parametrize("w", [CHROME, {"title": "SYRAX", "process": "msedge.exe"}, {"title": "Chat - SYRAX", "process": "firefox.exe"},
                                {"title": "SYRAX - Google Chrome", "process": ""}, {"title": " SYRAX ", "process": ""}])
 def test_syrax_own_windows_are_recognised(w):
     assert winctl.is_own(w)
@@ -54,7 +53,7 @@ def test_other_windows_are_not_syrax(w):
     assert not winctl.is_own(w)
 
 
-@pytest.mark.parametrize("front", [CHROME, HUD])
+@pytest.mark.parametrize("front", [CHROME])
 def test_text_keys_and_clicks_are_refused_with_syrax_in_front(hands, front):
     hands["front"] = front
     assert act("type_text", value="hello").error == REFUSAL.format(front["title"])

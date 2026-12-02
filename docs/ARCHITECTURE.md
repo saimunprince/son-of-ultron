@@ -353,7 +353,7 @@ All CURRENT and tested (`test_<name>.py` beside each). Since 2026-10-12 every mo
 ## 5. PLANNED (not built)
 
 - **Visible Work Presence, Level 3** (a live view of the workspace SYRAX acts in): the owner's decision. Built
-  2026-10-14: the three levels visible / minimal / hidden by the human's word (`presence.py`, the HUD obeys), and
+  2026-10-14: the three levels visible / minimal / hidden by the human's word (`presence.py`; the desktop HUD that obeyed was removed 2026-12-02, the browser UI is the only face), and
   the window SYRAX acted in, observed only right after a desktop or browser call, private titles never recorded.
 - **Sandboxed self-modification**: autonomous work runs in its own git worktree (`SYRAX_ISOLATE`, M1) and lands only
   through the gate; skills and `python_execute` still run in-process or as plain child processes.

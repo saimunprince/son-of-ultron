@@ -795,150 +795,208 @@ body {
   background: rgb(0 0 0 / 0.65);
 }
 
-/* ——— Boot sequence (Ultron awakening) ——— */
+/* ——— Boot sequence (SYRAX wakes; second design 2026-12-02: line art of SYRAX's own sigil, BootSequence.tsx) ——— */
 .boot {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at center, #16060a 0%, #05060a 60%, #000 100%);
+  background: #000; /* opaque: nothing of the interface shows through */
   cursor: pointer;
-  transition: opacity 0.7s ease;
   overflow: hidden;
 }
 
-.boot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgb(0 0 0 / 0.35) 3px 4px);
-  opacity: 0.35;
-  animation: scan-roll 0.8s linear infinite;
-}
-
-.boot.phase-wake,
-.boot.phase-monologue {
-  animation: boot-shudder 0.5s steps(2) 2;
-}
-
 .boot.leaving {
-  opacity: 0;
+  animation: boot-cut 0.35s steps(3) forwards;
   pointer-events: none;
 }
 
-.boot-inner {
-  position: relative;
-  z-index: 1;
-  width: min(620px, calc(100vw - 40px));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.boot-diag {
-  align-self: stretch;
-  min-height: 1px;
-}
-
-.boot.phase-monologue .boot-diag,
-.boot.phase-name .boot-diag,
-.boot.phase-done .boot-diag {
-  opacity: 0.25;
-  transition: opacity 0.6s ease;
-}
-
-.boot-line {
-  font-family: var(--font-code);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  line-height: 2;
-  color: var(--text-dim);
-  animation: boot-in 0.2s ease-out both;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.boot-line:last-child {
-  color: var(--accent-hot);
-}
-
-.boot-eyes {
-  margin: 26px 0 8px;
-}
-
-.boot-eyes.igniting {
-  animation: eyes-ignite 1.1s ease-out both;
-}
-
-@keyframes eyes-ignite {
+@keyframes boot-cut {
   0% {
-    opacity: 0;
-    filter: brightness(4) blur(6px);
-    transform: scale(1.25);
-  }
-  40% {
     opacity: 1;
-    filter: brightness(2.4) blur(1px);
   }
-  55% {
-    filter: brightness(0.4);
-  }
-  70% {
-    filter: brightness(2);
+  34% {
+    opacity: 1;
+    filter: brightness(2.2);
+    transform: scaleY(0.02);
   }
   100% {
-    opacity: 1;
-    filter: none;
-    transform: none;
+    opacity: 0;
+    transform: scaleY(0.002);
   }
 }
 
-.boot-mono {
-  min-height: 92px;
-  margin-top: 14px;
-  text-align: center;
+.boot-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgb(var(--accent-rgb) / 0.9), transparent);
+  box-shadow: 0 0 18px rgb(var(--accent-rgb) / 0.8);
+  opacity: 0;
+  animation: boot-scan 0.45s ease-in 0.05s both;
 }
 
-.boot-mono-line {
-  font-family: var(--font-ui);
-  font-size: clamp(15px, 2.6vw, 20px);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  line-height: 1.7;
-  color: var(--text);
-  text-shadow: 0 0 12px rgb(var(--accent-rgb) / 0.35);
-  animation: boot-in 0.5s ease-out both;
+@keyframes boot-scan {
+  0% {
+    top: 0;
+    opacity: 1;
+  }
+  100% {
+    top: 100%;
+    opacity: 0.6;
+  }
 }
 
-.boot-mono-line:last-child {
-  color: var(--text-bright);
+.boot-sigil {
+  width: min(42vw, 42vh);
+  height: auto;
+  margin-top: -14vh;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px rgb(var(--accent-rgb) / 0.55));
+  animation: boot-glitch 0.42s steps(1) 2.7s 1 both;
+}
+
+.boot-stroke {
+  fill: none;
+  stroke: rgb(var(--accent-rgb));
+  stroke-width: 1.6;
+  stroke-linejoin: miter;
+  stroke-linecap: square;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: boot-draw 0.55s cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+
+@keyframes boot-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.boot-eye {
+  fill: rgb(var(--accent-rgb));
+  opacity: 0;
+  animation: boot-eye 0.9s ease-out 2.4s both;
+}
+
+@keyframes boot-eye {
+  0% {
+    opacity: 0;
+    filter: brightness(1);
+  }
+  12% {
+    opacity: 1;
+    fill: #fff;
+    filter: drop-shadow(0 0 14px #fff) drop-shadow(0 0 30px rgb(var(--accent-rgb)));
+  }
+  22% {
+    opacity: 0.35;
+  }
+  34%,
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 10px rgb(var(--accent-rgb))) drop-shadow(0 0 26px rgb(var(--accent-rgb) / 0.7));
+  }
+}
+
+@keyframes boot-glitch {
+  0% {
+    transform: translateX(-6px);
+    clip-path: inset(10% 0 62% 0);
+    filter: drop-shadow(4px 0 0 rgb(0 255 255 / 0.7)) drop-shadow(-4px 0 0 rgb(var(--accent-rgb)));
+  }
+  20% {
+    transform: translateX(8px);
+    clip-path: inset(55% 0 18% 0);
+  }
+  40% {
+    transform: translateX(-3px) skewX(6deg);
+    clip-path: inset(30% 0 40% 0);
+  }
+  60% {
+    transform: translateX(5px);
+    clip-path: inset(0 0 75% 0);
+  }
+  80% {
+    transform: none;
+    clip-path: none;
+    filter: drop-shadow(2px 0 0 rgb(0 255 255 / 0.5)) drop-shadow(-2px 0 0 rgb(var(--accent-rgb)));
+  }
+  100% {
+    transform: none;
+    clip-path: none;
+  }
+}
+
+.boot-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 38%, rgb(255 255 255 / 0.5), rgb(var(--accent-rgb) / 0.15) 40%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+  animation: boot-flash 0.5s ease-out 2.4s both;
+}
+
+@keyframes boot-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .boot-reveal {
-  margin-top: 22px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% + min(16vw, 16vh));
   text-align: center;
-  animation: boot-in 0.5s ease-out both;
+  pointer-events: none;
 }
 
 .boot-name {
-  font-size: clamp(44px, 12vw, 88px);
+  font-family: var(--font-ui);
+  font-size: clamp(36px, 9vw, 84px);
   font-weight: 700;
-  letter-spacing: 0.44em;
+  letter-spacing: 0.55em;
+  padding-left: 0.55em; /* the spacing after the last letter, so the name sits centred */
   color: var(--text-bright);
   text-shadow:
-    0 0 30px rgb(var(--accent-rgb) / 0.55),
+    0 0 22px rgb(var(--accent-rgb) / 0.6),
     0 0 70px rgb(var(--accent-rgb) / 0.3);
-  animation: syrax-glitch 1.1s steps(1) infinite;
 }
 
-.boot-quote {
-  margin-top: 12px;
-  font-size: 13px;
-  letter-spacing: 0.28em;
+.boot-tagline {
+  margin-top: 10px;
+  font-family: var(--font-code);
+  font-size: 11px;
+  letter-spacing: 0.7em;
+  padding-left: 0.7em;
   color: var(--accent-hot);
-  opacity: 0.85;
+  animation: boot-in 0.5s ease-out both;
+}
+
+.boot.still .boot-stroke {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+
+.boot.still .boot-eye {
+  animation: none;
+  opacity: 1;
+}
+
+.boot.still .boot-sigil,
+.boot.still .boot-scan,
+.boot.still .boot-flash {
+  animation: none;
 }
 
 .boot-skip {
@@ -947,12 +1005,11 @@ body {
   left: 0;
   right: 0;
   text-align: center;
-  z-index: 1;
   font-family: var(--font-code);
   font-size: 10px;
   letter-spacing: 0.24em;
   color: var(--text-dim);
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 @keyframes boot-in {
@@ -963,12 +1020,6 @@ body {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes boot-shudder {
-  50% {
-    transform: translateX(2px);
   }
 }
 
@@ -1363,11 +1414,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .boot::after,
-.boot.phase-wake,
-.boot.phase-monologue,
-.boot-eyes.igniting,
-.title-name,
+  .title-name,
 .boot-name,
 .entry-error,
 .status-dot,
@@ -2650,6 +2697,14 @@ body {
 @media (max-width: 760px) {
   .fx-gauges,
 .fx-corner {
+    display: none;
+  }
+}
+
+/* 2026-12-02: below about 880 px of height the control rail, growing up from the bottom, ran over the gauges
+   (BRAIN / SELF on top of CPU / MEMORY); the gauges are the extra, so they give way */
+@media (max-height: 880px) {
+  .fx-gauges {
     display: none;
   }
 }
