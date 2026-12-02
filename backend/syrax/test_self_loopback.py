@@ -1,7 +1,7 @@
 """Audit 2026-10-27: SYRAX may not drive its own control interface as if it were the human.
 
-Code (python_execute, skill source) and browser calls that target the core's own host:port (the /ws socket, the
-HUD) or its UI page, whose Origin the core trusts in full, are refused for every task kind, like host harm. Other
+Code (python_execute, skill source) and browser calls that target the core's own host:port (the /ws socket, any
+path on it) or its UI page, whose Origin the core trusts in full, are refused for every task kind, like host harm. Other
 local ports and the web stay as they were. A python child's connect to the core's port is refused at runtime too.
 """
 
@@ -65,8 +65,8 @@ def test_other_ports_and_the_web_stay_as_before(code):
 
 
 @pytest.mark.parametrize("name,args", [
-    ("browser_navigate", {"url": "http://127.0.0.1:8765/hud/"}),
-    ("browser_exec", {"code": 'await page.goto("http://localhost:8765/hud/")'}),
+    ("browser_navigate", {"url": "http://127.0.0.1:8765/"}),
+    ("browser_exec", {"code": 'await page.goto("http://localhost:8765/health")'}),
     ("browser_exec", {"code": "open", "args": ["http://127.0.0.1:3000/"]}),
     ("browser_open", {"urls": [{"url": "ws://127.0.0.1:8765/ws"}]}),
 ])
@@ -74,7 +74,7 @@ def test_other_ports_and_the_web_stay_as_before(code):
 def test_browser_to_the_core_or_its_ui_is_refused(name, args, kind):
     d = permissions.classify(name, args)
     assert d.harm == [guard.SELF_CONTROL_WHY]
-    assert permissions.decide(d, kind, "open the hud").action == "refuse"
+    assert permissions.decide(d, kind, "open the core page").action == "refuse"
 
 
 @pytest.mark.parametrize("args", [{"url": "https://example.com/"}, {"url": "http://localhost:5173/"},
@@ -93,9 +93,9 @@ def test_the_configured_ports_count(monkeypatch):
     assert permissions.classify("python_execute", {"code": 'requests.get("http://127.0.0.1:8765/self")'}).harm
 
 
-def test_desktop_open_of_the_hud_is_refused():
-    d = permissions.classify("desktop", {"action": "open", "target": "http://127.0.0.1:8765/hud/"})
-    assert permissions.decide(d, "conversation", "open the hud").action == "refuse"
+def test_desktop_open_of_the_core_page_is_refused():  # the desktop HUD page once lived there (removed 2026-12-02)
+    d = permissions.classify("desktop", {"action": "open", "target": "http://127.0.0.1:8765/"})
+    assert permissions.decide(d, "conversation", "open the core page").action == "refuse"
 
 
 @pytest.mark.parametrize("address", [("127.0.0.1", 8765), ("localhost", 8765), ("::1", 8765, 0, 0), ("0.0.0.0", 8765)])

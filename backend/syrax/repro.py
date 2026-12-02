@@ -732,7 +732,7 @@ def bound(text: str, sources: Iterable[str], n: int = ANCHOR_LEN) -> bool:
     return False
 
 
-_REPO_PATH = re.compile(r"\b(?:backend|frontend|docs|hud)/[\w./-]*\w\.\w+\b")
+_REPO_PATH = re.compile(r"\b(?:backend|frontend|docs)/[\w./-]*\w\.\w+\b")
 
 
 def phantom_paths(diff: str, root: Path, base: str) -> List[str]:

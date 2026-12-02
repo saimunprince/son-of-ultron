@@ -42,7 +42,7 @@ def test_the_folded_notes_and_tests_sit_on_the_existing_rows():
     assert "APPLIED BY CONTENT" in caps["selfedit"].note and caps["selfedit"].tools == ["apply_patch", "repo_map"]
     assert caps["permissions"].tests == ["syrax.test_permissions*::*"] and "test_guard_weakening" in caps["permissions"].note  # the tests list is a contract
     assert "syrax.test_memory_truth::*" in caps["memory"].tests and "syrax.test_learn_supports_claim::*" in caps["knowledge"].tests
-    assert "hud/*.test.js" in caps["presence"].note
+    assert "removed 2026-12-02" in caps["presence"].note
 
 
 def test_the_new_rows_render_in_the_matrix(tmp_path):

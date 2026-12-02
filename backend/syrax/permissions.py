@@ -520,7 +520,7 @@ def classify(name: str, args: Any) -> Decision:
             return _classify_phone(a)
         if action == "trash":  # recoverable, but it still takes a file away from the human
             return Decision(name, DESTRUCTIVE, f"moves {Path(target).name or '?'} to the Recycle Bin", [target] if target else [])
-        if action not in DESKTOP_READ and (harm := guard.controls_self(_strings(a))):  # desktop open of the HUD (audit 2026-10-27)
+        if action not in DESKTOP_READ and (harm := guard.controls_self(_strings(a))):  # desktop open of the core's or the UI's page (audit 2026-10-27)
             return Decision(name, SYSTEM, f"desktop {action or '?'}" + (f" {target}" if target else ""), [target] if target else [], harm)
         if action in DESKTOP_READ or (action == "window" and str(a.get("value") or "list") == "list"):
             return Decision(name, READ_ONLY, f"desktop {action}", [target] if target else [])

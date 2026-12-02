@@ -75,7 +75,7 @@ update it implies are committed together (`test_task_row_changes_in_same_transac
 Statuses: `PENDING, IN_PROGRESS, BLOCKED, SUCCESS, PARTIAL, FAILED, CANCELLED, INTERRUPTED, UNKNOWN`.
 
 **Queue (2026-10-25).** One task runs at a time. A human request made while a task runs is journaled `PENDING`
-(`task.queued`) when the client asks to queue it (`task {text, queue: true}`; the UI, the HUD and the voice path
+(`task.queued`) when the client asks to queue it (`task {text, queue: true}`; the UI and the voice path
 always do), and starts when the running task ends (`task.started`, PENDING → IN_PROGRESS), oldest first. `queue`
 lists the waiting requests with their position; `queue_cancel {task_id, note?}` removes one (CANCELLED, the note in
 its error). SYRAX's own work (eval, autonomous) never queues, and the autonomy cycle reports BUSY while a human
@@ -280,7 +280,7 @@ again in that task are refused before anyone is asked (`intent.refused`, a final
 <tool> action may already have gone out (step N): check what happened first; do not repeat it blindly"); a
 finished one is caught by the repeat guard as before. Recovery classifies such an operation `EXTERNAL_UNCERTAIN`
 (task `UNCERTAIN`) and carries the entry as `recovery.intent`, `hello.interrupted[].intent` and the
-`task.interrupted` payload, so the UI and the HUD say "an external action may have happened: <summary>".
+`task.interrupted` payload, so the UI says "an external action may have happened: <summary>".
 
 SIGKILL matrix (`test_sigkill_keeps_exactly_the_committed_state`): killed after
 `task.started`, after five `think`s, mid-transaction, after `tool.started`,

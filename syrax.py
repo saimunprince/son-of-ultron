@@ -417,31 +417,14 @@ def service_defaults():
             os.environ.pop(k, None)
 
 
-HUD = ROOT / "hud"
-
-
-def hud_exe() -> Optional[Path]:
-    """The desktop HUD's Electron, once `npm install` has run in hud/; None means open the browser UI."""
-    exe = HUD / "node_modules" / "electron" / "dist" / ("electron.exe" if os.name == "nt" else "electron")
-    return exe if exe.is_file() and os.getenv("SYRAX_HUD", "1") != "0" else None
-
-
 def opens_ui_at_start(service: bool, setting: Optional[str], uptime: Callable[[], float], windows: bool = WINDOWS) -> bool:
-    """Whether this start opens the HUD or the browser UI once both answer. SYRAX_OPEN_UI=1 always, =0 never.
+    """Whether this start opens the browser UI once both answer. SYRAX_OPEN_UI=1 always, =0 never.
     Otherwise a login start opened it and a restart minutes or hours later did not. Live 2026-12-01: on Windows the
     owner did not want a window of its own at every boot ("alada ui oita lagbe na"); SYRAX keeps running in the
-    background and the UI opens when asked (hud/SYRAX.cmd, the browser), so a Windows login start opens nothing."""
+    background and the UI opens when asked (the browser), so a Windows login start opens nothing."""
     if setting in ("0", "1"):
         return setting == "1"
     return service and not windows and uptime() < 600
-
-
-def open_hud(exe: Path) -> None:
-    """Start the HUD detached: it is its own window, outlives this launcher, and a second start
-    just focuses the first (single-instance lock in hud/main.js)."""
-    env = {k: v for k, v in os.environ.items() if k != "ELECTRON_RUN_AS_NODE"}  # VS Code leaks it; it makes Electron plain Node
-    flags = {"creationflags": getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if os.name == "nt" else {"start_new_session": True}
-    subprocess.Popen([str(exe), str(HUD)], cwd=str(HUD), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
 
 
 # ——— known-good fallback ———
@@ -752,8 +735,6 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
         comps.append(Component("ui", ui_cmd, FRONTEND, log))
         say(f"core  : ws://127.0.0.1:{BACKEND_PORT}/ws")
         say(f"orb UI: http://localhost:{UI_PORT}")
-        if hud_exe():
-            say(f"HUD   : http://127.0.0.1:{BACKEND_PORT}/hud (desktop app, hud/SYRAX.cmd)")
         PID_FILE.write_text(str(os.getpid()))
         open_ui = opens_ui_at_start(service, os.getenv("SYRAX_OPEN_UI"), _uptime_s)
         started = time.time()
@@ -811,11 +792,8 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
                 say(f"ui exited {UI_MAX_RESTARTS} times in {UI_RESTART_WINDOW_S // 60} min; the core keeps running without it.")
                 ui_given_up = True
             if open_ui and time.time() - started < 120 and both_answer():
-                exe = hud_exe()  # the desktop HUD is the main face when it is installed; the browser UI otherwise
-                if exe:
-                    open_hud(exe)
-                else:
-                    webbrowser.open(f"http://localhost:{UI_PORT}")
+                # the browser UI is the only face: the desktop app was removed 2026-12-02 (owner's call)
+                webbrowser.open(f"http://localhost:{UI_PORT}")
                 open_ui = False
     finally:
         shutdown()

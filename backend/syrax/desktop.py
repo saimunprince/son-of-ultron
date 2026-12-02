@@ -1604,10 +1604,10 @@ class DesktopControl(BaseTool):
         except Exception as e:
             from syrax.core import get_core
 
-            png = await camera.from_hud(get_core().broadcast)  # the HUD may hold the camera (hand tracking)
+            png = await camera.from_hud(get_core().broadcast)  # the browser UI may hold the camera (hand tracking)
             if not png:
-                return ToolResult(error=f"camera: {e}. If the HUD shows the camera, it did not give a frame either.")
-            ext, where = "jpg", "the camera the HUD shows"
+                return ToolResult(error=f"camera: {e}. If the SYRAX UI shows the camera, it did not give a frame either.")
+            ext, where = "jpg", "the camera the SYRAX UI shows"
         shots = Path(config.workspace_root) / "camera"
         shots.mkdir(parents=True, exist_ok=True)
         path = shots / f"cam-{time.strftime('%Y%m%d-%H%M%S')}.{ext}"

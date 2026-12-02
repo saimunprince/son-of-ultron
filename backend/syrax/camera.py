@@ -40,16 +40,18 @@ def capture(index: int = 0, warmup: int = WARMUP_FRAMES, cv2: Optional[Any] = No
         cap.release()
 
 
-# ——— the HUD's camera (2026-11-04) ———
-# The HUD keeps the camera open for hand tracking, and then nothing else can open it: asked "can you see me?", the
-# camera action failed with "another app is using it". The HUD then gives one frame of what it already shows.
+# ——— the UI's camera (2026-11-04) ———
+# The UI (the browser page, GESTURES) keeps the camera open for hand tracking, and then nothing else can open it:
+# asked "can you see me?", the camera action failed with "another app is using it". The UI then gives one frame of
+# what it already shows (frontend/components/Syrax.tsx, camera_frame_request). 2026-12-02: the desktop HUD that
+# answered too is gone; the names keep "hud", the frontend's word for its own interface.
 HUD_TIMEOUT_S = 3.0
 HUD_MAX_CHARS = 4_000_000
 _waiting: Dict[str, "asyncio.Future"] = {}
 
 
 async def from_hud(broadcast, timeout: Optional[float] = None) -> Optional[bytes]:
-    """One JPEG frame from the camera the HUD shows, or None (no HUD, or its camera is off)."""
+    """One JPEG frame from the camera the UI shows, or None (no UI open, or its camera is off)."""
     rid = uuid.uuid4().hex[:12]
     fut = asyncio.get_running_loop().create_future()
     _waiting[rid] = fut
@@ -67,7 +69,7 @@ async def from_hud(broadcast, timeout: Optional[float] = None) -> Optional[bytes
 
 
 def hud_frame(rid: str, data: str) -> bool:
-    """A HUD's answer to from_hud; an empty one (its camera is off) is ignored, so another HUD may still answer."""
+    """A UI's answer to from_hud; an empty one (its camera is off) is ignored, so another open UI may still answer."""
     fut = _waiting.get(str(rid or ""))
     if fut is None or fut.done() or not data or len(data) > HUD_MAX_CHARS:
         return False

@@ -2,7 +2,7 @@
 
 Two halves:
 - the link: pair (once, with the code the phone shows), connect, find the phone on the WiFi (mDNS), disconnect.
-  The ANDROID panel in the HUD drives these; the last address is kept in config/android.json (not in git).
+  The ANDROID panel in the UI (frontend/components/AndroidPanel.tsx) drives these; the last address is kept in config/android.json (not in git).
 - the hands: the desktop tool's `phone` action (desktop.py) reads the screen (a picture and the list of what is on
   it) and taps, types, swipes, presses keys and opens apps or links, the way a human uses the phone.
 

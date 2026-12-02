@@ -126,16 +126,17 @@ def host_harm(text: str) -> list:
 
 # Live 2026-10-27 (audit): SYRAX could drive its own control interface as if it were the human. python_execute code
 # that opens ws://127.0.0.1:8765/ws (or requests/urllib/httpx to it) was only EXTERNAL_READ, and a browser call could
-# open the HUD (http://127.0.0.1:8765/hud/) or the UI, whose Origin the core trusts in full (auth.verdict). Through /ws
+# open the HUD page on the core's port (removed 2026-12-02) or the UI, whose Origin the core trusts in full (auth.verdict). Through /ws
 # it could start a task authorized by its own words, force-resume, forget memories, close its own objectives, save
 # brains, change autonomy, enable skills. Code and browser calls that target the core's host:port, its UI's or an
 # allowed origin are refused for every task kind, like HOST_HARM; the runtime guard (_guard_core_socket) refuses a
 # python child's connect to the core's port, also when the code computes the address.
-SELF_CONTROL_WHY = ("would control SYRAX itself through its own interface (the core's port, its HUD or UI page); "
+SELF_CONTROL_WHY = ("would control SYRAX itself through its own interface (the core's port or its UI page); "
                     "only the human drives SYRAX's controls")
 CORE_PORT = 8765
 UI_PORT = 3000
-CORE_PATHS = ("ws", "live", "token", "self", "voice", "stt", "upload", "hud")
+# 2026-12-02: "hud" left with the desktop HUD's routes; the core's host:port stays refused whatever the path
+CORE_PATHS = ("ws", "live", "token", "self", "voice", "stt", "upload")
 _LOOPBACK_RX = r"127(?:\.\d{1,3}){3}|localhost|\[::1\]|::1|0\.0\.0\.0|\[::\]"
 _LOOPBACK_ANY = re.compile(rf"(?<![\w.:-])(?:{_LOOPBACK_RX})(?![\w-])", re.I)
 _CORE_PATHS_RX = "|".join(CORE_PATHS)

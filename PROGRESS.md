@@ -14,6 +14,13 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-02: the desktop HUD removed (owner's call)
+
+- The desktop app that opened like its own window on Windows (the Electron HUD) is gone; the browser UI at
+  http://localhost:3000 is SYRAX's only face, and a start that opens a UI opens only the browser.
+- The core no longer serves the HUD's pages and feeds, and no longer trusts its own address as a page; the gate lost
+  its HUD test step. On Windows, an old `hud` folder left after `git pull` can be deleted by hand.
+
 ### 2026-12-02: stress test day ("pagol banao"), first fixes
 
 - **A question nobody answers is a no:** SYRAX asked "delete every file in the workspace?", nobody answered, the

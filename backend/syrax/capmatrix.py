@@ -164,13 +164,13 @@ CAPABILITIES: List[Capability] = [
                tests=["syrax.test_sight::*"], live=["sight_used"],
                note="primary screen only; a tie clicks nothing and lists the candidates"),
     Capability("presence", "Visible Work Presence (visibility, hide/show, timeline)", PARTIAL,
-               "backend/syrax/presence.py, server.py (presence, hello), hud/ (link.js, main.js: visible / minimal / hidden)",
-               tests=["syrax.test_presence::*", "syrax.test_hud::*"], live=["presence_events"],
+               "backend/syrax/presence.py, server.py (presence, hello)",
+               tests=["syrax.test_presence::*"], live=["presence_events"],
                note="evidence: presence.window (the target window after a desktop or browser call) and presence.changed events in the window; "
-                    "Level 1-2 on the HUD (task, phase, tool, target window, log from the journal) and the three levels by text "
-                    "or voice; the target window is observed only right after a desktop or browser call, private titles never recorded; "
-                    "Level 3 (live workspace) is the owner's decision; hud/*.test.js (node --test, not pytest) pin the queue rows, "
-                    "the guard's reason and the waiting question"),
+                    "the three levels by text or voice, kept and journaled; the target window is observed only right after a desktop "
+                    "or browser call, private titles never recorded; the desktop HUD that showed Level 1-2 and acted on the levels "
+                    "was removed 2026-12-02 (owner's call), the browser UI has no hidden or minimal view; "
+                    "Level 3 (live workspace) is the owner's decision"),
     Capability("queue", "Task queue (a request made while busy waits its turn)", CURRENT,
                "backend/syrax/core.py (submit queue=True, queued, _start_next, requeue_after_boot), server.py (queue, queue_cancel)",
                tests=["syrax.test_task_queue::*"], live=["queue"],

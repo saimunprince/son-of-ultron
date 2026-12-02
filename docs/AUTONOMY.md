@@ -146,7 +146,7 @@ objectives are never retried blindly.
 
 - Off by default. WebSocket `autonomy {enabled: true|false}` persists the flag in
   the journal (`meta.autonomy_enabled`) and starts/stops the background loop.
-  `SYRAX_AUTONOMY=1|0` overrides the stored flag. The AUTO button in the HUD
+  `SYRAX_AUTONOMY=1|0` overrides the stored flag. The AUTO button in the UI
   toggles it.
 - `cycle_now` runs one cycle immediately (ignores the enabled flag, still refuses
   while a task runs).

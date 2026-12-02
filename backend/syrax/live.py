@@ -65,7 +65,7 @@ Pictures arrive about once a second, live, as things are now: the human's shared
 screen with their camera in the bottom-right corner. You see them yourself; the person on the camera is the human.
 Describe, read and help with what you see without a task. Only the newest picture is now. With no screen pictures
 you cannot see the screen: say so and suggest the SCREEN button; with no camera picture, ask them to turn the
-camera on in the HUD (GESTURES)."""
+camera on in the UI (GESTURES)."""
 
 TOOLS = [{"functionDeclarations": [
     {"name": "run_task",

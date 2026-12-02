@@ -56,8 +56,8 @@ def test_window_control_off_windows_says_once_not_to_try_again(monkeypatch):
     assert "In front now" not in run(action="window", value="focus", target="Notes").error
 
 
-def test_the_camera_borrows_a_frame_from_the_hud_that_holds_it(monkeypatch):
-    # live 2026-11-04: "can you see me?" -> "camera: no camera found, or another app is using it" while the HUD showed him
+def test_the_camera_borrows_a_frame_from_the_ui_that_holds_it(monkeypatch):
+    # live 2026-11-04: "can you see me?" -> "camera: no camera found, or another app is using it" while the UI's camera showed him
     from syrax import camera
     from syrax.core import get_core
 
@@ -71,13 +71,13 @@ def test_the_camera_borrows_a_frame_from_the_hud_that_holds_it(monkeypatch):
     async def hud(event):
         sent.append(event)
         if event.get("type") == "camera_frame_request":
-            assert not camera.hud_frame(event["id"], "")  # a HUD with its camera off does not answer for the others
+            assert not camera.hud_frame(event["id"], "")  # a UI with its camera off does not answer for the others
             assert camera.hud_frame(event["id"], base64.b64encode(jpeg.getvalue()).decode())
 
     monkeypatch.setattr(camera, "capture", busy)
     monkeypatch.setattr(get_core(), "broadcast", hud)
     out = run(action="camera")
-    assert out.error is None and "the camera the HUD shows" in out.output and out.output.endswith(".jpg")
+    assert out.error is None and "the camera the SYRAX UI shows" in out.output and out.output.endswith(".jpg")
     assert base64.b64decode(out.base64_image) == jpeg.getvalue()
 
 
