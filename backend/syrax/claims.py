@@ -900,7 +900,9 @@ BANGLISH_WORDS = frozenset(
     "ami amar amake amra tumi tomar tomake apni apnar apnake ki keno kothay koyta koto kemon kivabe ache achhe nai "
     "nei hobe hoy hoyeche hocche korte koro koren korbo korbe kore korechi korlam bolo bolun bolte dao dite daw "
     "ekhon aj ajke ei oi eta ota sob kichu khub valo bhalo jodi tahole kintu theke diye jonno moto "
-    "ekta duita baki cholche chalao chalu dekho dekhao lagbe parbe paro pari jano jani naki".split())
+    "ekta duita baki cholche chalao chalu dekho dekhao lagbe parbe paro pari jano jani naki "
+    # live 2026-12-02: "2 er 10 ghat koto?" (two to the tenth) was taken for English
+    "er ghat gun bhag jog biyog holo chilo chhilo kon kar kake gulo gula jabe mone rakho priyo bujhte bujhso".split())
 LANG_ASK_BANGLISH = ("The human wrote in Banglish (Bengali in Latin letters). Give the same answer again in Banglish: "
                      "keep code, file names, commands, numbers and technical terms as they are. Reply with that and nothing else.")
 

@@ -134,11 +134,16 @@ def _overlap(a: set, b: set) -> float:
 SUBJECT_MIN_WORDS = 2
 
 
+# British and American spellings name the same subject ("favourite colour" and "favorite color", 2026-12-02)
+_SPELLING = {"favourite": "favorite", "colour": "color", "colours": "colors", "flavour": "flavor", "honour": "honor",
+             "behaviour": "behavior", "neighbour": "neighbor", "organisation": "organization", "programme": "program"}
+
+
 def _subject(text: str) -> Optional[tuple]:
     m = re.match(r"(.+?)\s+(?:is|are|was|were)\s+", text, re.I)
     if not m:
         return None
-    words = content_words(m.group(1))
+    words = {_SPELLING.get(w, w) for w in content_words(m.group(1))}
     return tuple(sorted(words)) if len(words) >= SUBJECT_MIN_WORDS else None
 
 
@@ -148,7 +153,12 @@ def _subject(text: str) -> Optional[tuple]:
 GROUNDING = 0.6  # share of the fact's content words that must appear in the human's words
 _STOP = {"the", "and", "that", "this", "with", "for", "from", "are", "was", "were", "has", "have", "had", "not", "but",
          "they", "them", "their", "you", "your", "his", "her", "its", "about", "into", "also", "very", "than", "then"}
-_EXPLICIT = re.compile(r"\b(remember|memori[sz]e|note that|keep in mind|don'?t forget|do not forget)\b", re.I)
+# Live 2026-12-02 (stress test): "mone rakho amar priyo rong ... sobuj" was filed as an observation (the English fact
+# shares no words with Banglish), and an older "teal" preference answered "what is my favourite colour?". Asking in
+# Banglish or Bengali to remember is as explicit as "remember".
+_EXPLICIT = re.compile(r"\b(remember|memori[sz]e|note that|keep in mind|don'?t forget|do not forget|mone rakh\w*|"
+                       r"mone rekh\w*|mone thake\w*|yaad rakh\w*|bhule (?:jeo|jaio|jabe) na|bhulo na)\b"
+                       r"|মনে রাখ|মনে রেখ|ভুলে যেও না|ভুলো না", re.I)
 INFERRED_BASIS = "SYRAX inferred from the conversation (remember tool): the human never said this"
 OBSERVED_BASIS = "SYRAX observed (remember tool, type observation): an inference, not the human's words"
 # `forget` by words: the needle must be a whole word or phrase of at least FORGET_MIN_CHARS (test_memory.test_tools
