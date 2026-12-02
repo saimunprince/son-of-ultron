@@ -35,6 +35,7 @@ from syrax.memory import ForgetTool, RecallTool, RememberTool, get_memory
 from syrax.renamecheck import RenameWatch
 # The rules that catch SYRAX's own false claims live in claims.py, a judge (devloop.JUDGES): only a human
 # changes them. This module keeps the flow; the names stay importable from syrax.agent.
+from syrax.claims import collapse_doubled, clean_reask  # noqa: E402  (2026-12-02: doubled and echoed answers)
 from syrax.claims import (  # noqa: F401
     TEST_CLAIM, TEST_CLAIM_ASK, TEST_FALLBACK, PYTEST_SUMMARY, PYTEST_COUNT, state_of_tests, REFUSAL_ACK, REFUSAL_ASK,
     CLAIM_FALLBACK, NOT_RELEASED_NOTE, UNPROVEN_SOFT, NUMBER, FORM_ASK, FORM_FINAL_ASK, exact_form, meets_form,
@@ -1090,7 +1091,7 @@ class SyraxAgent(Manus):
         except Exception as e:
             logger.warning(f"final-answer wrap-up failed: {e}")
             return
-        text = (getattr(msg, "content", None) or "").strip()
+        text = clean_reask(getattr(msg, "content", None) or "", ask, self.last_reply or "")
         if text:
             self.last_reply = text
             self.reply_before_action = False
@@ -1106,6 +1107,7 @@ class SyraxAgent(Manus):
         last = self.messages[-1] if self.messages else None
         content = (last.content or "").strip() if last and last.role == "assistant" else ""
         if content:
+            content = collapse_doubled(content)
             self.last_reply = content
             self.reply_before_action = any(c.function.name != "terminate" for c in self.tool_calls)
 

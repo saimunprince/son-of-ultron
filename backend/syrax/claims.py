@@ -922,3 +922,32 @@ def bengali(text: str, share: float = 0.3) -> bool:
     """Whether at least `share` of the letters in `text` are Bengali script."""
     letters = _LETTER.findall(text or "")
     return bool(letters) and len(_BENGALI.findall(text or "")) / len(letters) >= share
+
+
+# Live 2026-12-02 (stress test): a brain (gpt-oss on Cerebras) wrote its answer twice in one message ("আমার নাম SYRAX.
+# I am SYRAX..." and the weather line twice), and a re-ask for the language came back as the instruction itself, or as
+# the old answer with the new one glued on. These clean what reaches the human; they never add words.
+def collapse_doubled(text: str) -> str:
+    """`text` once when it is the same answer written twice back to back; unchanged otherwise."""
+    t = (text or "").strip()
+    n = len(t)
+    if n < 8:
+        return text
+    for k in range(max(1, n // 2 - 3), min(n, n // 2 + 4)):
+        a, b = t[:k].strip(), t[k:].strip()
+        if a and a == b:
+            return a
+    return text
+
+
+def clean_reask(text: str, ask: str, previous: str) -> str:
+    """What a re-ask answered, cleaned: "" when it only echoed the instruction (keep the previous answer then); the new
+    part alone when it repeated the previous answer first; `text` otherwise."""
+    t = collapse_doubled((text or "").strip())
+    a = (ask or "").strip()
+    if a and (a[:80] in t or t in a):
+        return ""
+    p = (previous or "").strip()
+    if p and t.startswith(p) and t[len(p):].strip():
+        return t[len(p):].strip()
+    return t
