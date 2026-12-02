@@ -945,7 +945,7 @@ def clean_reask(text: str, ask: str, previous: str) -> str:
     part alone when it repeated the previous answer first; `text` otherwise."""
     t = collapse_doubled((text or "").strip())
     a = (ask or "").strip()
-    if a and (a[:80] in t or t in a):
+    if a and (a[:80] in t or (len(t) >= 40 and t in a)):  # a short answer ("ready") may well be a word of the ask
         return ""
     p = (previous or "").strip()
     if p and t.startswith(p) and t[len(p):].strip():

@@ -28,3 +28,7 @@ def test_the_old_answer_glued_in_front_is_dropped():
 
 def test_a_plain_reask_answer_passes():
     assert clean_reask("Tomar priyo rong sobuj.", LANG_ASK_BANGLISH, "Your favourite colour is green.") == "Tomar priyo rong sobuj."
+
+
+def test_a_short_answer_that_is_a_word_of_the_ask_is_kept():
+    assert clean_reask("ready", 'Answer in exactly this form: the single word "ready".', "") == "ready"
