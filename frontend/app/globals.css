@@ -795,86 +795,208 @@ body {
   background: rgb(0 0 0 / 0.65);
 }
 
-/* ——— Boot sequence (SYRAX wakes; redesigned 2026-12-02, drawn on a canvas in BootSequence.tsx) ——— */
+/* ——— Boot sequence (SYRAX wakes; second design 2026-12-02: line art of SYRAX's own sigil, BootSequence.tsx) ——— */
 .boot {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: radial-gradient(ellipse at 50% 42%, rgb(var(--accent-rgb) / 0.07) 0%, #04050a 55%, #000 100%);
+  display: grid;
+  place-items: center;
+  background: #000; /* opaque: nothing of the interface shows through */
   cursor: pointer;
-  transition:
-    opacity 0.6s ease,
-    filter 0.6s ease;
   overflow: hidden;
 }
 
 .boot.leaving {
-  opacity: 0;
-  filter: blur(6px);
+  animation: boot-cut 0.35s steps(3) forwards;
   pointer-events: none;
 }
 
-.boot-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+@keyframes boot-cut {
+  0% {
+    opacity: 1;
+  }
+  34% {
+    opacity: 1;
+    filter: brightness(2.2);
+    transform: scaleY(0.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(0.002);
+  }
 }
 
-.boot-status {
+.boot-scan {
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(42% + min(28vw, 28vh));
-  display: flex;
-  justify-content: center;
-  gap: 18px;
-  flex-wrap: wrap;
-  padding: 0 16px;
-  font-family: var(--font-code);
-  font-size: 10px;
-  letter-spacing: 0.3em;
-  color: var(--text-dim);
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgb(var(--accent-rgb) / 0.9), transparent);
+  box-shadow: 0 0 18px rgb(var(--accent-rgb) / 0.8);
+  opacity: 0;
+  animation: boot-scan 0.45s ease-in 0.05s both;
 }
 
-.boot-status-item {
-  animation: boot-in 0.25s ease-out both;
+@keyframes boot-scan {
+  0% {
+    top: 0;
+    opacity: 1;
+  }
+  100% {
+    top: 100%;
+    opacity: 0.6;
+  }
 }
 
-.boot-status-item::before {
-  content: "\25C6  ";
-  color: var(--accent-hot);
+.boot-sigil {
+  width: min(42vw, 42vh);
+  height: auto;
+  margin-top: -14vh;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px rgb(var(--accent-rgb) / 0.55));
+  animation: boot-glitch 0.42s steps(1) 2.7s 1 both;
+}
+
+.boot-stroke {
+  fill: none;
+  stroke: rgb(var(--accent-rgb));
+  stroke-width: 1.6;
+  stroke-linejoin: miter;
+  stroke-linecap: square;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: boot-draw 0.55s cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+
+@keyframes boot-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.boot-eye {
+  fill: rgb(var(--accent-rgb));
+  opacity: 0;
+  animation: boot-eye 0.9s ease-out 2.4s both;
+}
+
+@keyframes boot-eye {
+  0% {
+    opacity: 0;
+    filter: brightness(1);
+  }
+  12% {
+    opacity: 1;
+    fill: #fff;
+    filter: drop-shadow(0 0 14px #fff) drop-shadow(0 0 30px rgb(var(--accent-rgb)));
+  }
+  22% {
+    opacity: 0.35;
+  }
+  34%,
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 10px rgb(var(--accent-rgb))) drop-shadow(0 0 26px rgb(var(--accent-rgb) / 0.7));
+  }
+}
+
+@keyframes boot-glitch {
+  0% {
+    transform: translateX(-6px);
+    clip-path: inset(10% 0 62% 0);
+    filter: drop-shadow(4px 0 0 rgb(0 255 255 / 0.7)) drop-shadow(-4px 0 0 rgb(var(--accent-rgb)));
+  }
+  20% {
+    transform: translateX(8px);
+    clip-path: inset(55% 0 18% 0);
+  }
+  40% {
+    transform: translateX(-3px) skewX(6deg);
+    clip-path: inset(30% 0 40% 0);
+  }
+  60% {
+    transform: translateX(5px);
+    clip-path: inset(0 0 75% 0);
+  }
+  80% {
+    transform: none;
+    clip-path: none;
+    filter: drop-shadow(2px 0 0 rgb(0 255 255 / 0.5)) drop-shadow(-2px 0 0 rgb(var(--accent-rgb)));
+  }
+  100% {
+    transform: none;
+    clip-path: none;
+  }
+}
+
+.boot-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 38%, rgb(255 255 255 / 0.5), rgb(var(--accent-rgb) / 0.15) 40%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+  animation: boot-flash 0.5s ease-out 2.4s both;
+}
+
+@keyframes boot-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .boot-reveal {
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(42% + min(15vw, 15vh));
+  top: calc(50% + min(16vw, 16vh));
   text-align: center;
   pointer-events: none;
 }
 
 .boot-name {
   font-family: var(--font-ui);
-  font-size: clamp(40px, 11vw, 96px);
+  font-size: clamp(36px, 9vw, 84px);
   font-weight: 700;
-  letter-spacing: 0.5em;
-  padding-left: 0.5em; /* the letter spacing after the last letter, so the name sits centred */
+  letter-spacing: 0.55em;
+  padding-left: 0.55em; /* the spacing after the last letter, so the name sits centred */
   color: var(--text-bright);
   text-shadow:
-    0 0 24px rgb(var(--accent-rgb) / 0.6),
-    0 0 80px rgb(var(--accent-rgb) / 0.35);
+    0 0 22px rgb(var(--accent-rgb) / 0.6),
+    0 0 70px rgb(var(--accent-rgb) / 0.3);
 }
 
 .boot-tagline {
   margin-top: 10px;
   font-family: var(--font-code);
   font-size: 11px;
-  letter-spacing: 0.6em;
-  padding-left: 0.6em;
+  letter-spacing: 0.7em;
+  padding-left: 0.7em;
   color: var(--accent-hot);
-  animation: boot-in 0.6s ease-out both;
+  animation: boot-in 0.5s ease-out both;
+}
+
+.boot.still .boot-stroke {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+
+.boot.still .boot-eye {
+  animation: none;
+  opacity: 1;
+}
+
+.boot.still .boot-sigil,
+.boot.still .boot-scan,
+.boot.still .boot-flash {
+  animation: none;
 }
 
 .boot-skip {
