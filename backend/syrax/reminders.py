@@ -419,7 +419,8 @@ class RemindTool(BaseTool):
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["set", "list", "cancel"]},
-            "text": {"type": "string", "description": "what to remind, for set"},
+            "text": {"type": "string", "description": "what to remind, for set: in the human's own words and language, never translated "
+                                                     "(live 2026-12-02: 'pani khete' was stored as 'Drink water')"},
             "at": {"type": "string", "description": "local time for set: HH:MM or YYYY-MM-DDTHH:MM"},
             "in_minutes": {"type": "number", "description": "for set: minutes from now"},
             "repeat": {"type": "string", "enum": list(RULES), "description": "for set: how it repeats"},

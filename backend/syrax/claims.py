@@ -717,14 +717,17 @@ def invented_paths(answer: str, seen: str, goal: str = "") -> List[str]:
 # word, and the brain is told where, so a count or a search runs on the file.
 PASTE_CHARS = 2000
 PASTE_NOTE = ("THE HUMAN'S MESSAGE is long ({chars} characters, {lines} lines) and is saved word for word at {path}. "
-              "To count, measure, search, sort or change any part of it, run python_execute on that file; never "
-              "estimate a count by reading.")
+              "To count, measure, search, sort or change any part of it, run python_execute that opens that file; never "
+              "estimate a count by reading, and never copy the text into your code (live 2026-12-02: a retyped copy "
+              "counted 855 where the file held 634).")
 
 
 # Live 2026-11-06 (after PASTE_NOTE): the brain still answered "625" with no tool. A count asked of a saved long
 # message with no python run is sent back once.
 COUNT_ASK = re.compile(r"\b(?:count|how many)\b[^.\n]{0,40}\b(?:words?|lines?|letters?|characters?|chars|sentences?|"
-                       r"times|occurrences?)\b|\b(?:word|line|character|letter) count\b", re.I)
+                       r"times|occurrences?)\b|\b(?:word|line|character|letter) count\b"
+                       # Banglish and Bengali (live 2026-12-02: "koybar ache gune bolo")
+                       r"|\b(?:koybar|koy bar|kotobar|koto bar|koyta|koiti|gune|guno|gunte)\b|কয়বার|কতবার|কয়টা|গুনে|গোনো", re.I)
 COUNT_NUDGE = ("You answered a count without running anything. The human's message is saved at {path}: run "
                "python_execute on that file to count exactly, counting only the text the request points at (usually "
                "what follows the colon), never the request's own words, then answer with the number.")
