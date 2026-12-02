@@ -2701,6 +2701,14 @@ body {
   }
 }
 
+/* 2026-12-02: below about 880 px of height the control rail, growing up from the bottom, ran over the gauges
+   (BRAIN / SELF on top of CPU / MEMORY); the gauges are the extra, so they give way */
+@media (max-height: 880px) {
+  .fx-gauges {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
 .fx-wipe,
 .fx-corner,
