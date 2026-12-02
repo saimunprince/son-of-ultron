@@ -14,6 +14,18 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-02, night: the quality miss, blocked objectives, brain waits
+
+- **research_report was a wrong check, not a wrong answer:** SYRAX answered from stored knowledge (the fact with its
+  sources, researched 34 days before) and wrote one of those sources; the case wanted the research tool. The new
+  `sourced` check accepts research, or stored knowledge when every URL in the report is one it showed.
+- **36 BLOCKED objectives triaged:** most are old (October and November) and stay as history. One loop was real: a
+  documented limitation (echo cancellation in the browser, OpenManus callbacks) whose research was blocked came back
+  the next week; a blocked research now counts as researched for the window.
+- **Brain waits measured:** about 35 minutes of waiting in 14 hours, all while Gemini, Groq and Cerebras were rate
+  limited at once (mostly during the quality run and the stress test). Every keyed brain is already used; more free
+  keys (OpenRouter, Mistral, GitHub Models, Upstage) are what would cut the waits.
+
 ### 2026-12-02, evening: quality run #46 and the stop buttons proven
 
 - **Quality run #46: 98.5 % (66/67)**, +4.5 pp over #45 and the best so far, after the day's changes (the answer
