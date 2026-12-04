@@ -2,15 +2,47 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-02 11:34 +0600 by `python -m syrax.devlog` at commit `3d9ed88`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-04 14:53 +0600 by `python -m syrax.devlog` at commit `28708c3`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-04
+
+- Tasks: 0 finished, 0 failed (18 journal events).
+
+## 2026-12-03
+
+- Tasks: 11 finished, 1 failed (847 journal events).
+- Quality run #48: 90.9 % of 11 cases; failed: deep2_spec_from_tests.
+- Incidents: rollbacks 1, restarts 1.
+- Commits SYRAX made to itself: 1
+  - `28708c3` syrax: docs(matrix): the capability matrix, regenerated from evidence
 
 ## 2026-12-02
 
-- Tasks: 21 finished, 0 failed (755 journal events).
-- Objectives closed: 1
+- Tasks: 134 finished, 0 failed (4642 journal events).
+- Objectives closed: 2
   - #100 My biggest measured limitation right now: 171 of 514 brain calls in the last 24 h failed o
-- Incidents: claims sent back 1.
-- Commits by its maintainers: 3
+  - #99 Benchmark metric events_between_ms regressed from 1.619 ms to 6.932 ms (+328.2%). Find the
+- Quality run #47: 98.5 % of 67 cases; failed: research_report.
+- Incidents: rollbacks 6, claims sent back 6, restarts 2.
+- Commits SYRAX made to itself: 2
+  - `eb74eb4` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `5e60a94` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
+- Commits by its maintainers: 18
+  - `47b4544` docs(progress): quality miss, blocked objectives, brain waits
+  - `3966858` fix(limits): a known limitation whose research was blocked is not offered again next week
+  - `0aa6c29` fix(quality): a report from stored knowledge with its own sources is sourced
+  - `93cc537` docs(progress): quality run #46 and the stop buttons proven
+  - `54c729e` feat(ui): remove the desktop HUD; the browser UI is the only face
+  - `c658122` fix(language): a Banglish request full of code words is still Banglish
+  - `e624940` fix(guard): code may end a process it started itself
+  - `8600a82` docs(progress): gauges give way on short screens
+  - `ad2952f` fix(ui): the diagnostics gauges give way to the control rail on short screens
+  - `bc3d633` feat(ui): the boot draws SYRAX's own sigil instead of a ring
+  - `a9b4a7b` feat(ui): a new boot cinematic of SYRAX's own
+  - `c9d11bc` docs(progress): doubled answers said once
+  - `349d7dc` fix(answers): a short answer that is a word of the ask is an answer, not an echo
+  - `11e2f16` fix(answers): an answer written twice is said once; a re-ask that echoes its instruction keeps the a
+  - `88c6390` fix(stress): reminders keep the human's words; Banglish counts; long messages are read, not retyped
   - `3d9ed88` docs(progress): stress test day, first fixes
   - `1bd7e9e` fix(memory): a Banglish or Bengali "remember" keeps the human's word; colour and color are one subje
   - `a1f37bc` fix(ask): a question nobody answers is a no to what it asked
@@ -272,7 +304,7 @@ Generated 2026-12-02 11:34 +0600 by `python -m syrax.devlog` at commit `3d9ed88`
 
 ## 2026-11-03
 
-- Tasks: 110 finished, 3 failed (3297 journal events).
+- Tasks: 110 finished, 3 failed (3072 journal events).
 - Objectives closed: 4
   - #52 My biggest measured limitation right now: MemoryStore: observations leave the prompt after
   - #53 My biggest measured limitation right now: 2 requests in the last 7 days needed a capabilit
@@ -310,7 +342,7 @@ Generated 2026-12-02 11:34 +0600 by `python -m syrax.devlog` at commit `3d9ed88`
 
 ## 2026-11-02
 
-- Tasks: 79 finished, 2 failed (1400 journal events).
+- Tasks: 79 finished, 2 failed (879 journal events).
 - Objectives closed: 3
   - #49 My biggest measured limitation right now: BrainRouter: only ask_tool is implemented (ask/a
   - #50 My biggest measured limitation right now: BrainRouter: listeners are global: all sessions 
@@ -320,7 +352,7 @@ Generated 2026-12-02 11:34 +0600 by `python -m syrax.devlog` at commit `3d9ed88`
 
 ## 2026-11-01
 
-- Tasks: 221 finished, 1 failed (5399 journal events).
+- Tasks: 221 finished, 1 failed (2897 journal events).
 - Objectives closed: 4
   - #44 My biggest measured limitation right now: Experiments + benchmarks: quality suite: 67 case
   - #45 My biggest measured limitation right now: SyraxAgent: max_steps 20 (30 for an own code cha

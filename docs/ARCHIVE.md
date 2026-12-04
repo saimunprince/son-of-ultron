@@ -2,14 +2,18 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-02 11:34 +0600 by the daily ledger at commit `3d9ed88`, from the journal's `archive` table: every release attempt SYRAX made to its own code, the commit it started from, the commit it produced, and the quality score measured at that commit. Parent selection (Darwin Gödel Machine style) favours a high score and penalises an ancestor that already has many children. Nothing here is typed by hand.
+Generated 2026-12-04 14:53 +0600 by the daily ledger at commit `28708c3`, from the journal's `archive` table: every release attempt SYRAX made to its own code, the commit it started from, the commit it produced, and the quality score measured at that commit. Parent selection (Darwin Gödel Machine style) favours a high score and penalises an ancestor that already has many children. Nothing here is typed by hand.
 
-- Variants committed: 10; attempts that did not land: 21; scored: 4.
+- Variants committed: 13; attempts that did not land: 22; scored: 5.
 - Best parent now: `fcee1bd` (score 92% with 0 child(ren): weight 0.986).
-- Lineage of the running build: `fcee1bd` 92% ← `17a5b99` ← `b929048` 90% ← `a15caa2`
+- Lineage of the running build: `28708c3` 91%
 
 | when | decision | parent → head | score | children | weight | objective | summary |
 |---|---|---|---|---|---|---|---|
+| 2026-12-03 12:02 | COMMITTED | `47b4544` → `28708c3` | 91% | 0 | 0.984 | - | docs(matrix): the capability matrix, regenerated from evidence |
+| 2026-12-03 11:50 | ROLLED_BACK | `47b4544` → `-` | - | 0 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
+| 2026-12-02 11:50 | COMMITTED | `5e60a94` → `eb74eb4` | - | 0 | 0.000 | - | docs(matrix): the capability matrix, regenerated from evidence |
+| 2026-12-02 11:40 | COMMITTED | `3d9ed88` → `5e60a94` | - | 1 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
 | 2026-12-01 10:44 | COMMITTED | `17a5b99` → `fcee1bd` | 92% | 0 | 0.986 | - | docs(matrix): the capability matrix, regenerated from evidence |
 | 2026-12-01 10:34 | COMMITTED | `b929048` → `17a5b99` | - | 1 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
 | 2026-11-28 12:51 | COMMITTED | `a15caa2` → `b929048` | 90% | 1 | 0.491 | - | docs(matrix): the capability matrix, regenerated from evidence |
