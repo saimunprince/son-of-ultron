@@ -2,11 +2,21 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-04 14:53 +0600 by `python -m syrax.devlog` at commit `28708c3`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-05 15:08 +0600 by `python -m syrax.devlog` at commit `e3b83fe`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-05
+
+- Tasks: 24 finished, 0 failed (985 journal events).
+- Quality run #50: 91.7 % of 12 cases; failed: browser_read.
 
 ## 2026-12-04
 
-- Tasks: 0 finished, 0 failed (18 journal events).
+- Tasks: 13 finished, 0 failed (772 journal events).
+- Quality run #49: 81.8 % of 11 cases; failed: research_report, deep2_spec_from_tests.
+- Incidents: claims sent back 1, restarts 1.
+- Commits SYRAX made to itself: 2
+  - `e3b83fe` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `64eaa1c` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-03
 
@@ -263,7 +273,7 @@ Generated 2026-12-04 14:53 +0600 by `python -m syrax.devlog` at commit `28708c3`
 
 ## 2026-11-04
 
-- Tasks: 214 finished, 4 failed (5595 journal events).
+- Tasks: 214 finished, 4 failed (3976 journal events).
 - Objectives closed: 4
   - #56 My biggest measured limitation right now: Permissions: targets are extracted from string l
   - #57 My biggest measured limitation right now: Permissions: a crash while a permission question
@@ -304,7 +314,7 @@ Generated 2026-12-04 14:53 +0600 by `python -m syrax.devlog` at commit `28708c3`
 
 ## 2026-11-03
 
-- Tasks: 110 finished, 3 failed (3072 journal events).
+- Tasks: 110 finished, 3 failed (1917 journal events).
 - Objectives closed: 4
   - #52 My biggest measured limitation right now: MemoryStore: observations leave the prompt after
   - #53 My biggest measured limitation right now: 2 requests in the last 7 days needed a capabilit
