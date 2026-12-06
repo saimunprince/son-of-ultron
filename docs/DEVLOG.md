@@ -2,12 +2,21 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-05 15:08 +0600 by `python -m syrax.devlog` at commit `e3b83fe`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-06 15:19 +0600 by `python -m syrax.devlog` at commit `5bbbe46`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-06
+
+- Tasks: 10 finished, 0 failed (454 journal events).
+- Quality run #51: 90.9 % of 11 cases; failed: browser_read.
 
 ## 2026-12-05
 
-- Tasks: 24 finished, 0 failed (985 journal events).
+- Tasks: 26 finished, 0 failed (1191 journal events).
 - Quality run #50: 91.7 % of 12 cases; failed: browser_read.
+- Incidents: restarts 1.
+- Commits SYRAX made to itself: 2
+  - `5bbbe46` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `0aa8a0c` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-04
 
@@ -237,7 +246,7 @@ Generated 2026-12-05 15:08 +0600 by `python -m syrax.devlog` at commit `e3b83fe`
 
 ## 2026-11-05
 
-- Tasks: 89 finished, 3 failed (3988 journal events).
+- Tasks: 89 finished, 3 failed (2199 journal events).
 - Objectives closed: 4
   - #64 My biggest measured limitation right now: Voice: English only in practice. Improve it. Pla
   - #65 My biggest measured limitation right now: Verification gate: the performance gate is advis
@@ -273,7 +282,7 @@ Generated 2026-12-05 15:08 +0600 by `python -m syrax.devlog` at commit `e3b83fe`
 
 ## 2026-11-04
 
-- Tasks: 214 finished, 4 failed (3976 journal events).
+- Tasks: 214 finished, 4 failed (2931 journal events).
 - Objectives closed: 4
   - #56 My biggest measured limitation right now: Permissions: targets are extracted from string l
   - #57 My biggest measured limitation right now: Permissions: a crash while a permission question
