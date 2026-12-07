@@ -2,12 +2,20 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-06 15:19 +0600 by `python -m syrax.devlog` at commit `5bbbe46`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-07 16:46 +0600 by `python -m syrax.devlog` at commit `5b6583a`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-07
+
+- Tasks: 0 finished, 0 failed (18 journal events).
 
 ## 2026-12-06
 
-- Tasks: 10 finished, 0 failed (454 journal events).
+- Tasks: 12 finished, 0 failed (603 journal events).
 - Quality run #51: 90.9 % of 11 cases; failed: browser_read.
+- Incidents: restarts 1.
+- Commits SYRAX made to itself: 2
+  - `5b6583a` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `3d23804` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-05
 
@@ -246,7 +254,7 @@ Generated 2026-12-06 15:19 +0600 by `python -m syrax.devlog` at commit `5bbbe46`
 
 ## 2026-11-05
 
-- Tasks: 89 finished, 3 failed (2199 journal events).
+- Tasks: 89 finished, 3 failed (2197 journal events).
 - Objectives closed: 4
   - #64 My biggest measured limitation right now: Voice: English only in practice. Improve it. Pla
   - #65 My biggest measured limitation right now: Verification gate: the performance gate is advis
