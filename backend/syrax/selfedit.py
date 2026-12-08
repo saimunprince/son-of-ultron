@@ -662,6 +662,57 @@ def strip_view_numbers(diff: str) -> str:
     return "\n".join(out)
 
 
+_ENVELOPE_FILE = re.compile(r"^\*\*\* (Update|Add) File:\s*(\S.*?)\s*$")
+
+
+def unwrap_envelope(diff: str) -> str:
+    """Self-editing ran 29 % failures in the 7 days to 2026-12-08: brains wrapped a diff in the "*** Begin Patch" /
+    "*** End Patch" envelope of another patch format, or wrote "*** Update File: x" / "*** Add File: x" in place of the
+    unified headers; git found no valid patch. The envelope lines go; "*** Update File: x" becomes "--- a/x" and
+    "+++ b/x", "*** Add File: x" becomes "--- /dev/null" and "+++ b/x" (with a "@@" when no hunk header follows, so its
+    "+" lines form the new file's hunk). Any other "*** " line is left, and the diff then fails as before."""
+    lines = diff.split("\n")
+    out: List[str] = []
+    for i, ln in enumerate(lines):
+        if ln.strip() in ("*** Begin Patch", "*** End Patch", "*** End of File"):
+            continue
+        m = _ENVELOPE_FILE.match(ln)
+        if not m:
+            out.append(ln)
+            continue
+        path = m.group(2)
+        if m.group(1) == "Update":
+            out += [f"--- a/{path}", f"+++ b/{path}"]
+        else:
+            out += ["--- /dev/null", f"+++ b/{path}"]
+            if not (i + 1 < len(lines) and lines[i + 1].startswith("@@")):
+                out.append("@@")
+    return "\n".join(out)
+
+
+def count_new_file_hunks(diff: str) -> str:
+    """The same week: a new file's hunk headed by a bare "@@" (or "@@ ... @@" without counts) is no valid patch to git,
+    and a new file is not placed by content. In a section from "--- /dev/null", a hunk header without counts becomes
+    "@@ -0,0 +1,N @@", N the "+" lines up to the next hunk or file. Every other header is left as written."""
+    lines = diff.split("\n")
+    new = False
+    out = list(lines)
+    for i, ln in enumerate(lines):
+        if ln.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
+            new = ln[4:].split("\t", 1)[0].strip() == "/dev/null"
+        elif ln.startswith("diff --git "):
+            new = False
+        elif new and ln.startswith("@@") and not _HUNK.match(ln):
+            n = 0
+            for nxt in lines[i + 1:]:
+                if nxt.startswith(("@@", "diff --git ", "--- ")):
+                    break
+                if nxt.startswith("+"):
+                    n += 1
+            out[i] = f"@@ -0,0 +1,{n} @@" if n else ln
+    return "\n".join(out)
+
+
 def apply_patch(diff: str, root: Optional[Path] = None, run: bool = True) -> Dict[str, Any]:
     """Apply a unified diff to the task's tree, compile the touched Python, run the covering tests."""
     root = root or work_root()
@@ -672,9 +723,11 @@ def apply_patch(diff: str, root: Optional[Path] = None, run: bool = True) -> Dic
         raise ValueError(f"patch too large ({len(diff)} chars); split it")
     if not diff.endswith("\n"):
         diff += "\n"
+    diff = unwrap_envelope(diff)
     diff = normalize_headers(diff)
     diff = strip_view_numbers(diff)
     diff = plus_new_files(diff)
+    diff = count_new_file_hunks(diff)
     files = diff_paths(diff)
     if not files:
         raise ValueError("not a unified diff: no '--- a/path' / '+++ b/path' headers")

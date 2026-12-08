@@ -367,6 +367,7 @@ def start_without_main(proc) -> None:
                 setattr(main, k, v)
             if main is not None and "__spec__" not in saved and hasattr(main, "__spec__"):
                 del main.__spec__
+import re  # noqa: E402
 import time  # noqa: E402
 from typing import Dict  # noqa: E402
 
@@ -465,6 +466,20 @@ def _kill_quietly(proc, tree: bool = True) -> None:
         pass
 
 
+# quality runs #50 and #24 (browser_read): asked what a page shows, a weak brain printed the HTML file's source with
+# python_execute and answered from it; a page whose script writes the text shows something else than its source.
+SCRIPTED_PAGE_NOTE = ("\nNote: this is a web page's source with a <script>; what the page shows after its scripts run is "
+                      "read with the browser (browser_exec), not from this source.")
+_SCRIPTED_PAGE = re.compile(r"<html\b.*<script\b", re.I | re.S)
+
+
+def with_page_note(result):
+    """`result` with SCRIPTED_PAGE_NOTE added to its observation when python_execute printed a scripted page's source."""
+    if isinstance(result, dict) and isinstance(result.get("observation"), str) and _SCRIPTED_PAGE.search(result["observation"]):
+        return {**result, "observation": result["observation"] + SCRIPTED_PAGE_NOTE}
+    return result
+
+
 class AsyncPythonExecute(PythonExecute):
     """python_execute that does not freeze the event loop.
 
@@ -522,7 +537,7 @@ class AsyncPythonExecute(PythonExecute):
         tmpdir = tempfile.mkdtemp(prefix="syrax_py_tmp_")  # the worker's own TMPDIR (writable under the boundary)
         try:
             spec = confinement(TASK_KIND, out_path, tmpdir, timeout)
-            return await self._execute(code, timeout, safe_globals, protected_paths(), out_path, spec)
+            return with_page_note(await self._execute(code, timeout, safe_globals, protected_paths(), out_path, spec))
         finally:
             _remove_quietly(out_path)
             import shutil

@@ -1,6 +1,6 @@
 {
   "name": "SYRAX",
-  "generated": "2026-09-30 (all 12 phases have a first real implementation; runs on Linux and Windows); 2026-10-12: every backend/syrax module mapped (proactive loops, live talk, feature catalog, desktop hands); 2026-10-15: limitations re-checked against the code (auth, GPU wiring, perf gate, review, memory expiry, quality suite)",
+  "generated": "2026-09-30 (all 12 phases have a first real implementation; runs on Linux and Windows); 2026-10-12: every backend/syrax module mapped (proactive loops, live talk, feature catalog, desktop hands); 2026-10-15: limitations re-checked against the code (auth, GPU wiring, perf gate, review, memory expiry, quality suite); 2026-12-08: the 31 modules added since mapped (coverage 103/103)",
   "source": "hand-audited from source code; regenerate when components change",
   "components": [
     {
@@ -276,7 +276,10 @@
         "backend/syrax/radar.py",
         "backend/syrax/scorecard.py",
         "backend/syrax/briefing.py",
-        "backend/syrax/contracts.py (completion contract: evidence and attribution)"
+        "backend/syrax/contracts.py (completion contract: evidence and attribution)",
+        "backend/syrax/calibrate.py (confidence calibration from history)",
+        "backend/syrax/capacity.py (days until the disk is full)",
+        "backend/syrax/background.py (the background lane: long read-only work beside the chat)"
       ],
       "tests": [
         "backend/syrax/test_autonomy.py",
@@ -328,7 +331,10 @@
       "code": [
         "backend/syrax/research.py",
         "backend/syrax/journal.py (knowledge)",
-        "backend/syrax/consolidate.py"
+        "backend/syrax/consolidate.py",
+        "backend/syrax/github_research.py (github_search: repositories judged on evidence)",
+        "backend/syrax/paper_research.py (paper_search: arXiv papers kept as sourced knowledge)",
+        "backend/syrax/quotecheck.py (quotes and citations of a researched answer checked)"
       ],
       "tests": [
         "backend/syrax/test_research.py",
@@ -429,7 +435,10 @@
       "code": [
         "backend/syrax/devloop.py",
         "backend/syrax/review.py",
-        "backend/syrax/repro.py"
+        "backend/syrax/repro.py",
+        "backend/syrax/releasecheck.py (runtime check of a landed own release; revert on failure)",
+        "backend/syrax/revert.py (reverts an own release that made quality fall)",
+        "backend/syrax/renamecheck.py (a rename left no caller on the old name)"
       ],
       "tests": [
         "backend/syrax/test_devloop.py",
@@ -655,7 +664,8 @@
         "observations leave the prompt after 30 days (6afccd1); facts, preferences and rules never expire; a new value for the same subject (the words before is/are/was/were) replaces the old one (0b42181); other contradictions are not detected"
       ],
       "code": [
-        "backend/syrax/memory.py"
+        "backend/syrax/memory.py",
+        "backend/syrax/style.py (reply style follows how the human talks)"
       ],
       "tests": [
         "backend/syrax/test_memory.py"
@@ -698,7 +708,21 @@
         "backend/syrax/wininput.py (SendInput typing, keys, clicks; corner failsafe)",
         "backend/syrax/sight.py + sight.ps1 (click_text / find_text: UI Automation, then OCR)",
         "backend/syrax/camera.py (one webcam frame on request)",
-        "backend/syrax/undo.py (reversible actions from the journal)"
+        "backend/syrax/undo.py (reversible actions from the journal)",
+        "backend/syrax/_atspi_glance.py (screen fingerprint from the accessibility tree, for 'did the screen change')",
+        "backend/syrax/_portal_input.py (keys and pointer through the XDG RemoteDesktop portal, GNOME Wayland)",
+        "backend/syrax/_portal_screenshot.py (one screenshot through the XDG Screenshot portal)",
+        "backend/syrax/linuxinput.py (keyboard, mouse, dark mode on GNOME Wayland)",
+        "backend/syrax/x11input.py (keyboard, mouse, windows on X11 through xdotool)",
+        "backend/syrax/gnomefocus.py (the focused window on GNOME through SYRAX's shell extension)",
+        "backend/syrax/hostprofile.py (which desktop actions work on this computer)",
+        "backend/syrax/hostcheck.py (tries the desktop actions for real and compares with hostprofile)",
+        "backend/syrax/data_query.py (read-only SQL over CSV/TSV/SQLite; data quality profile)",
+        "backend/syrax/logic_check.py (premises entail a conclusion, by truth table)",
+        "backend/syrax/scenes.py (coding / research / chill mode in one request)",
+        "backend/syrax/android.py (the human's Android phone over adb)",
+        "backend/syrax/tool_error.py (error_class of a failed tool call)",
+        "backend/syrax/watch.py (watch mode: the webcam open, small facts per frame)"
       ],
       "tests": [
         "backend/syrax/test_desktop.py",
@@ -740,7 +764,12 @@
       "code": [
         "backend/syrax/permissions.py",
         "backend/syrax/agent.py (_permit)",
-        "backend/syrax/guard.py (patterns)"
+        "backend/syrax/guard.py (patterns)",
+        "backend/syrax/_confine.py (OS-level confinement of model-written code: python_execute, skill calls)",
+        "backend/syrax/_winconfine.py (Windows Low-integrity confinement of a skill's tests)",
+        "backend/syrax/_pyexec_child.py (the python_execute worker process)",
+        "backend/syrax/estop.py (the emergency stop)",
+        "backend/syrax/paths.py (the secrets folder outside the repository)"
       ],
       "tests": [
         "backend/syrax/test_permissions.py (unit)",
@@ -936,7 +965,9 @@
         "backend/syrax/reminders.py",
         "backend/syrax/alerts.py",
         "backend/syrax/topics.py",
-        "backend/syrax/proactive.py"
+        "backend/syrax/proactive.py",
+        "backend/syrax/attention.py (whether the human is at the computer: fused sensors)",
+        "backend/syrax/phone.py (watch and stop SYRAX from a phone on the same WiFi)"
       ],
       "tests": [
         "backend/syrax/test_reminders.py",

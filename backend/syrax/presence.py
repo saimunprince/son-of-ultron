@@ -16,6 +16,7 @@ is kept and journaled for a face that may act on it again.
 from __future__ import annotations
 
 import re
+import sys
 from typing import Callable, Optional
 
 from syrax.journal import Journal
@@ -60,11 +61,23 @@ def redact(title: str) -> str:
     return title[:80]
 
 
+def _gnome_foreground() -> Optional[dict]:
+    from syrax import gnomefocus
+
+    w = gnomefocus.read()
+    return {"process": w.get("wm_class") or "", "title": w.get("title") or ""} if w else None
+
+
 def observe_window(reader: Optional[Callable[[], Optional[dict]]] = None) -> Optional[dict]:
-    """The foreground window as presence evidence: program and redacted title; None off Windows or on error."""
+    """The foreground window as presence evidence: program and redacted title; None when it cannot be read or on error.
+    Off Windows it is GNOME's focused window through SYRAX's focus extension (gnomefocus), its app class as the program:
+    the capability matrix found no presence.window in the 7 days to 2026-12-08, as the reader was Windows-only."""
     try:
         if reader is None:
-            from syrax.winctl import foreground as reader
+            if sys.platform == "win32":
+                from syrax.winctl import foreground as reader
+            else:
+                reader = _gnome_foreground
         w = reader()
     except Exception:
         return None

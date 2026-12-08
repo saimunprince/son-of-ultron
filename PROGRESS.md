@@ -14,6 +14,22 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-08, evening: the capability matrix's red, yellow and unverified rows
+
+- **Browser automation (RED):** of the three `browser_read` misses (12-05, 12-06, 12-07 run), 12-06 was the offline
+  hour and the 12-07 case passed; on 12-05 a weak brain printed the page's HTML with `python_execute` and answered from
+  its source. A scripted page's source printed by `python_execute` now carries a note: what the page shows is read
+  with the browser.
+- **Self-editing tools (YELLOW, 29 % failures in 7 days):** the failures were brains' patch formats, not wrong edits:
+  a trailing `*** End Patch`, the `*** Begin Patch` / `*** Update File:` / `*** Add File:` envelope of another patch
+  format, and new files under a bare `@@`. `apply_patch` now unwraps the envelope and counts a new file's hunk.
+- **Visible Work Presence (UNVERIFIED):** no `presence.window` was ever journaled on Linux: the window reader was
+  Windows-only. Off Windows it reads GNOME's focused window through SYRAX's focus extension now.
+- **System map:** the 31 modules added since 10-15 are mapped (coverage 103/103).
+- **Left as they are, honestly unverified:** task deadlines and the intent ledger have no live probe by design (a
+  real timeout, a real send); the boot policy shows evidence only when a task was interrupted; YouTube play, the
+  microphone, Gemini Live, Store apps and click-what-it-sees need the owner or Windows.
+
 ### 2026-12-08, last: the release check and the gap watch, looked at
 
 - **No own release has needed a runtime check yet:** the check landed on 12-01, and every own release since (one a

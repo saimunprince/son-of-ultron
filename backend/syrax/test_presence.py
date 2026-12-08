@@ -55,3 +55,14 @@ def test_hide_over_the_socket_is_not_a_task_and_reaches_every_face(script):
         note, _ = recv_until(ws, "notice")
         assert "visibility must be one of" in note["text"]
     assert core_mod.get_core().snapshot()["presence"]["visibility"] == "visible"
+
+
+def test_off_windows_the_gnome_focused_window_is_observed(monkeypatch):
+    """2026-12-08: the capability matrix found no presence.window on Linux; the reader was Windows-only."""
+    from syrax import gnomefocus, presence
+
+    monkeypatch.setattr(presence.sys, "platform", "linux")
+    monkeypatch.setattr(gnomefocus, "read", lambda: {"title": "notes.txt - Text Editor", "wm_class": "org.gnome.TextEditor"})
+    assert presence.observe_window() == {"process": "org.gnome.TextEditor", "title": "notes.txt - Text Editor"}
+    monkeypatch.setattr(gnomefocus, "read", lambda: None)
+    assert presence.observe_window() is None
