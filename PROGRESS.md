@@ -4,15 +4,23 @@ The short, current page: where SYRAX stands now, what was done, what is next. Up
 Detail lives in [docs/AUDIT_2026-10-28.md](docs/AUDIT_2026-10-28.md) (findings and the open list), the commit
 messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
-## Now (2026-12-01, +0600)
+## Now (2026-12-08, +0600)
 
-- **Stage:** a day of live and stress testing: about 100 requests in 12 rounds plus a stress run, a load test and a
-  multi-file project. Every bug found was fixed, gated GREEN and pushed (see Done, 2026-11-05 onward).
-- **Live SYRAX:** runs on `main` as a login service, autonomy level 5, emergency stop off. It restarts itself into
-  new code through systemd now. Ollama runs with a 16,384-token context.
+- **Stage:** SYRAX ran six days alone (12-02 to 12-08): 171 tasks, 1 failed, daily quality runs 81.8-100 %. The bugs
+  that week showed were fixed, gated GREEN and pushed (see Done, 2026-12-08).
+- **Live SYRAX:** runs on `main` as a login service, browser UI only (the desktop HUD is gone), autonomy level 5,
+  emergency stop off. It restarts itself into new code through systemd. Ollama runs with a 16,384-token context.
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-08, last: the release check and the gap watch, looked at
+
+- **No own release has needed a runtime check yet:** the check landed on 12-01, and every own release since (one a
+  day, 12-02 to 12-07) changed docs only, which the check skips by design. Run by hand on today's live tree with the
+  files of the last code change (`quality.py`, `agent.py`, `claims.py`): imports PASSED (4 modules), health PASSED.
+- **No capability gap and no skill repair is open:** `capability_gaps` finds none in the last 7 days; the last gap
+  objective (11-03) and the last skill failure (10-30) are old, and no skill regressed since.
 
 ### 2026-12-08, later: a flaky test, two alerts, an offline run
 
@@ -1283,8 +1291,7 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
 
 ## Next
 
-1. Watch the first runtime checks of SYRAX's own releases in the journal (`release.checked`).
-2. Windows round: `test_winconfine.py` must pass on the Windows PC (the real Low-integrity boundary).
-3. Open P1: SEC-F1, the UI's Origin trust (a secret only the human's browser holds): the owner's design decision.
-3. Watch the first capability gaps SYRAX finds on its own, and the first automatic skill repairs, now that real use
-   is measured over the skill's whole record.
+1. Windows round: `test_winconfine.py` must pass on the Windows PC (the real Low-integrity boundary).
+2. Open P1: SEC-F1, the UI's Origin trust (a secret only the human's browser holds): the owner's design decision.
+3. Watch the first runtime check of an own release that changes code (`release.checked`; none so far, docs only).
+4. Watch the first capability gaps SYRAX finds on its own, and the first automatic skill repairs (none open now).
