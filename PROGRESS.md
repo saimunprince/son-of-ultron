@@ -14,6 +14,15 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-08, night: the fixes proven live, and a cut patch resumes
+
+- **Live quality run of the cases the matrix fixes touch:** `browser_read`, all eight `self_patch_*` cases and
+  `deep_rename_api`: 9 of 9 PASS (100 %). The browser case read the page with `browser_exec` this time.
+- **Recovery after a crash (YELLOW):** an `apply_patch` a crash cut was always UNCERTAIN for a human. The repository
+  decides now: the whole diff in the files is COMPLETED, none of it is NOT_STARTED, and the task resumes; a half-applied
+  diff, one placed by content, or a task in its own worktree (its path died with the process) stays UNCERTAIN. Python,
+  browser and writing calls stay UNCERTAIN as before: their effects cannot be checked.
+
 ### 2026-12-08, evening: the capability matrix's red, yellow and unverified rows
 
 - **Browser automation (RED):** of the three `browser_read` misses (12-05, 12-06, 12-07 run), 12-06 was the offline

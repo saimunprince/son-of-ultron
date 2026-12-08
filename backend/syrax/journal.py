@@ -1184,6 +1184,22 @@ class Journal:
 
     # ——— recovery ———
 
+    def _patch_verdict(self, args: dict, cur: Optional[sqlite3.Cursor], task_id: str) -> Optional[dict]:
+        """An apply_patch a crash cut, checked against the repository: the diff is in the files (COMPLETED) or none of
+        it is (NOT_STARTED); None (UNCERTAIN as before) when neither holds, or when the task ran in its own worktree,
+        whose path died with the process (isolation.started)."""
+        q = "SELECT 1 FROM events WHERE task_id=? AND type='isolation.started' LIMIT 1"
+        if (cur.execute(q, (task_id,)) if cur is not None else self._db.execute(q, (task_id,))).fetchone():
+            return None
+        from syrax import selfedit
+
+        state = selfedit.patch_state(str(args.get("diff") or ""), selfedit.REPO_ROOT)
+        if state == "applied":
+            return {"state": "COMPLETED", "checks": {"reason": "the whole patch is in the files (it applies in reverse)"}}
+        if state == "not_applied":
+            return {"state": "NOT_STARTED", "checks": {"reason": "none of the patch is in the files (it applies as written)"}}
+        return None
+
     def verify_operation(self, op: Optional[dict], cur: Optional[sqlite3.Cursor] = None, task_id: Optional[str] = None,
                          head_unchanged: Optional[bool] = None) -> dict:
         """Compare a persisted in-flight operation with reality.
@@ -1211,6 +1227,10 @@ class Journal:
                                                                      "the gate did not finish and nothing landed"}}
             return {"state": "UNCERTAIN", "checks": {"reason": "no commit is journaled but HEAD moved since the task began: "
                                                                "a human checks whether the release landed"}}
+        if name == "apply_patch" and task_id:
+            found = self._patch_verdict(args, cur, task_id)
+            if found is not None:
+                return found
         if name not in CHECKABLE_TOOLS:
             seen = self._effects_of(name, args, cur)
             # the intent ledger (intent.py): a send or payment in flight, by its level or by an intent.recorded this task

@@ -803,6 +803,30 @@ def apply_patch(diff: str, root: Optional[Path] = None, run: bool = True) -> Dic
     return report
 
 
+def patch_state(diff: str, root: Path) -> Optional[str]:
+    """Whether `diff` (as apply_patch got it) is in the files under `root`: "applied" when every file section applies in
+    reverse, "not_applied" when every one applies forward, None when neither holds (partly in, placed by content, not a
+    diff). For the recovery of an apply_patch a crash cut (journal.verify_operation, capability matrix row "Recovery /
+    resume", YELLOW on 2026-12-08). Never raises."""
+    try:
+        d = (diff or "").replace("\r\n", "\n")
+        if not d.strip():
+            return None
+        if not d.endswith("\n"):
+            d += "\n"
+        d = count_new_file_hunks(plus_new_files(strip_view_numbers(normalize_headers(unwrap_envelope(d)))))
+        if not diff_paths(d):
+            return None
+        parts = file_sections(d)
+        for mode, opts in (("applied", ["--reverse"]), ("not_applied", [])):
+            if all(_git(["apply", "--check", "--recount", *opts, "--whitespace=nowarn", "-"], root, stdin=p).returncode == 0
+                   for p in parts):
+                return mode
+    except Exception:
+        return None
+    return None
+
+
 def render_report(rep: Dict[str, Any]) -> str:
     lines = [f"patched {len(rep['files'])} file(s) in {rep['root']}: " + ", ".join(rep["files"])]
     relaxed = rep.get("relaxed")
