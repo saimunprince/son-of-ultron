@@ -61,7 +61,7 @@ def test_off_windows_the_gnome_focused_window_is_observed(monkeypatch):
     """2026-12-08: the capability matrix found no presence.window on Linux; the reader was Windows-only."""
     from syrax import gnomefocus, presence
 
-    monkeypatch.setattr(presence.sys, "platform", "linux")
+    monkeypatch.setattr(presence, "WINDOWS", False)
     monkeypatch.setattr(gnomefocus, "read", lambda: {"title": "notes.txt - Text Editor", "wm_class": "org.gnome.TextEditor"})
     assert presence.observe_window() == {"process": "org.gnome.TextEditor", "title": "notes.txt - Text Editor"}
     monkeypatch.setattr(gnomefocus, "read", lambda: None)

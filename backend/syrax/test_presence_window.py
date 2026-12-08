@@ -41,8 +41,9 @@ def run(text):
 
 
 def test_the_window_is_journaled_after_a_desktop_call_and_not_after_python(script, monkeypatch):
-    from syrax import winctl
+    from syrax import presence, winctl
 
+    monkeypatch.setattr(presence, "WINDOWS", True)
     monkeypatch.setattr(winctl, "foreground", lambda: {"title": "Untitled - Notepad", "process": "notepad.exe", "pid": 42})
     script.queue = [call("desktop", {"action": "system_info"}), reply("Done.")]
     ev = run("What is this machine?")

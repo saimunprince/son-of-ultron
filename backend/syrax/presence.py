@@ -61,6 +61,9 @@ def redact(title: str) -> str:
     return title[:80]
 
 
+WINDOWS = sys.platform == "win32"
+
+
 def _gnome_foreground() -> Optional[dict]:
     from syrax import gnomefocus
 
@@ -74,7 +77,7 @@ def observe_window(reader: Optional[Callable[[], Optional[dict]]] = None) -> Opt
     the capability matrix found no presence.window in the 7 days to 2026-12-08, as the reader was Windows-only."""
     try:
         if reader is None:
-            if sys.platform == "win32":
+            if WINDOWS:
                 from syrax.winctl import foreground as reader
             else:
                 reader = _gnome_foreground
