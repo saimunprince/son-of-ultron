@@ -14,6 +14,19 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-08: a file asked for is a file written
+
+- **Six days alone (12-02 to 12-08):** 171 tasks done, 1 failed (an own ledger publish the gate rolled back), daily
+  quality runs between 81.8 % and 100 % (100 % on 12-07). Two short alerts (low memory on 12-04, CPU load 48 on
+  12-06). On 12-06 every brain was unreachable for one run, the local Ollama too: the network and Ollama were down
+  at that hour; both answer now.
+- **The file was never written (owner approved the agent.py hook):** on 12-04 "research ... and write it into
+  report/ethanol.md" was answered in the chat and no file was written; nothing noticed. A file the request asks to be
+  written ("write/save ... into P", "P e ... likho") must exist and have changed during the task, or SYRAX is asked
+  once to write it. A file the request only reads is never flagged.
+- **browser_read on 12-05** read the page's HTML and worked out the code from its script instead of opening the
+  browser: the answer was right, the case wanted the browser. Left as is: a brain's choice, it passed again on 12-07.
+
 ### 2026-12-02, night: the quality miss, blocked objectives, brain waits
 
 - **research_report was a wrong check, not a wrong answer:** SYRAX answered from stored knowledge (the fact with its

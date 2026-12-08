@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 from typing import Any, Awaitable, Callable, Iterable, List, Optional
 
 from pydantic import Field
@@ -36,6 +37,7 @@ from syrax.renamecheck import RenameWatch
 # The rules that catch SYRAX's own false claims live in claims.py, a judge (devloop.JUDGES): only a human
 # changes them. This module keeps the flow; the names stay importable from syrax.agent.
 from syrax.claims import collapse_doubled, clean_reask  # noqa: E402  (2026-12-02: doubled and echoed answers)
+from syrax.claims import UNWRITTEN_ASK, unwritten_targets  # noqa: E402  (2026-12-08: a file asked for, never written)
 from syrax.claims import (  # noqa: F401
     TEST_CLAIM, TEST_CLAIM_ASK, TEST_FALLBACK, PYTEST_SUMMARY, PYTEST_COUNT, state_of_tests, REFUSAL_ACK, REFUSAL_ASK,
     CLAIM_FALLBACK, NOT_RELEASED_NOTE, UNPROVEN_SOFT, NUMBER, FORM_ASK, FORM_FINAL_ASK, exact_form, meets_form,
@@ -506,6 +508,7 @@ class SyraxAgent(Manus):
     system_prompt: str = SYRAX_PERSONA.format(directory=config.workspace_root)
 
     emit: Optional[Emit] = Field(default=None, exclude=True)
+    run_started: float = Field(default=0.0, exclude=True)  # when the current run began (unwritten_targets)
     # Semantic checkpoint hook set by the core: called after each completed tool
     # step with the stage name. The agent itself stays journal-agnostic.
     checkpoint: Optional[Callable[..., Awaitable[None]]] = Field(default=None, exclude=True)
@@ -614,6 +617,7 @@ class SyraxAgent(Manus):
         """One user turn. Skips ToolCallAgent.run so MCP stays connected."""
         self.current_step = 0
         self.state = AgentState.IDLE
+        self.run_started = time.time()  # unwritten_targets: a file the request asks for must change after this
         self.last_reply = ""
         self.reply_before_action = False
         self.seen_calls = {}
@@ -718,6 +722,14 @@ class SyraxAgent(Manus):
                     if self.last_reply.startswith("SYRAX:"):
                         self.last_reply = self.last_reply[len("SYRAX:"):].strip()
                     break
+        # owner approved 2026-12-08: a file the request asked to be written, still not written, is asked for once
+        if not self.step_limit_hit and not self.loop_stopped and not self.refusals:
+            unwritten = unwritten_targets(self.task_goal or "", self.run_started or time.time())
+            if unwritten:
+                await self._send({"type": "notice", "text": f"The request asked for {unwritten[0]} and it was not written: asking once to write it."})
+                result += "\n" + await BaseAgent.run(self, UNWRITTEN_ASK.format(paths=", ".join(unwritten[:3])))
+                if self.last_reply.startswith("SYRAX:"):
+                    self.last_reply = self.last_reply[len("SYRAX:"):].strip()
         if self._owes_release(request):
             await self._send({"type": "notice", "text": "Files changed but not released: asking once for `release`."})
             result += "\n" + await BaseAgent.run(self, RELEASE_NUDGE)

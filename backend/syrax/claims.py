@@ -957,3 +957,31 @@ def clean_reask(text: str, ask: str, previous: str) -> str:
     if p and t.startswith(p) and t[len(p):].strip():
         return t[len(p):].strip()
     return t
+
+
+# Live 2026-12-04 (daily quality run, research_report): "Research the boiling point of ethanol ... and write it, with one
+# source URL, into /.../report/ethanol.md" was answered in the chat and the file was never written; nothing noticed.
+# A file the request asks to be written must exist and have changed during the task. The path must follow a write
+# verb ("write ... into P", "save ... to P", "P e likho"), so a file the request only reads is never flagged.
+_PATHX = r"((?:[A-Za-z]:[\\/]|/)(?:[\w.\-]+[\\/])*[\w\-]+\.[A-Za-z]\w{0,7})"
+_WRITE_TO = re.compile(r"\b(?:write|save|store|put|record|append|create|log)\b[^\n]{0,160}?\b(?:into|to|in|at|as)\s+[`'\"]?"
+                       + _PATHX, re.I)
+_PATH_THEN_WRITE = re.compile(_PATHX + r"[`'\"]?\s+(?:e|-e|te|file e)\s+[^\n.?]{0,60}?\b(?:likho|lekho|likhe|rakho|save koro|banao)\b",
+                              re.I)
+UNWRITTEN_ASK = ("[SYRAX check, not a new request] The request asked for {paths} to be written, and the file was not "
+                 "written in this task. Write it now with the content the request asked for, then answer in one line.")
+
+
+def unwritten_targets(goal: str, since: float) -> List[str]:
+    """Files the request asks to write that do not exist, or were not changed since `since` (the task's start)."""
+    out = []
+    for rx in (_WRITE_TO, _PATH_THEN_WRITE):
+        for m in rx.finditer(goal or ""):
+            path = m.group(1).rstrip(".,;:")
+            try:
+                fresh = os.path.getmtime(path) >= since - 1
+            except OSError:
+                fresh = False
+            if not fresh:
+                out.append(path)
+    return list(dict.fromkeys(out))
