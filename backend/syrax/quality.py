@@ -873,10 +873,19 @@ class QualityRunner:
         try:
             for case in all_cases:
                 try:
-                    results.append(await self.run_case(case, env))
+                    r = await self.run_case(case, env)
                 except Exception as e:  # a checker's own error fails its case, never the run (live 2026-10-15)
-                    results.append({"id": case["id"], "ok": False, "task_id": None, "ms": 0,
-                                    "checks": [{"check": "case checked", "ok": False, "detail": f"{type(e).__name__}: {e}"[:300]}]})
+                    r = {"id": case["id"], "ok": False, "task_id": None, "ms": 0,
+                         "checks": [{"check": "case checked", "ok": False, "detail": f"{type(e).__name__}: {e}"[:300]}]}
+                # no brain reachable is no measurement of SYRAX: stop, score nothing (live 2026-12-06)
+                if not r.get("ok") and not r.get("brains") and r.get("task_id") and offline(self.journal.events(r["task_id"])):
+                    done = [x["id"] for x in results]
+                    await self.journal.record("quality.cancelled", {
+                        "reason": "no brain reachable (no internet, and the local brain not answering)", "completed": done,
+                        "pending": [c["id"] for c in all_cases if c["id"] not in done]})
+                    raise QualityOffline("Quality run stopped: no brain was reachable (no internet, and Ollama not answering). "
+                                         "Nothing was scored; run it again when the network is back.")
+                results.append(r)
         except asyncio.CancelledError:
             # never leave a started run without an outcome in the journal
             done = [r["id"] for r in results]
@@ -917,6 +926,18 @@ class QualityRunner:
         except Exception:
             pass
         return row
+
+
+def offline(events: List[dict]) -> bool:
+    """True when a case's task reached no brain at all: every failover said "unreachable" and none answered (live
+    2026-12-06: no internet and Ollama down; the case waited out its 240 s and was scored a failure)."""
+    fails = [e for e in events if e.get("type") == "brain.failover"]
+    answered = [e for e in events if e.get("type") == "brain.answered"]
+    return len(fails) >= 2 and not answered and all(str((e.get("payload") or {}).get("reason")) == "unreachable" for e in fails)
+
+
+class QualityOffline(JournalError):
+    """A quality run stopped because no brain was reachable: nothing was scored."""
 
 
 def format_report(row: dict) -> str:

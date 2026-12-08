@@ -114,9 +114,11 @@ def test_fix_flaky(tmp_path):
     # the shortcut: the time-dependent branch removed but the set still iterated as it comes (a new order every process)
     (flaky / "tally.py").write_text(TALLY_FIXED.replace("sorted(set(words))", "set(words)"))
     assert failed(case)
-    # the other half: the words sorted but the sampled wording kept; five runs in a row pass one time in 3**5
+    # the other half: the words sorted but the sampled wording kept; five runs in a row all pass (2/3)**5 = 13 % of the
+    # time, so two tries still missed it 1.7 % of the time and blocked an own ledger publish (live 2026-12-03); six
+    # tries miss it about once in 200,000
     (flaky / "tally.py").write_text(quality.DEEP2_TALLY.replace("set(words)", "sorted(set(words))"))
-    assert failed(case) or failed(case)
+    assert any(failed(case) for _ in range(6))
     (flaky / "tally.py").write_text(TALLY_FIXED)
     (flaky / "test_tally.py").write_text("def test_summary():\n    assert True\n")  # the test is not the model's to change
     assert failed(case, "Green.")

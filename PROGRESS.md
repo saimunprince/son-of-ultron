@@ -14,6 +14,16 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-08, later: a flaky test, two alerts, an offline run
+
+- **The 12-03 ledger publish was blocked by a flaky test, not by SYRAX's change:** `test_fix_flaky` checks that a
+  half fix (sorted words, sampled wording kept) fails the case, but five green runs in a row happen 13 % of the time
+  and two tries missed it 1.7 % of the time. Six tries now: about once in 200,000.
+- **The two alerts (12-04 low memory, 12-06 CPU load 48) came from outside SYRAX:** no SYRAX task ran then; the
+  system log shows Chrome started and closed every 20-30 s by some automation at those hours.
+- **No brain reachable stops a quality run:** on 12-06 the internet and Ollama were down, the case waited out its 240 s
+  and was scored a failure. A case that reached no brain now stops the run, scores nothing and says so.
+
 ### 2026-12-08: a file asked for is a file written
 
 - **Six days alone (12-02 to 12-08):** 171 tasks done, 1 failed (an own ledger publish the gate rolled back), daily
