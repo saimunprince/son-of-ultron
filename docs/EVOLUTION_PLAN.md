@@ -80,7 +80,7 @@ provenance and freshness.
 | 13 | Long-horizon planning | PARTIAL | persistent objectives, plan.next_step | no milestones |
 | 14 | Dynamic replanning | EXISTS | agent REPLAN_STREAK, strategy_of (test_replan_streak) | — |
 | 15 | Resource-aware planning | EXISTS | resources.pressure, budgets (test_resources, test_controller_budgets) | no cost estimate per objective |
-| 16 | Dependency mapping | PARTIAL | devloop.impact_of (hand-kept system_map.json) | no import graph |
+| 16 | Dependency mapping | EXISTS (2026-12-08: selfedit.import_graph from the source, lazy imports too; repo_map names imports and imported-by; test_import_graph) | devloop.impact_of (hand-kept system_map.json) | — |
 | 17 | Risk-aware planning | EXISTS | permission and autonomy levels (test_autonomy_levels) | plan risk not scored |
 | 18 | Multi-objective optimization | EXISTS | priority, then expected value (success / cost), then age: autonomy.rank | — |
 | 19 | Deadline reasoning | PARTIAL | core.TASK_DEADLINE_S (test_task_deadline) | plans ignore time left |
@@ -335,7 +335,7 @@ evidence for. If the owner later asks for it, the design above stands.
 | 241 | Automated literature review | PARTIAL (paper_search on arXiv, test_paper_search; other paper sources not yet) | research.py web only | no paper sources |
 | 242 | Scientific hypothesis generation | PARTIAL | prompt only | — |
 | 243 | Simulation-based discovery | NOT BUILT (decided 2026-10-31, see docs/MISSING_ITEMS_2026-10-31.md) | experiments with interleaved arms, worktree + gate before a change lands | — |
-| 244 | Mathematical reasoning | PARTIAL | python_execute | no checked math tool |
+| 244 | Mathematical reasoning | EXISTS (2026-12-08: prebuilt skill math_check, SymPy: exact solve/equal/derivative/integral/limit, each answer checked; test_skill) | python_execute | — |
 | 245 | Experimental protocol design | EXISTS | experiments baseline/candidate (test_experiments) | — |
 | 246 | Data-quality assessment | EXISTS (data_query profile: types, empty cells, distinct, min/max, duplicates, test_data_query) | — | — |
 | 247 | Scientific replication | PARTIAL | repro, experiment repeats | — |

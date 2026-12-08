@@ -14,6 +14,15 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-08, late: two evolution-plan items built
+
+- **Checked math (direction 244):** a new prebuilt skill `math_check` does algebra and calculus exactly with SymPy
+  (already installed; no new package) and checks each answer before it says it: a solution is put back into its
+  equations, an integral is differentiated back, a false identity is refuted at a point. Input is plain math only;
+  anything else is refused before SymPy reads it.
+- **Dependency mapping (direction 16):** `repo_map` names, for a narrow query, what each module imports and what imports
+  it, read from the source (lazy imports inside functions too), so a self-change sees what it can break.
+
 ### 2026-12-08, night: the fixes proven live, and a cut patch resumes
 
 - **Live quality run of the cases the matrix fixes touch:** `browser_read`, all eight `self_patch_*` cases and

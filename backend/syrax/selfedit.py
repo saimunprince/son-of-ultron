@@ -82,6 +82,36 @@ def module_index(root: Path, query: str = "") -> List[Dict[str, Any]]:
     return out
 
 
+def import_graph(root: Path) -> Dict[str, List[str]]:
+    """{module: the backend/syrax modules it imports}, read from the source (never run), every import counted, the ones
+    inside functions too: SYRAX imports lazily to keep start-up light. Tests apart. EVOLUTION_PLAN direction 16
+    (dependency mapping): the map was hand-kept (system_map.json), so what a change reaches was a guess."""
+    import ast
+
+    names = {p.stem for p in (root / MODULE_DIR).glob("*.py") if not p.name.startswith("test_") and p.name != "__init__.py"}
+    out: Dict[str, List[str]] = {}
+    for stem in sorted(names):
+        try:
+            tree = ast.parse((root / MODULE_DIR / f"{stem}.py").read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        found = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found |= {a.name.split(".")[1] for a in node.names if a.name.startswith("syrax.") and len(a.name.split(".")) > 1}
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                if node.module == "syrax":
+                    found |= {a.name for a in node.names}
+                elif node.module.startswith("syrax."):
+                    found.add(node.module.split(".")[1])
+        out[stem] = sorted((found & names) - {stem})
+    return out
+
+
+def imported_by(graph: Dict[str, List[str]], module: str) -> List[str]:
+    return sorted(m for m, deps in graph.items() if module in deps)
+
+
 def components_for(root: Path, query: str = "") -> List[Dict[str, Any]]:
     q = query.lower()
     out = []
@@ -115,6 +145,14 @@ def render_map(root: Path, query: str = "") -> str:
             lines.append(f"  {m['path']:<36} {m['lines']:>5} lines  {m['doc']}" + (f"  (tests: {m['test']})" if m["test"] else "  (no test file)"))
         if mods[40:]:
             lines.append(f"  … and {len(mods) - 40} more; narrow the query")
+        if query and len(mods) <= 6:  # a narrow query: what each module reaches and what reaches it, from the source
+            graph = import_graph(root)
+            lines.append("\nimports (from the source; a change to a module can break the ones that import it):")
+            for m in mods:
+                stem = Path(m["path"]).stem
+                by = imported_by(graph, stem)
+                lines.append(f"  {stem}: imports {', '.join(graph.get(stem) or []) or 'no syrax module'}; "
+                             f"imported by {', '.join(by[:15]) + (' …' if by[15:] else '') if by else 'no syrax module'}")
     named = [f for f in file_matches(root, query) if f not in {m["path"] for m in mods}]
     if named:
         lines.append("\nfiles whose path matches (repository-relative, as apply_patch wants them):")

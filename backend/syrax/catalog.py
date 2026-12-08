@@ -256,6 +256,9 @@ CATALOG: List[Feature] = [
             "SYRAX runs code only through python_execute with its guard and permissions", seen_in="Mark-LV, Mark-XXXIX-OR"),
     Feature("auto_pip", "Install packages a model names", "Coding", REJECTED, "pip installs whatever an error message suggests.",
             "a supply-chain risk (typosquatting); new dependencies need the owner", seen_in="Mark-LV"),
+    Feature("math_check", "Checked math", "Coding", HAVE, "'Solve x^2 - 5x + 6 = 0' or 'is (a+b)^2 = a^2 + b^2?', answered exactly and checked.",
+            "prebuilt skill math_check (SymPy, already installed): every solution substituted back, every integral differentiated back, "
+            "a false identity refuted with a point; EVOLUTION_PLAN direction 244", risk="READ_ONLY", seen_in="own"),
     # ——— Interface ———
     Feature("hud", "Sci-fi interface", "Interface", HAVE, "A living interface with state, logs and panels.", "frontend: orb, console, MIND/SELF/BRAIN panels", seen_in="Mark-LV"),
     Feature("typed_input", "Typed commands", "Interface", HAVE, "Type instead of speaking.", "the console input", seen_in="Mark-LV"),
