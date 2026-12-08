@@ -2,11 +2,31 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-07 16:46 +0600 by `python -m syrax.devlog` at commit `5b6583a`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-08 16:52 +0600 by `python -m syrax.devlog` at commit `3dd9542`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-08
+
+- Tasks: 14 finished, 0 failed (842 journal events).
+- Objectives closed: 1
+  - #101 Task quality regressed to 80.0% (-20.0 pp); failing cases: self_patch_docs, self_patch_jud
+- Quality run #54: 100.0 % of 2 cases.
+- Incidents: rollbacks 1, restarts 2.
+- Commits by its maintainers: 6
+  - `3dd9542` test(presence): the Windows reader is chosen by presence.WINDOWS
+  - `4860af2` fix(matrix): scripted page source points to the browser; apply_patch unwraps envelopes and counts ne
+  - `b9a9547` docs(progress): the Now page for 12-08; the release check and the gap watch, looked at
+  - `e741073` fix(quality): no brain reachable stops the run; the flaky-case test tries six times
+  - `cfec464` fix(agent): a file the request asks to be written is asked for once when it was not
+  - `fe86bf2` Merge origin/main (the Windows PC's merges of 12-02; no file changes)
 
 ## 2026-12-07
 
-- Tasks: 0 finished, 0 failed (18 journal events).
+- Tasks: 13 finished, 0 failed (455 journal events).
+- Quality run #52: 100.0 % of 11 cases.
+- Incidents: rollbacks 4, restarts 1.
+- Commits SYRAX made to itself: 2
+  - `64b7d12` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `e5adbe5` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-06
 
@@ -54,7 +74,9 @@ Generated 2026-12-07 16:46 +0600 by `python -m syrax.devlog` at commit `5b6583a`
 - Commits SYRAX made to itself: 2
   - `eb74eb4` syrax: docs(matrix): the capability matrix, regenerated from evidence
   - `5e60a94` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
-- Commits by its maintainers: 18
+- Commits by its maintainers: 20
+  - `fc0c502` Merge origin/main into main
+  - `d02a938` Merge origin/main into main
   - `47b4544` docs(progress): quality miss, blocked objectives, brain waits
   - `3966858` fix(limits): a known limitation whose research was blocked is not offered again next week
   - `0aa6c29` fix(quality): a report from stored knowledge with its own sources is sourced
@@ -218,7 +240,7 @@ Generated 2026-12-07 16:46 +0600 by `python -m syrax.devlog` at commit `5b6583a`
 
 ## 2026-11-07
 
-- Tasks: 26 finished, 1 failed (972 journal events).
+- Tasks: 26 finished, 1 failed (548 journal events).
 - Objectives closed: 1
   - #73 My biggest measured limitation right now: Proactive loops: topic news depends on the resea
 - Quality run #28: 80.0 % of 10 cases; failed: research_cite, fix_bug.
@@ -226,7 +248,7 @@ Generated 2026-12-07 16:46 +0600 by `python -m syrax.devlog` at commit `5b6583a`
 
 ## 2026-11-06
 
-- Tasks: 215 finished, 1 failed (5164 journal events).
+- Tasks: 215 finished, 1 failed (2674 journal events).
 - Objectives closed: 2
   - #71 My biggest measured limitation right now: Process supervision: one instance per machine. I
   - #72 My biggest measured limitation right now: Proactive loops: a reminder due while SYRAX is o
