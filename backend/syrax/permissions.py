@@ -634,7 +634,7 @@ def question(decision: Decision) -> str:
     what = ", ".join(decision.targets[:4]) if decision.targets else "a target your request did not name"
     label, how = reversibility(decision)
     risk = f" This cannot be undone: {how}." if label == IRREVERSIBLE else (f" No undo records it: {how}." if label == UNTRACKED else "")
-    return (f"Permission: `{decision.tool}` would {decision.reason} -> {what}. Your request did not name it.{risk} "
+    return (f"Permission: `{decision.tool}` {decision.reason} -> {what}. Your request did not name it.{risk} "
             "Answer yes to allow exactly this once; anything else refuses it.")
 
 

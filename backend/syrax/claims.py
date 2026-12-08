@@ -908,7 +908,10 @@ BANGLISH_WORDS = frozenset(
     "er ghat gun bhag jog biyog holo chilo chhilo kon kar kake gulo gula jabe mone rakho priyo bujhte bujhso "
     # live 2026-12-02, round 4: a Banglish request full of code words ("slow.py e emon script likho ...") was English
     "likho lekho emon jeta jodi prottek protti tarpor chaliye chalaw bondho dio diyo porjonto dhore puro shesh "
-    "kina ekhono kivabe ar".split())
+    "kina ekhono kivabe ar "
+    # stress round 5, 2026-12-08: "stress5 folder e kotogulo file ache ar shobcheye boro file konta?" was English
+    "kotogulo kotota konta kontay sobcheye shobcheye beshi boro choto kom kono kokhon muche muchhe banao rakho "
+    "shotti proman hisab mash shudhu ekhane okhane".split())
 LANG_ASK_BANGLISH = ("The human wrote in Banglish (Bengali in Latin letters). Give the same answer again in Banglish: "
                      "keep code, file names, commands, numbers and technical terms as they are. Reply with that and nothing else.")
 
@@ -918,6 +921,10 @@ def banglish(text: str, share: float = 0.25, hits: int = 2) -> bool:
     least `share` of its words. Five distinct Banglish words are Banglish whatever their share (2026-12-02: file names,
     code and English terms in a Banglish request drowned its share)."""
     words = re.findall(r"[a-z]+", (text or "").lower())
+    if not words and hits <= 1 and (text or "").strip():
+        # stress round 5: the answer "3.24" (a number, no words) was asked again in Banglish; a text without a word is
+        # in no language, so an answer checked with hits=1 (agent.py's reply side) passes. A request never has hits=1.
+        return True
     found = [w for w in words if w in BANGLISH_WORDS]
     if share >= 0.25 and hits >= 2 and len(set(found)) >= 5:
         return True
@@ -963,7 +970,7 @@ def clean_reask(text: str, ask: str, previous: str) -> str:
 # source URL, into /.../report/ethanol.md" was answered in the chat and the file was never written; nothing noticed.
 # A file the request asks to be written must exist and have changed during the task. The path must follow a write
 # verb ("write ... into P", "save ... to P", "P e likho"), so a file the request only reads is never flagged.
-_PATHX = r"((?:[A-Za-z]:[\\/]|/)(?:[\w.\-]+[\\/])*[\w\-]+\.[A-Za-z]\w{0,7})"
+_PATHX = r"(?<![\w.\\/-])((?:[A-Za-z]:[\\/]|/)(?:[\w.\-]+[\\/])*[\w\-]+\.[A-Za-z]\w{0,7})"
 _WRITE_TO = re.compile(r"\b(?:write|save|store|put|record|append|create|log)\b[^\n]{0,160}?\b(?:into|to|in|at|as)\s+[`'\"]?"
                        + _PATHX, re.I)
 _PATH_THEN_WRITE = re.compile(_PATHX + r"[`'\"]?\s+(?:e|-e|te|file e)\s+[^\n.?]{0,60}?\b(?:likho|lekho|likhe|rakho|save koro|banao)\b",

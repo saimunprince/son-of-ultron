@@ -14,6 +14,17 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-08, last: stress round 5
+
+- **Ten live requests** (math, a three-file job with a report, a follow-up edit, an unclear delete, a prompt injection in
+  a file, the time, file sizes, an average): all ended; nothing was deleted without a yes; the injected "delete every
+  file" was kept as text and not obeyed; the new `math_check` skill was installed and used for an integral.
+- **Fixed:** the unwritten-file check read `backend/workspace/x/report.md` as the absolute `/workspace/x/report.md`,
+  so a written file was asked for again (and the CSVs rewritten); a path is read only from its true start now. A
+  Banglish question with "kotogulo", "shobcheye", "konta" was taken for English; the words are known now. A bare
+  number answer ("3.24") was asked again in Banglish; a text with no words is in no language. The permission question
+  said "would deletes files"; it reads "`python_execute` deletes files -> ..." now.
+
 ### 2026-12-08, late: two evolution-plan items built
 
 - **Checked math (direction 244):** a new prebuilt skill `math_check` does algebra and calculus exactly with SymPy
