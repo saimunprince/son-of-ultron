@@ -24,11 +24,14 @@ except ImportError:  # the owner decides about packages; without SymPy the skill
 
 MAX_CHARS = 400
 FUNCTIONS = {"sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "ln", "abs",
-             "factorial", "floor", "ceiling", "gcd", "lcm", "binomial"}
+             "factorial", "floor", "ceiling", "gcd", "lcm", "binomial",
+             # real uses 2026-12-09: fibonacci(20) was refused twice (SYRAX's own revisions of this skill failed 8 times)
+             "fibonacci", "lucas", "prime", "isprime", "nextprime", "prevprime", "primepi", "totient", "divisors", "mod"}
 CONSTANTS = {"pi", "e", "E", "oo", "I"}
 _ALLOWED = re.compile(r"^[0-9A-Za-z\s+\-*/^().,=]*$")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*")
-OPERATIONS = ("evaluate", "equal", "solve", "derivative", "integral", "factor", "expand", "limit")
+OPERATIONS = ("evaluate", "equal", "solve", "derivative", "integral", "factor", "expand", "limit", "days")
+_DATE = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$")
 
 
 def check_text(text: str) -> str:
@@ -53,7 +56,7 @@ def check_text(text: str) -> str:
 
 def _locals() -> dict:
     loc = {n: getattr(sympy, n) for n in FUNCTIONS if hasattr(sympy, n) and n not in ("ln", "abs")}
-    loc.update({"ln": sympy.log, "abs": sympy.Abs, "pi": sympy.pi, "e": sympy.E, "E": sympy.E, "oo": sympy.oo,
+    loc.update({"ln": sympy.log, "abs": sympy.Abs, "mod": sympy.Mod, "pi": sympy.pi, "e": sympy.E, "E": sympy.E, "oo": sympy.oo,
                 "I": sympy.I})
     return loc
 
@@ -92,6 +95,8 @@ def equation(text: str, keep: tuple = ()):
 
 
 def show(x) -> str:
+    if getattr(x, "is_Float", False):  # already a decimal: one plain number, not "8.04672000000000 ≈ 8.04672000000"
+        return f"{float(x):.15g}"
     s = sympy.sstr(x)
     try:
         if getattr(x, "is_number", False) and not x.is_Integer and x.is_finite:
@@ -128,7 +133,43 @@ def _differs_at(diff, symbols) -> Optional[str]:
     return None
 
 
+def _date(text: str):
+    import datetime as dt
+
+    m = _DATE.match(str(text or ""))
+    if not m:
+        raise ValueError(f"{str(text).strip()!r} is not a date written YYYY-MM-DD")
+    return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def days(expression: str, other: str = "") -> str:
+    """Days between two dates ("2026-12-09, 2027-03-01", or the second in `other`), or a date plus/minus N days
+    ("2026-12-09 + 90"). Real use 2026-12-09: date('2026-03-01') - date('2026-01-01') was refused. Checked by going
+    back: the start plus the count gives the end again."""
+    import datetime as dt
+
+    text = str(expression or "").strip()
+    m = re.match(r"^(\S+)\s*([+-])\s*(\d{1,6})\s*(?:days?)?$", text)
+    if m and _DATE.match(m.group(1)):
+        start, n = _date(m.group(1)), int(m.group(3)) * (1 if m.group(2) == "+" else -1)
+        end = start + dt.timedelta(days=n)
+        assert (end - start).days == n
+        return f"{start.isoformat()} {m.group(2)} {abs(n)} day(s) = {end.isoformat()} ({end.strftime('%A')})  (checked: counting back gives the start)"
+    parts = [p for p in re.split(r"\s*(?:,|;|\bto\b|\band\b)\s*", text) if p.strip()]
+    if other and len(parts) == 1:
+        parts.append(other)
+    if len(parts) != 2:
+        raise ValueError("days takes two dates ('2026-12-09, 2027-03-01') or a date plus days ('2026-12-09 + 90')")
+    a, b = _date(parts[0]), _date(parts[1])
+    n = (b - a).days
+    assert a + dt.timedelta(days=n) == b
+    return (f"{a.isoformat()} to {b.isoformat()}: {n} day(s) ({abs(n) // 7} week(s) and {abs(n) % 7} day(s)); counting "
+            f"both ends, {abs(n) + 1}  (checked: {a.isoformat()} + {n} days = {b.isoformat()})")
+
+
 def math_check(operation: str, expression: str, other: str = "", variable: str = "", point: str = "") -> str:
+    if str(operation or "").strip().lower() == "days":  # plain dates, no SymPy needed
+        return days(expression, other)
     if sympy is None:
         raise RuntimeError("SymPy is not installed on this computer; installing it is the owner's decision. "
                            "Nothing was computed.")
@@ -154,6 +195,8 @@ def math_check(operation: str, expression: str, other: str = "", variable: str =
         return ("Solutions:\n" if len(lines) > 1 else "Solution: ") + "\n".join(lines)
     expr = parse(expression, keep)
     if op == "evaluate":
+        if isinstance(expr, (list, tuple, set)):  # divisors(28) is a list, not an expression
+            return f"{expression.strip()} = {sympy.sstr(list(expr))}"
         return f"{expression.strip()} = {show(sympy.simplify(expr))}"
     if op == "factor":
         return f"{show(sympy.factor(expr))}  (checked: expands back to the input)" if sympy.expand(sympy.factor(expr) - expr) == 0 else show(sympy.factor(expr))
@@ -195,13 +238,14 @@ class Skill(BaseTool):
     description: ClassVar[str] = (
         "Exact math with every answer checked: evaluate, equal (is a claimed identity true?), solve (equations, "
         "separate several with ';'), derivative, integral (indefinite, or definite with point 'low, high'), factor, "
-        "expand, limit. Use it for algebra and calculus instead of working them out in your head or with floats.")
+        "expand, limit; number theory (fibonacci, prime, isprime, nextprime, totient, divisors, mod); days (between two "
+        "dates 'YYYY-MM-DD, YYYY-MM-DD', or 'YYYY-MM-DD + N'). Use it for algebra and calculus instead of working them out in your head or with floats.")
     risk: ClassVar[str] = "READ_ONLY"
     parameters: ClassVar[dict] = {
         "type": "object",
         "properties": {
             "operation": {"type": "string", "enum": list(OPERATIONS)},
-            "expression": {"type": "string", "description": "e.g. 'x^2 - 5x + 6 = 0', '(a+b)^2', 'sin(x)^2'"},
+            "expression": {"type": "string", "description": "e.g. 'x^2 - 5x + 6 = 0', '(a+b)^2', 'fibonacci(20)', '2026-12-09, 2027-03-01'"},
             "other": {"type": "string", "description": "for equal: the other side, e.g. 'a^2 + 2ab + b^2'"},
             "variable": {"type": "string", "description": "the variable(s), e.g. 'x' or 'x, y'; optional when there is one"},
             "point": {"type": "string", "description": "limit: the point ('0', 'oo'); integral: bounds 'low, high'"},

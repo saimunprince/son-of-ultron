@@ -1,6 +1,8 @@
 """math_check: exact answers, each checked; unsafe input refused before SymPy reads it."""
 
 import asyncio
+
+import pytest
 import importlib.util
 from pathlib import Path
 
@@ -70,3 +72,27 @@ def test_a_named_variable_keeps_its_letters():
         return
     out = run(operation="solve", expression="rate * 4 = 10", variable="rate").output
     assert "rate = 5/2" in out
+
+
+# real uses 2026-12-09: fibonacci(20) refused twice, a date difference refused once
+@pytest.mark.skipif(not HAVE, reason="SymPy is not installed")
+def test_number_theory():
+    assert "= 6765" in run(operation="evaluate", expression="fibonacci(20)").output
+    assert "= 29" in run(operation="evaluate", expression="prime(10)").output
+    assert "= True" in run(operation="evaluate", expression="isprime(97)").output
+    assert "= 2" in run(operation="evaluate", expression="mod(17, 5)").output
+    assert "[1, 2, 4, 7, 14, 28]" in run(operation="evaluate", expression="divisors(28)").output
+
+
+def test_days_between_and_after():
+    out = run(operation="days", expression="2026-12-09, 2027-03-01").output
+    assert ": 82 day(s)" in out and "checked" in out
+    assert "2027-03-09" in run(operation="days", expression="2026-12-09 + 90").output
+    assert ": 59 day(s)" in run(operation="days", expression="2026-01-01", other="2026-03-01").output
+    assert "is not a date" in run(operation="days", expression="tomorrow, 2026-03-01").error
+
+
+@pytest.mark.skipif(not HAVE, reason="SymPy is not installed")
+def test_decimal_shown_once():
+    out = run(operation="evaluate", expression="5 * 1.609344").output
+    assert out.endswith("= 8.04672") and "≈" not in out
