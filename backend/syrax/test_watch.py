@@ -6,6 +6,7 @@ import asyncio
 import json
 import pathlib
 import re
+import sys
 import time
 
 import numpy as np
@@ -218,7 +219,7 @@ def test_on_and_off_are_journaled_with_by_and_reason_and_frames_go_nowhere(tmp_p
 
     asyncio.run(go())
     assert cap.released and w.latest() is None and not w.active()
-    assert cv2.opened_with == (0, 0)  # V4L2 default backend off Windows
+    assert cv2.opened_with == (0, cv2.CAP_DSHOW if sys.platform == "win32" else 0)  # DirectShow on Windows, V4L2 elsewhere (host check 12-09)
     assert payloads(j, "watch.started") == [{"by": "text", "reason": "human command", "max_s": watch.WATCH_MAX_S}]
     assert payloads(j, "watch.stopped") == [{"by": "voice", "reason": "human command"}]
     assert cv2.writes == []

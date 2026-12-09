@@ -34,6 +34,7 @@ def secrets(tmp_path, monkeypatch):
 def test_default_folder_per_system_and_the_override(monkeypatch, tmp_path):
     monkeypatch.delenv(paths.ENV, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "h"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "h"))  # Windows: Path.home() and ~ read USERPROFILE (host check 12-09)
     monkeypatch.setattr(sys, "platform", "linux")
     assert paths.secrets_dir() == tmp_path / "h" / ".local" / "share" / "syrax-secrets"
     monkeypatch.setattr(sys, "platform", "win32")
@@ -331,3 +332,22 @@ def test_a_confined_child_cannot_read_the_folder_and_still_reads_the_rest(secret
     assert got["normal"] == "OK" and got["home_listing"] == "OK"
     assert got["secret_listing"] == "OK"  # names may show (listing is granted everywhere), contents never
     assert FAKE not in out.stdout + out.stderr
+
+
+def test_the_windows_rule_sees_an_ancestor_with_backslashes_and_any_case(monkeypatch):
+    """Windows host check 2026-12-09: "/" was the only separator, so `.local` was not an ancestor of the sealed folder."""
+    import ntpath
+
+    monkeypatch.setattr(tools, "_PATHMOD", ntpath)
+    sealed = r"C:\Users\Prince\AppData\Local\syrax-secrets"
+    assert tools._inside(r"C:\Users\Prince\AppData\Local\syrax-secrets\brains.json", sealed)
+    assert tools._inside(sealed, r"c:\users\prince\appdata")  # an ancestor, whatever the case
+    assert tools._inside(sealed, "C:/Users/Prince/AppData/Local/")  # forward slashes and a trailing one
+    assert not tools._inside(r"C:\Users\Prince\AppData\Local\syrax-secrets-old", sealed)
+    assert not tools._inside(sealed, r"C:\Users\Prince\AppData\Lo")
+
+
+def test_the_gate_walks_the_system_drive_root():
+    """Windows host check 2026-12-09: Path("/") gave "\\Users" with no drive; the root is the drive's own now."""
+    roots = tools.gate_read_roots()
+    assert roots and all(os.path.isabs(r) and os.path.splitdrive(r)[0] == os.path.splitdrive(os.path.abspath(os.sep))[0] for r in roots)

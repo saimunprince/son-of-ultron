@@ -14,6 +14,17 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-09: the Windows host check's four failures
+
+- **The keys were readable on Windows (real fix):** the confinement's path test used "/" only, so on Windows
+  `C:\Users\<user>\.local` (and the AppData folders) were never seen as ancestors of the sealed secrets folder and
+  were granted whole; and the release gate's read roots were built from `Path("/")`, which gave drive-less `\Users`
+  that resolved to `C:\Users`, the folder that holds `%LOCALAPPDATA%\syrax-secrets`. Paths are compared with the
+  system's separator and case rule now, and the gate walks the system drive's root. A test checks the Windows rule
+  with `ntpath` on any system.
+- **Two test mistakes:** `test_secrets_folder` set `HOME` but Windows reads `USERPROFILE`; `test_watch` expected the
+  Linux camera backend on Windows (DirectShow is right there).
+
 ### 2026-12-08, last: stress round 5
 
 - **Ten live requests** (math, a three-file job with a report, a follow-up edit, an unclear delete, a prompt injection in

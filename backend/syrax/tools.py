@@ -195,6 +195,22 @@ OTHER_READ = ("/media", "/mnt", "/srv")
 HUMAN_TMP = ("/tmp",)  # read and written whole: a human asks for /tmp/x.png
 
 
+_PATHMOD = os.path  # ntpath on Windows; tests swap in ntpath to check the Windows rule on any system
+
+
+def _norm(p: str) -> str:
+    return _PATHMOD.normcase(_PATHMOD.normpath(str(p)))
+
+
+def _inside(a: str, b: str) -> bool:
+    """Whether path `a` is `b` or lies in it, compared as strings with the system's separator and case rule. Windows
+    host check 2026-12-09: with "/" only, `C:\\Users\\x\\.local` was never seen as an ancestor of the sealed
+    `...\\.local\\share\\syrax-secrets`, so `.local` was granted whole and the keys were readable through it."""
+    a, b = _norm(a), _norm(b)
+    sep = _PATHMOD.sep
+    return a == b or a.startswith(b.rstrip(sep) + sep)
+
+
 def _grant(root, sealed: set) -> list:
     """The entries under `root` minus the `sealed` real paths: an ancestor of a sealed path is walked into, anything
     else is granted whole; an entry that is, or resolves into, a sealed path is left out. Compared as strings: with
@@ -202,8 +218,7 @@ def _grant(root, sealed: set) -> list:
     out = []
     shut = [str(x) for x in sealed]
 
-    def inside(a: str, b: str) -> bool:
-        return a == b or a.startswith(b.rstrip("/") + "/")
+    inside = _inside
 
     def walk(d) -> None:
         try:
@@ -243,8 +258,7 @@ def _carve(roots, sealed: set) -> list:
 
     shut = [str(x) for x in sealed]
 
-    def inside(a: str, b: str) -> bool:
-        return a == b or a.startswith(b.rstrip("/") + "/")
+    inside = _inside
 
     out = []
     for r in roots:
@@ -274,7 +288,9 @@ def gate_read_roots(repo=None) -> list:
     roots = {Path(repo) if repo else BACKEND_ROOT.parent, BACKEND_ROOT.parent}
     repos = {Path(r) for base in roots for r in _repositories(Path(base))}
     old = {Path(os.path.realpath(r / "backend" / "config" / n)) for r in repos for n in (*paths.SECRET_NAMES, paths.BACKUPS)}
-    return _grant(Path("/"), secret_places() | old)
+    # Windows host check 2026-12-09: Path("/") gave drive-less roots ("\\Users") the confinement resolved to C:\\Users,
+    # which holds %LOCALAPPDATA%\\syrax-secrets; the root of the system drive is walked instead
+    return _grant(Path(os.path.abspath(os.sep)), secret_places() | old)
 
 
 def _repositories(repo) -> list:
