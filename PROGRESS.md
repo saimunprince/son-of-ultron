@@ -14,6 +14,15 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-09: two owner decisions carried out
+
+- **Security upgrade (owner approved):** `fsspec` 2024.12.0 to 2026.9.0 (high OSV advisory, remote code execution) and
+  `pypdf` 6.19.0 to 6.21.4 (high; 6.x kept: 7.x is a new major version), both released more than two weeks ago.
+  `requirements-syrax.txt` pins pypdf and sets an `fsspec>=2026.6.0` floor, so the Windows PC gets them with its
+  next install. `filelock` was already patched; `brotli` is not installed on this PC.
+- **Repetition guard (owner approved, brains.py):** the 11-06 branch is merged: a reply whose words are mostly one
+  run repeated in a loop fails over to the next brain.
+
 ### 2026-12-09: the Windows host check's four failures
 
 - **The keys were readable on Windows (real fix):** the confinement's path test used "/" only, so on Windows
