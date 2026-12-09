@@ -14,6 +14,17 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-09: answers say how sure they are; plans have milestones
+
+- **Certainty (directions 23 and 67):** every finished task gets a level and the reason, read from what it did, never
+  from a brain: high when its changes were read back or it rests on successful readings; medium when a change was not
+  read back, or the answer is the model's own knowledge with no tool; low when the task did not end SUCCESS, a check
+  still doubts a claim, or a failed call was never redone. Journaled on `task.completed`; a conversation's answer is
+  followed by one line ("Certainty: high, the change was read back after it was made.").
+- **Milestones (direction 13):** each step of an objective's plan is dated by the attempt that first proved it; a plan
+  with no new step for three days is STALLED. The OBJECTIVES panel shows "plan 2/5 · last step 3 d ago".
+- **Not done:** "keep it local" routing (direction 239) changes `brains.py`, owner-protected: it waits for the owner.
+
 ### 2026-12-09: two owner decisions carried out
 
 - **Security upgrade (owner approved):** `fsspec` 2024.12.0 to 2026.9.0 (high OSV advisory, remote code execution) and

@@ -77,7 +77,7 @@ provenance and freshness.
 | 10 | Contradiction detection | EXISTS (figures, plus single-answer relations via knowledge links, test_link_contradictions) | consolidate.compare, research._dispute (test_consolidate) | figures only |
 | 11 | Goal decomposition | PARTIAL | limits plan templates, plan.steps_of (test_plan) | the brain's own breakdown not stored |
 | 12 | Hierarchical planning | PARTIAL | objective dependencies, followup MAX_DEPTH=2 | no goal tree |
-| 13 | Long-horizon planning | PARTIAL | persistent objectives, plan.next_step | no milestones |
+| 13 | Long-horizon planning | EXISTS (2026-12-09: plan.milestones, each step dated by the attempt that first proved it, STALLED after 3 days without one; shown in OBJECTIVES; test_plan_milestones) | persistent objectives, plan.next_step | — |
 | 14 | Dynamic replanning | EXISTS | agent REPLAN_STREAK, strategy_of (test_replan_streak) | — |
 | 15 | Resource-aware planning | EXISTS | resources.pressure, budgets (test_resources, test_controller_budgets) | no cost estimate per objective |
 | 16 | Dependency mapping | EXISTS (2026-12-08: selfedit.import_graph from the source, lazy imports too; repo_map names imports and imported-by; test_import_graph) | devloop.impact_of (hand-kept system_map.json) | — |
@@ -87,7 +87,7 @@ provenance and freshness.
 | 20 | Plan verification | EXISTS | plan.status, contracts.assess (test_plan, test_contracts) | — |
 | 21 | Self-monitoring | EXISTS | stallwatch, loop guard, budgets (test_stallwatch, test_agent_loops) | — |
 | 22 | Confidence calibration | EXISTS (wave 2: calibrate.py, test_calibration) | confidences never compared with outcomes | **wave 2** |
-| 23 | Uncertainty estimation | PARTIAL | knowledge confidence, UNCERTAIN resume | answers carry none |
+| 23 | Uncertainty estimation | EXISTS (2026-12-09: certainty.py, each finished task's level high/medium/low and why, from its events; journaled on task.completed, one line to the human; test_certainty) | knowledge confidence, UNCERTAIN resume | — |
 | 24 | Error introspection | EXISTS | tool_error.py, core error_class (test_error_class) | — |
 | 25 | Strategy selection | PARTIAL | routing.preferred, strategy_of | no strategy library |
 | 26 | Cognitive load management | PARTIAL | compact_tools, budgets (test_compact_tools) | no context summarizing |
@@ -136,7 +136,7 @@ provenance and freshness.
 | 64 | Evidence weighting | PARTIAL | research.agreement, capped confidence | no per-source reliability |
 | 65 | Conflicting-source analysis | EXISTS | consolidate.settles (test_knowledge_state) | figures only |
 | 66 | Knowledge freshness | EXISTS | STALE_DAYS, knowledge_age_days (test_research_engine) | — |
-| 67 | Uncertainty annotations | PARTIAL | `know` shows confidence/DISPUTED/stale | answers carry none |
+| 67 | Uncertainty annotations | EXISTS (2026-12-09: certainty.py, each finished task's level high/medium/low and why, from its events; journaled on task.completed, one line to the human; test_certainty) | `know` shows confidence/DISPUTED/stale | — |
 | 68 | Knowledge deduplication | EXISTS | consolidate, web dedupe (test_web_dedupe) | — |
 | 69 | Cross-domain integration | PARTIAL (wave 4: facts from different topics meet through a shared name) | — | wave 4 (knowledge links) |
 | 70 | Knowledge gap mapping | PARTIAL | known limitations, research topics | — |

@@ -874,7 +874,19 @@ class Core:
                         payload["reason"] = "claim_unproven"
                     payload["status"] = "PARTIAL"
                     payload["check"] = unproven
+            # how sure the answer is, from what the task did (certainty.py, EVOLUTION_PLAN 23 and 67)
+            sure = None
+            try:
+                from syrax import certainty
+
+                evs = await self.journal.run(self.journal.events, self.current.task_id, 2000)
+                sure = certainty.assess(evs, payload["status"], payload.get("unproven") or payload.get("check"))
+                payload["certainty"] = sure
+            except Exception as e:  # a nicety: never the reason a finished task is not recorded
+                logger.warning(f"certainty failed: {e}")
             await self.journal.record("task.completed", payload, task_id=self.current.task_id)
+            if sure and self.current.kind == "conversation":
+                await self.broadcast({"type": "notice", "text": certainty.line(sure)})
             # conversation history now comes from the journal (tasks of kind
             # "conversation"); history.jsonl is no longer written.
         except asyncio.CancelledError:

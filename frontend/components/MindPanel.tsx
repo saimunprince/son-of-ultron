@@ -133,6 +133,13 @@ export default function MindPanel({ tab, data, onTab, send, onClose }: Props) {
           P{o.priority} · {o.source} · {o.attempts} attempt{o.attempts === 1 ? "" : "s"} · {ago(o.updated)}
         </span>
       </div>
+      {o.milestones && o.milestones.total > 0 && (
+        <p className={o.milestones.stalled_days ? "self-warn" : "self-dim"}>
+          plan {o.milestones.proven}/{o.milestones.total}
+          {o.milestones.last_at ? ` · last step ${ago(o.milestones.last_at)}` : ""}
+          {o.milestones.stalled_days ? ` · STALLED ${o.milestones.stalled_days} d` : ""}
+        </p>
+      )}
       {o.next_action && <p className="self-dim">next: {o.next_action}</p>}
       <div className="mind-actions">
         {(o.status === "OPEN" || o.status === "ACTIVE" || o.status === "BLOCKED") && (

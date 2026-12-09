@@ -97,3 +97,49 @@ def summary(steps: List[dict]) -> Dict[str, Any]:
     nxt = next_step(steps)
     return {"proven": proven(steps), "total": len(steps), "next": nxt["step"] if nxt else None,
             "steps": [{"step": s["step"], "done": bool(s["done"])} for s in steps]}
+
+
+# EVOLUTION_PLAN direction 13 (long-horizon planning): an objective's plan said which steps were proven, never when, so
+# a plan that stopped moving for days looked the same as one that moved yesterday. Each plan.progressed event (one per
+# attempt) says which steps were proven then; the first one that shows a step proven is that step's milestone.
+STALL_DAYS = 3.0
+
+
+def milestones(progress: List[dict], since: Optional[float] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    """From an objective's plan.progressed events (oldest first, each {"ts", "payload": summary}): {"total", "proven",
+    "reached": [{"step", "at"}], "last_at", "stalled_days"}; `since` (the objective's creation) dates a plan with no
+    milestone yet. stalled_days counts from the last milestone (or `since`) when no step was proven for STALL_DAYS."""
+    import time
+
+    now = time.time() if now is None else now
+    reached: Dict[int, float] = {}
+    total = proven_now = 0
+    for e in progress:
+        p = e.get("payload") or {}
+        total = int(p.get("total") or total)
+        steps = p.get("steps") or []
+        proven_now = sum(1 for s in steps if s.get("done"))
+        for s in steps:
+            if s.get("done") and s.get("step") not in reached:
+                reached[int(s["step"])] = float(e.get("ts") or now)
+    last = max(reached.values(), default=since)
+    out: Dict[str, Any] = {"total": total, "proven": proven_now,
+                           "reached": [{"step": k, "at": v} for k, v in sorted(reached.items())], "last_at": last,
+                           "stalled_days": None}
+    if last is not None and total and proven_now < total and now - last >= STALL_DAYS * 86400:
+        out["stalled_days"] = round((now - last) / 86400, 1)
+    return out
+
+
+def milestones_of(journal: Journal, objective: dict, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """milestones() for one objective with a plan, from the journal; None when it has no plan."""
+    if not steps_of(objective):
+        return None
+    with journal._lock:  # called from a worker thread (server objectives)
+        rows = journal._db.execute(
+            "SELECT ts, payload FROM events WHERE type='plan.progressed' AND json_extract(payload,'$.objective_id')=? ORDER BY id",
+            (objective["id"],)).fetchall()
+    import json
+
+    evs = [{"ts": r[0], "payload": json.loads(r[1] or "{}")} for r in rows]
+    return milestones(evs, since=objective.get("created"), now=now)

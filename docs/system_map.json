@@ -126,7 +126,8 @@
         "backend/syrax/core.py",
         "backend/syrax/phases.py (task phase model, recomputed from events)",
         "backend/syrax/stallwatch.py (event-loop watchdog, stack dumps)",
-        "backend/syrax/intent.py (intent ledger: intent.recorded before an EXTERNAL_WRITE call, intent.done after; the same send held while the first never finished; EXTERNAL_UNCERTAIN at recovery)"
+        "backend/syrax/intent.py (intent ledger: intent.recorded before an EXTERNAL_WRITE call, intent.done after; the same send held while the first never finished; EXTERNAL_UNCERTAIN at recovery)",
+        "backend/syrax/certainty.py (how sure an answer is, from the task's events: high/medium/low and why)"
       ],
       "tests": [
         "backend/syrax/test_bridge.py (journal + core section)",

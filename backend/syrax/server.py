@@ -783,6 +783,21 @@ class Session:
         elif kind == "objectives":
             limit = _limit(msg.get("limit"), 50)
             rows = await asyncio.to_thread(journal.objectives, limit)
+            # EVOLUTION_PLAN 13: when each plan step was first proven, and whether the plan stopped moving (plan.milestones)
+            from syrax import plan
+
+            def with_milestones():
+                for o in rows:
+                    if o.get("status") in ("OPEN", "ACTIVE", "BLOCKED"):
+                        try:
+                            m = plan.milestones_of(journal, o)
+                        except Exception:
+                            m = None
+                        if m:
+                            o["milestones"] = m
+                return rows
+
+            rows = await asyncio.to_thread(with_milestones)
             await self.send({"type": "objectives", "objectives": rows})
         elif kind == "objective_add":
             goal = str(msg.get("goal") or "").strip()

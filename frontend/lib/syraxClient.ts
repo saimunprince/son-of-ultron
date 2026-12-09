@@ -189,6 +189,7 @@ export interface Objective {
   next_action: string | null;
   attempts: number;
   last_task_id: string | null;
+  milestones?: { total: number; proven: number; reached: { step: number; at: number }[]; last_at: number | null; stalled_days: number | null };
   created: number;
   updated: number;
 }
