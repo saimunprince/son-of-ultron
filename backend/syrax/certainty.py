@@ -3,7 +3,7 @@ annotations): answers carried no uncertainty, and a reply from the model's own k
 had just measured. Each finished task gets a level and the reason, read only from its journaled events, never from a
 brain:
 
-  high    every change was read back after it, or the answer rests on successful readings (a file, the web, a sensor)
+  high    every change was read back after it (or its tests passed in the same call), or the answer rests on successful readings (a file, the web, a sensor)
   medium  something was changed and not read back afterwards; or the answer is the model's own, with no tool at all
   low     the task did not end SUCCESS, a check of the agent's still rejected a claim, or a failed call was never
           followed by a successful one of the same tool
@@ -12,9 +12,13 @@ Journaled on task.completed as `certainty` and shown to the human as one line af
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 QUIET = frozenset({"terminate", "ask_human"})
+# apply_patch runs the covering tests itself and says "TESTS PASS: ..." (quality run #57, 2026-12-09: a patch whose
+# test passed in the same call was labelled "not read back")
+TESTED = re.compile(r"^TESTS PASS\b", re.M)
 LEVELS = ("high", "medium", "low")
 
 
@@ -45,6 +49,7 @@ def assess(events: List[dict], status: str = "SUCCESS", unproven: Optional[str] 
                 calls.remove(by_id.pop(p.get("id")))
                 continue
             by_id[p.get("id")]["ok"] = kind == "tool.completed"
+            by_id[p.get("id")]["tested"] = kind == "tool.completed" and bool(TESTED.search(str(p.get("output") or "")))
     if status != "SUCCESS":
         return {"level": "low", "why": f"the task ended {status.lower()}"}
     if unproven:
@@ -63,6 +68,8 @@ def assess(events: List[dict], status: str = "SUCCESS", unproven: Optional[str] 
     last = acts[-1]
     if any(c["ok"] and c["phase"] in ("observe", "verify") for c in calls[last + 1:]):
         return {"level": "high", "why": "the change was read back after it was made"}
+    if calls[last].get("tested"):
+        return {"level": "high", "why": "the change's own tests passed right after it"}
     return {"level": "medium", "why": "the change was made but not read back afterwards"}
 
 

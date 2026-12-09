@@ -127,9 +127,35 @@ def components_for(root: Path, query: str = "") -> List[Dict[str, Any]]:
     return out
 
 
+_TOOL_NAME = re.compile(r'^\s+name: str = "([a-z_][a-z0-9_]*)"', re.M)
+
+
+def tool_modules(root: Path) -> Dict[str, str]:
+    """{tool name: the repository-relative file that defines it}, read from the source (`name: str = "..."`), tests
+    apart. Quality run #57 (2026-12-09, self_map_release): asked which module implements the `release` tool, repo_map
+    listed releasecheck.py and revert.py (their names match "release") and the brain answered releasecheck.py; the
+    tool is defined in devloop.py, which only the component's long code list named."""
+    out: Dict[str, str] = {}
+    for d in (MODULE_DIR, "backend/app/tool"):
+        for p in sorted((root / d).glob("*.py")):
+            if p.name.startswith("test_"):
+                continue
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for m in _TOOL_NAME.finditer(text):
+                out.setdefault(m.group(1), f"{d}/{p.name}")
+    return out
+
+
 def render_map(root: Path, query: str = "") -> str:
     comps, mods = components_for(root, query), module_index(root, query)
     lines = [f"repo map of {root}" + (f" for {query!r}" if query else "") + f": {len(comps)} components, {len(mods)} modules"]
+    words = set(re.findall(r"[a-z_][a-z0-9_]*", (query or "").lower()))
+    tools = {t: f for t, f in tool_modules(root).items() if t in words} if words else {}
+    for t, f in sorted(tools.items()):
+        lines.append(f"tool `{t}` is defined in {f}")
     for c in comps[:12]:
         lines.append(f"\n[{c['component']}] {c['purpose']}")
         lines.append("  code:  " + ", ".join(c["code"][:8]) + (" …" if len(c["code"]) > 8 else ""))
@@ -225,10 +251,16 @@ def file_sections(diff: str) -> List[str]:
 
 
 def diff_paths(diff: str) -> List[str]:
-    """Repository-relative paths a unified diff touches (a/ and b/ prefixes stripped, /dev/null dropped)."""
+    """Repository-relative paths a unified diff touches (a/ and b/ prefixes stripped, /dev/null dropped).
+    Quality run #57 (2026-12-09, self_patch_with_test): a diff in the "*** Add File:" envelope was applied (apply_patch
+    unwraps it) but this read no path from it, so no code.changed was journaled, the eval rollback left both files in
+    the tree, and permissions.decide saw no target: an envelope naming a judge passed the protected-file check. The
+    envelope is read here too, every "*** ... File:" / "*** Move to:" line included, so each caller sees the paths."""
     seen: List[str] = []
-    for m in _DIFF_PATH.finditer(diff):
-        p = m.group(1).strip()
+    text = unwrap_envelope(diff.replace("\r\n", "\n"))
+    found = [m.group(1) for m in _DIFF_PATH.finditer(text)] + [m.group(1) for m in _ENVELOPE_ANY.finditer(diff)]
+    for p in found:
+        p = p.strip()
         if p and p != "/dev/null" and p not in seen:
             seen.append(p)
     return seen
@@ -701,6 +733,7 @@ def strip_view_numbers(diff: str) -> str:
 
 
 _ENVELOPE_FILE = re.compile(r"^\*\*\* (Update|Add) File:\s*(\S.*?)\s*$")
+_ENVELOPE_ANY = re.compile(r"^\*\*\* (?:\w+ File|Move to):\s*(?:[ab]/)?(\S.*?)\s*$", re.M)
 
 
 def unwrap_envelope(diff: str) -> str:
