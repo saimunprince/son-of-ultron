@@ -14,6 +14,21 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-09: quality run #57 findings fixed; math_check learns number theory and dates
+
+- **Full quality run #57:** 91 % (61/67). Two deep cases ran out of time while Gemini answered 503, Groq was rate
+  limited and the Cerebras key answered 402 (payment required); one data case was a weak model's arithmetic slip.
+- **Security fix (selfedit):** a patch in the "*** Update File:" envelope was applied, but `diff_paths` read no file
+  from it, so the permission check saw no target (an envelope on a judge such as guard.py passed), no `code.changed`
+  was journaled and the eval rollback left the files. The envelope is now read everywhere; a test proves the refusal.
+  The hole came with the 12-08 envelope support.
+- **repo_map:** names the module that defines a tool ("tool `release` is defined in backend/syrax/devloop.py").
+- **Certainty:** a patch whose own tests passed in the same call is high, not "not read back".
+- **math_check:** fibonacci, lucas, prime, isprime, nextprime, totient, divisors, mod, and a `days` operation (between
+  two dates, or a date plus N days), each checked. SYRAX had measured 3 failed real uses and failed 8 revisions.
+- **Found, waiting for the owner:** `brains.py` counts tokens on the event loop; a 46k-token request froze SYRAX for
+  over 60 s (stall dumps 18:51-18:56). The fix is in a protected file.
+
 ### 2026-12-09: answers say how sure they are; plans have milestones
 
 - **Certainty (directions 23 and 67):** every finished task gets a level and the reason, read from what it did, never
