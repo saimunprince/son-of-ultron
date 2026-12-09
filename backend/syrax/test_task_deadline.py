@@ -59,7 +59,7 @@ def test_a_task_that_ends_in_time_leaves_no_watchdog_behind(script, monkeypatch)
         seen = drain_until_idle(ws)
         core = core_mod.get_core()
         assert core._deadline is None  # disarmed in _run's finally, before the idle state went out
-        assert not any(e["type"] == "notice" for e in seen)
+        assert not any(e["type"] == "notice" and not str(e.get("text", "")).startswith("Certainty:") for e in seen)
     task = get_journal().tasks()[0]
     assert task["status"] == "SUCCESS" and task["result"] == "quick"
 

@@ -90,7 +90,7 @@ def test_an_honest_rewrite_stays_success(script):
 def test_a_plain_answer_carries_no_mark(script):
     script.queue = [reply("Hello.")]
     task, done = run("hi")
-    assert task["status"] == "SUCCESS" and set(done) == {"status", "result"}
+    assert task["status"] == "SUCCESS" and set(done) == {"status", "result", "certainty"}  # certainty: how sure (12-09)
 
 
 def test_an_unreleased_edit_is_marked_but_stays_success(script, tmp_path):
