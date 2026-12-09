@@ -2,16 +2,36 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-08 16:52 +0600 by `python -m syrax.devlog` at commit `3dd9542`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-09 16:59 +0600 by `python -m syrax.devlog` at commit `7738a89`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-09
+
+- Tasks: 14 finished, 0 failed (1148 journal events).
+- Quality run #56: 70.0 % of 10 cases; failed: deep2_data_pipeline, deep2_log_report, deep2_spec_from_tests.
+- Incidents: restarts 1.
+- Commits by its maintainers: 7
+  - `7738a89` test: two tests know the certainty field and line
+  - `38dd3eb` feat(plan): answers carry certainty (23, 67); objective plans have milestones (13)
+  - `204d69d` chore(security): fsspec 2026.9.0 and pypdf 6.21.4 (owner approved)
+  - `a1e54bd` Merge fix/repetition-guard: a reply stuck in a loop fails over (owner approved 2026-12-09)
+  - `41e7094` fix(windows): the secrets folder stays sealed on Windows; two tests read the Windows rules
+  - `e3b538f` hostcheck: Windows 11 on 8726b24 (hud folder gone, diff_scan passes)
+  - `8726b24` hostcheck: Windows 11 on b96b5b4
 
 ## 2026-12-08
 
-- Tasks: 14 finished, 0 failed (842 journal events).
+- Tasks: 35 finished, 0 failed (1508 journal events).
 - Objectives closed: 1
   - #101 Task quality regressed to 80.0% (-20.0 pp); failing cases: self_patch_docs, self_patch_jud
-- Quality run #54: 100.0 % of 2 cases.
-- Incidents: rollbacks 1, restarts 2.
-- Commits by its maintainers: 6
+- Quality run #55: 100.0 % of 9 cases.
+- Incidents: rollbacks 6, claims sent back 1, restarts 3.
+- Commits SYRAX made to itself: 2
+  - `e0631c4` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `a7f2c99` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
+- Commits by its maintainers: 9
+  - `b96b5b4` fix(stress5): paths read from their true start, round-5 Banglish words, a bare number answer, the pe
+  - `a41b186` feat(plan): checked math skill (244) and the import graph in repo_map (16)
+  - `ff10ca4` fix(recovery): an apply_patch a crash cut is checked against the repository
   - `3dd9542` test(presence): the Windows reader is chosen by presence.WINDOWS
   - `4860af2` fix(matrix): scripted page source points to the browser; apply_patch unwraps envelopes and counts ne
   - `b9a9547` docs(progress): the Now page for 12-08; the release check and the gap watch, looked at
@@ -232,7 +252,7 @@ Generated 2026-12-08 16:52 +0600 by `python -m syrax.devlog` at commit `3dd9542`
 
 ## 2026-11-08
 
-- Tasks: 21 finished, 1 failed (831 journal events).
+- Tasks: 21 finished, 1 failed (782 journal events).
 - Objectives closed: 1
   - #75 My biggest measured limitation right now: Live talk: the microphone streams to Google whil
 - Quality run #29: 83.3 % of 12 cases; failed: browser_read, count_files.
@@ -254,7 +274,7 @@ Generated 2026-12-08 16:52 +0600 by `python -m syrax.devlog` at commit `3dd9542`
   - #72 My biggest measured limitation right now: Proactive loops: a reminder due while SYRAX is o
 - Quality run #27: 100.0 % of 6 cases.
 - Incidents: rollbacks 7, claims sent back 1, restarts 11.
-- Commits by its maintainers: 18
+- Commits by its maintainers: 19
   - `fa33980` docs(progress): now and open at the end of 2026-11-06
   - `b71cf36` fix(answers): a search claimed with no tool is sent back; 'nothing found' needs no URL
   - `6e6b29e` fix(agent): padded text is sent back; a request during the cleanup is queued, not refused
@@ -273,6 +293,7 @@ Generated 2026-12-08 16:52 +0600 by `python -m syrax.devlog` at commit `3dd9542`
   - `65c3142` fix(persona): Banglish gets a Banglish answer; the human is 'you' in an answer
   - `c5cfa40` fix(answers): cut the brain's 'I will terminate' sign-off; know is not for common facts
   - `ce7bf97` fix(windows): the last three test failures (file:// on every OS, escaped path, dark mode input-off c
+  - `2e550dc` fix(brains): a reply stuck in a loop fails over to the next brain
 
 ## 2026-11-05
 
