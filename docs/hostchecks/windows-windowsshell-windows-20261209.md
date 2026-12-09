@@ -1,6 +1,6 @@
 # Host check: Windows 11 (build 10.0.26300)
 
-- When: 2026-12-09 10:19
+- When: 2026-12-09 10:48
 - System: Windows 11 (build 10.0.26300), kernel 11, AMD64
 - Desktop: Windows shell on windows
 - Helper programs found: python3
@@ -36,17 +36,17 @@ A MISMATCH means hostprofile.py predicted one thing and the action did the other
 
 ## Release gate
 
-- Result: BLOCKED on b96b5b4
+- Result: BLOCKED on 8726b24
 
 | Gate | Result | Seconds |
 |---|---|---|
-| py_compile | PASS | 2 |
-| pytest | FAIL | 1252 |
-| tsc | PASS | 15 |
+| py_compile | PASS | 1 |
+| pytest | FAIL | 1238 |
+| tsc | PASS | 12 |
 | eslint | PASS | 21 |
 | node_test | PASS | 1 |
-| next_build | PASS | 35 |
-| diff_scan | FAIL | 0 |
+| next_build | PASS | 33 |
+| diff_scan | PASS | 0 |
 | performance (optional) | PASS | 4 |
 
 Failing tests:
@@ -58,7 +58,7 @@ Failing tests:
 
 ## Causes
 
-- `diff_scan` FAIL: all 593 findings are under `hud/node_modules/`, the untracked Electron install left behind when the HUD was removed. With that folder in the checkout the gate cannot be GREEN on this PC. No finding is outside `hud/`. The owner is to delete the folder (not deleted here, as the plan says). Suggested fix in code: have `diff_scan` ignore untracked, git-ignored `node_modules` folders of removed apps, or have the launcher tell the owner the stale `hud/` folder blocks the gate.
+- `diff_scan`: the leftover `hud/` folder (593 findings, all under `hud/node_modules/`) blocked it on b96b5b4. The owner deleted the folder on 12-09, and the rerun on 8726b24 passes `diff_scan`.
 - `test_secrets_folder.py::test_default_folder_per_system_and_the_override`: the test sets `HOME`, but on Windows `Path.home()` reads `USERPROFILE`, so `secrets_dir()` returns the real `C:\Users\<user>\.local\share\syrax-secrets` for the forced "linux" case. Fix (test): also set `USERPROFILE` to the same folder, or stub `Path.home`.
 - `test_secrets_folder.py::test_grants_walk_only_the_ancestors_of_the_folder`: on Windows `tools._grant` grants `home\.local` whole instead of walking into it, so the sealed `.local\share\syrax-secrets` would be readable through that grant. The ancestor check does not see `.local` as an ancestor of the sealed folder on Windows, probably a POSIX separator or a case-sensitive comparison in `_grant`. Fix (code, tools.py `_grant`): compare `os.path.normcase(os.path.normpath(...))` paths with `os.sep`.
 - `test_secrets_folder.py::test_no_confinement_grants_reading_the_folder`: `tools.gate_read_roots()` on Windows returns `\Users` and `\Documents and Settings`, POSIX-style roots without a drive. They resolve to `C:\Users`, which contains `%LOCALAPPDATA%\syrax-secrets`, so the gate's read roots include the secrets folder. Fix (code, tools.py): build Windows read roots with the drive, and carve the sealed folder out (`_carve`) on Windows too.
@@ -76,3 +76,5 @@ Failing tests:
 - Login start: not checked, because there was no reboot in this round. The launcher reports a Startup folder entry (`SYRAX.vbs`), and after a start `python syrax.py --status` shows `running`.
 - HUD: the `hud` folder is still there (yes). `syrax.ps1` opened only the browser UI (yes; the electron.exe processes running belong to another project). The gate has no `hud_test` step (yes).
 - Host check: ALL AS PREDICTED.
+
+- Rerun on 8726b24 (same code as b96b5b4 plus this report), after the owner deleted `hud/`: `diff_scan` PASS. pytest still has the same 4 failures listed under Causes. Every other gate passed. Host check: ALL AS PREDICTED.
