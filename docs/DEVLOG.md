@@ -2,14 +2,32 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-09 16:59 +0600 by `python -m syrax.devlog` at commit `7738a89`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-10 17:10 +0600 by `python -m syrax.devlog` at commit `ca078b0`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-10
+
+- Tasks: 21 finished, 0 failed (2156 journal events).
+- Objectives closed: 3
+  - #104 Learn how to do what objective #103 could not: skill `math_check` v1 failed 3 of 6 real us
+  - #105 My biggest measured limitation right now: skill `math_check` v1 failed 3 of 6 real uses si
+  - #106 My biggest measured limitation right now: 676 of 1042 brain calls in the last 24 h failed 
+- Quality run #58: 93.3 % of 15 cases; failed: research_cite.
+- Incidents: stalls 2, rollbacks 1, claims sent back 1.
 
 ## 2026-12-09
 
-- Tasks: 14 finished, 0 failed (1148 journal events).
-- Quality run #56: 70.0 % of 10 cases; failed: deep2_data_pipeline, deep2_log_report, deep2_spec_from_tests.
-- Incidents: restarts 1.
-- Commits by its maintainers: 7
+- Tasks: 85 finished, 0 failed (3578 journal events).
+- Objectives closed: 1
+  - #102 Task quality regressed to 70.0% (-30.0 pp); failing cases: deep2_data_pipeline, deep2_log_
+- Quality run #57: 91.0 % of 67 cases; failed: restraint, self_map_release, self_patch_with_test, deep_two_bugs, deep_rename_api, deep2_data_pipeline.
+- Incidents: stalls 4, interrupted 2, rollbacks 4, claims sent back 1, restarts 2.
+- Commits SYRAX made to itself: 2
+  - `91de585` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `0b170ef` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
+- Commits by its maintainers: 10
+  - `ca078b0` docs(progress): quality run #57 fixes, math_check number theory and dates
+  - `2f0a9d6` feat(math_check): number theory (fibonacci, prime, isprime, mod, divisors ...) and days between date
+  - `57d26b5` fix(selfedit): envelope patches name their files (permission, journal, rollback); repo_map names a t
   - `7738a89` test: two tests know the certainty field and line
   - `38dd3eb` feat(plan): answers carry certainty (23, 67); objective plans have milestones (13)
   - `204d69d` chore(security): fsspec 2026.9.0 and pypdf 6.21.4 (owner approved)
@@ -252,7 +270,7 @@ Generated 2026-12-09 16:59 +0600 by `python -m syrax.devlog` at commit `7738a89`
 
 ## 2026-11-08
 
-- Tasks: 21 finished, 1 failed (782 journal events).
+- Tasks: 21 finished, 1 failed (575 journal events).
 - Objectives closed: 1
   - #75 My biggest measured limitation right now: Live talk: the microphone streams to Google whil
 - Quality run #29: 83.3 % of 12 cases; failed: browser_read, count_files.
@@ -551,7 +569,6 @@ Generated 2026-12-09 16:59 +0600 by `python -m syrax.devlog` at commit `7738a89`
   - #1 Verify that the `browser_screenshot` tool works on this machine by calling it with a harml
   - #3 Verify that the `github_search` tool works on this machine by calling it with a harmless, 
   - #4 Verify that the `organize_folder` tool works on this machine by calling it with a harmless
-- Quality run #7: 100.0 % of 6 cases.
 - Incidents: interrupted 1, rollbacks 9, claims sent back 6.
 - Commits SYRAX made to itself: 1
   - `46d4abb` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
