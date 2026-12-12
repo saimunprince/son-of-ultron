@@ -2,14 +2,16 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-10 17:10 +0600 by the daily ledger at commit `ca078b0`, from the journal's `archive` table: every release attempt SYRAX made to its own code, the commit it started from, the commit it produced, and the quality score measured at that commit. Parent selection (Darwin Gödel Machine style) favours a high score and penalises an ancestor that already has many children. Nothing here is typed by hand.
+Generated 2026-12-12 20:07 +0600 by the daily ledger at commit `33d7606`, from the journal's `archive` table: every release attempt SYRAX made to its own code, the commit it started from, the commit it produced, and the quality score measured at that commit. Parent selection (Darwin Gödel Machine style) favours a high score and penalises an ancestor that already has many children. Nothing here is typed by hand.
 
-- Variants committed: 25; attempts that did not land: 22; scored: 10.
+- Variants committed: 27; attempts that did not land: 22; scored: 10.
 - Best parent now: `e0631c4` (score 100% with 0 child(ren): weight 0.993).
-- Lineage of the running build: `91de585` 91% ← `0b170ef`
+- Lineage of the running build: `33d7606` ← `4dceb7e`
 
 | when | decision | parent → head | score | children | weight | objective | summary |
 |---|---|---|---|---|---|---|---|
+| 2026-12-10 17:27 | COMMITTED | `4dceb7e` → `33d7606` | - | 0 | 0.000 | - | docs(matrix): the capability matrix, regenerated from evidence |
+| 2026-12-10 17:16 | COMMITTED | `ca078b0` → `4dceb7e` | - | 1 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
 | 2026-12-09 17:15 | COMMITTED | `0b170ef` → `91de585` | 91% | 0 | 0.984 | - | docs(matrix): the capability matrix, regenerated from evidence |
 | 2026-12-09 17:04 | COMMITTED | `7738a89` → `0b170ef` | - | 1 | 0.000 | - | docs(rise): the ledger and the devlog, regenerated from the journal |
 | 2026-12-08 17:08 | COMMITTED | `a7f2c99` → `e0631c4` | 100% | 0 | 0.993 | - | docs(matrix): the capability matrix, regenerated from evidence |
