@@ -2,11 +2,25 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-12 20:07 +0600 by `python -m syrax.devlog` at commit `33d7606`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-14 10:17 +0600 by `python -m syrax.devlog` at commit `112ce40`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-14
+
+- Tasks: 0 finished, 0 failed (17 journal events).
+
+## 2026-12-13
+
+- Tasks: 10 finished, 0 failed (689 journal events).
+- Quality run #60: 90.9 % of 11 cases; failed: md_table.
 
 ## 2026-12-12
 
-- Tasks: 0 finished, 0 failed (17 journal events).
+- Tasks: 23 finished, 0 failed (763 journal events).
+- Quality run #59: 90.9 % of 11 cases; failed: research_cite.
+- Incidents: restarts 1.
+- Commits SYRAX made to itself: 2
+  - `112ce40` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `736ffaf` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-10
 
@@ -534,7 +548,6 @@ Generated 2026-12-12 20:07 +0600 by `python -m syrax.devlog` at commit `33d7606`
   - #30 Learn how to do what objective #-9999831 could not: Build the feature 'Planes overhead' (W
   - #32 Learn how to do what objective #27 could not: Build the feature 'Resize, compress and conv
   - #34 Learn how to do what objective #29 could not: Build the feature 'Play on YouTube' ('Play l
-- Quality run #9: 100.0 % of 1 cases.
 - Incidents: rollbacks 5, claims sent back 3.
 - Commits by its maintainers: 57
   - `8417c9e` docs: plan direction 87 exists (prior tuning); progress
