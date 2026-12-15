@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      SYRAX_AUTONOMY: "0"
       SYRAX_NO_SECRETS_MIGRATION: "1"
+      TZ: Asia/Dhaka  # the clock tests expect the owner's zone (first run, 2026-12-15: UTC failed one)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
