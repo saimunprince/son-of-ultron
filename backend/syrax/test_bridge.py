@@ -560,8 +560,9 @@ def test_agent_can_inspect_itself_through_the_tool(script):
         res, _ = recv_until(ws, "tool_result")
         assert res["name"] == "self_inspect" and res["ok"]
         body = res["output"].split("executed:\n", 1)[1]  # upstream prefixes tool output
-        # the wire event carries a 4000-char preview (RESULT_PREVIEW_CHARS); the model gets the full text
-        assert body.startswith('{"capabilities":[') and '"capability":"python_execute"' in body
+        # the wire event carries a 4000-char preview (RESULT_PREVIEW_CHARS); the model gets the full text. The list is
+        # alphabetical: with every tool added since, python_execute fell outside the preview (2026-12-16), the first never does
+        assert body.startswith('{"capabilities":[{"capability":"apply_patch"')
         assert res["truncated"] is (len(body) >= 3900)
         drain_until_idle(ws)
     caps = {c["capability"]: c for c in core_mod.get_core().selfmodel.capabilities()}
