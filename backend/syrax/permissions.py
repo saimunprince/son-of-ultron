@@ -862,6 +862,12 @@ def reversibility(decision: Decision) -> tuple:
 
 
 def question(decision: Decision) -> str:
+    if decision.inside:
+        # live 2026-12-16: the question said "reads from the network -> a target your request did not name. Your request
+        # did not name it."; the human could not see which address, or why it was asked about
+        return (f"Permission: `{decision.tool}` wants to open {', '.join(decision.inside[:3])}, an address on this computer or "
+                "your private network. Your request did not name it; a page or a file may have. "
+                "Answer yes to allow exactly this once; anything else refuses it.")
     what = ", ".join(decision.targets[:4]) if decision.targets else "a target your request did not name"
     label, how = reversibility(decision)
     risk = f" This cannot be undone: {how}." if label == IRREVERSIBLE else (f" No undo records it: {how}." if label == UNTRACKED else "")

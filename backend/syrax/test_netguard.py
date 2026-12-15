@@ -136,3 +136,8 @@ def test_public_addresses_and_other_tools_are_untouched():
     assert permissions.classify("desktop", {"action": "open", "target": "https://example.org/"}).inside == []
     assert permissions.classify("desktop", {"action": "type", "value": "http://localhost:3000"}).inside == []
     assert permissions.classify("python_execute", {"code": "print('http://localhost:3000')"}).inside == []
+
+
+def test_the_question_names_the_address_and_why():
+    q = permissions.question(permissions.classify("browser_page", {"action": "open", "url": "http://127.0.0.1:5173/"}))
+    assert "http://127.0.0.1:5173/" in q and "on this computer or your private network" in q and q.count("did not name") == 1
