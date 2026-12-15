@@ -15,7 +15,6 @@ uvicorn~=0.34.0
 unidiff~=0.7.5
 uv>=0.6.0
 googlesearch-python~=1.3.0
-baidusearch~=1.0.3
 duckduckgo_search~=7.5.3
 
 aiofiles~=24.1.0
@@ -23,7 +22,6 @@ pydantic_core>=2.33
 colorama~=0.4.6
 playwright~=1.51.0
 
-docker~=7.1.0
 pytest~=8.3.5
 pytest-asyncio~=0.25.3
 
@@ -31,7 +29,6 @@ mcp>=1.28.1,<2  # FastMCP and other high-severity advisories in 1.5 (OSV, 2026-1
 httpx>=0.27.0
 tomli>=2.0.0
 
-boto3~=1.37.18
 
 requests>=2.33,<3
 beautifulsoup4~=4.13.3
@@ -41,3 +38,5 @@ beautifulsoup4~=4.13.3
 huggingface-hub~=0.29.2
 setuptools>=78.1.1,<82  # path traversal fixed in 78.1.1; torch needs < 82
 lxml>=6.1  # XXE in iterparse before 6.1; crawl4ai 0.6 still asks for 5.3 but SYRAX does not use it
+# Optional, no longer installed by default (audit 2026-12-15; nothing SYRAX runs uses them):
+#   boto3 (Amazon Bedrock brain), docker (upstream container sandbox), baidusearch (Baidu search engine)

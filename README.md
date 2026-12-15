@@ -505,3 +505,7 @@ unless it reports GREEN.
 
 - UI: https://github.com/SAGAR-TAMANG/ultron-by-sagar-builds (MIT)
 - Engine: https://github.com/FoundationAgents/OpenManus (MIT)
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The backend builds on OpenManus (MIT, notice in `backend/LICENSE`).

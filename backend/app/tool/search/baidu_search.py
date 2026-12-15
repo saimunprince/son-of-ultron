@@ -1,6 +1,11 @@
 from typing import List
 
-from baidusearch.baidusearch import search
+# SYRAX (2026-12-15): this upstream module's package is no longer installed by default (it was imported at start and
+# never used); the import is optional, and using the feature without the package says which one to install.
+try:
+    from baidusearch.baidusearch import search
+except ImportError:  # pip install baidusearch to use this engine
+    search = None
 
 from app.tool.search.base import SearchItem, WebSearchEngine
 
@@ -14,6 +19,8 @@ class BaiduSearchEngine(WebSearchEngine):
 
         Returns results formatted according to SearchItem model.
         """
+        if search is None:
+            raise RuntimeError("the Baidu engine needs the baidusearch package: pip install baidusearch")
         raw_results = search(query, num_results=num_results)
 
         # Convert raw results to SearchItem format

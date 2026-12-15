@@ -5,7 +5,12 @@ import uuid
 from datetime import datetime
 from typing import Dict, List, Literal, Optional
 
-import boto3
+# SYRAX (2026-12-15): this upstream module's package is no longer installed by default (it was imported at start and
+# never used); the import is optional, and using the feature without the package says which one to install.
+try:
+    import boto3
+except ImportError:  # pip install boto3 to use Amazon Bedrock
+    boto3 = None
 
 
 # Global variables to track the current tool use ID across function calls
@@ -39,6 +44,8 @@ class BedrockClient:
     def __init__(self):
         # Initialize Bedrock client, you need to configure AWS env first
         try:
+            if boto3 is None:
+                raise RuntimeError("Amazon Bedrock needs the boto3 package: pip install boto3")
             self.client = boto3.client("bedrock-runtime")
             self.chat = Chat(self.client)
         except Exception as e:

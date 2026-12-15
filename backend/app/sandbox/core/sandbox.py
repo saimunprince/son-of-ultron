@@ -6,9 +6,25 @@ import tempfile
 import uuid
 from typing import Dict, Optional
 
-import docker
-from docker.errors import NotFound
-from docker.models.containers import Container
+# SYRAX (2026-12-15): this upstream module's package is no longer installed by default (it was imported at start and
+# never used); the import is optional, and using the feature without the package says which one to install.
+try:
+    import docker
+    from docker import APIClient
+    from docker.errors import APIError, ImageNotFound, NotFound
+    from docker.models.containers import Container
+except ImportError:  # pip install docker to use the container sandbox
+    docker = None
+    APIClient = Container = None
+
+    class APIError(Exception):
+        pass
+
+    class ImageNotFound(Exception):
+        pass
+
+    class NotFound(Exception):
+        pass
 
 from app.config import SandboxSettings
 from app.sandbox.core.exceptions import SandboxTimeoutError
@@ -307,7 +323,7 @@ class DockerSandbox:
                                 )
                             dst.write(src_file.read())
 
-        except docker.errors.NotFound:
+        except NotFound:
             raise FileNotFoundError(f"Source file not found: {src_path}")
         except Exception as e:
             raise RuntimeError(f"Failed to copy file: {e}")

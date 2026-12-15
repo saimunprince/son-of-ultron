@@ -3,8 +3,25 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Dict, Optional, Set
 
-import docker
-from docker.errors import APIError, ImageNotFound
+# SYRAX (2026-12-15): this upstream module's package is no longer installed by default (it was imported at start and
+# never used); the import is optional, and using the feature without the package says which one to install.
+try:
+    import docker
+    from docker import APIClient
+    from docker.errors import APIError, ImageNotFound, NotFound
+    from docker.models.containers import Container
+except ImportError:  # pip install docker to use the container sandbox
+    docker = None
+    APIClient = Container = None
+
+    class APIError(Exception):
+        pass
+
+    class ImageNotFound(Exception):
+        pass
+
+    class NotFound(Exception):
+        pass
 
 from app.config import SandboxSettings
 from app.logger import logger
