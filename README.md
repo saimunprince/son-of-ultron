@@ -501,11 +501,6 @@ unless it reports GREEN.
 | SYRAX hears itself | Use headphones, or lower speaker volume. |
 | No orb, only rings | WebGL is off; enable hardware acceleration in the browser. |
 
-## Upstream
-
-- UI: https://github.com/SAGAR-TAMANG/ultron-by-sagar-builds (MIT)
-- Engine: https://github.com/FoundationAgents/OpenManus (MIT)
-
 ## Licence
 
 MIT, see [LICENSE](LICENSE). The backend builds on OpenManus (MIT, notice in `backend/LICENSE`).
