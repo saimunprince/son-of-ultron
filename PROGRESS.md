@@ -20,6 +20,22 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, 23:30: a web page as text with numbered elements (`browser_page`)
+
+- **What:** a new tool reads the page in SYRAX's browser the way a screen reader does (Chrome's accessibility tree):
+  headings, text, and every link, button and field with a number, e.g. `[4] button "Add to cart"`. It clicks or fills
+  an element by its number and can open an address (new `axtree.py`). Before, a page was seen as a screenshot (an
+  image many free brains cannot read) or as its HTML (long, and silent about what can be clicked).
+- **Smaller and exact:** a product page came out as 17 short lines; a click lands on the element, not on a pixel.
+  `find` keeps only matching lines, `only=interactive` only what can be used; a long page is cut at 350 lines with a
+  count of what was left out. What is hidden on the page is not listed.
+- **Same rules as every browser tool** (its name starts with `browser_`): its text is headed as untrusted web
+  content and taints the task, the core's own pages and local secret files are refused, a call that does not answer
+  is abandoned. It talks only to the local debug port of SYRAX's own browser. `SYRAX_BROWSER_PAGE=0` removes it.
+- **Proven live** on a private headless Chrome with a test page: read, click (the page's text changed), type (the
+  field's value changed), a stale number answered with "read the page again". Not yet run by a brain in a real task.
+- Idea from OpenUltron (Apache-2.0); the code is SYRAX's own. Tests: `test_axtree.py` (6).
+
 ### 2026-12-15, 22:30: a budget by how much a request needs
 
 - **What:** before any brain is asked, a conversation request is read as simple, normal or hard from its words
