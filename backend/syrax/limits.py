@@ -303,7 +303,7 @@ RESEARCHED_FOR_S = 90 * 86400.0
 def researched_subjects(journal: Journal, now: Optional[float] = None) -> set:
     """Known limitations an objective already researched (DONE) or tried and gave up on (BLOCKED) in the last
     RESEARCHED_FOR_S. Live 2026-12-02 (triage of 36 BLOCKED objectives): "echo cancellation is the browser's" and
-    "OpenManus core: no callbacks" were blocked, then offered again the next week, twice each; a documented limit
+    "Engine core: no callbacks" were blocked, then offered again the next week, twice each; a documented limit
     research did not move stays put until the window ends."""
     since = (now or time.time()) - RESEARCHED_FOR_S
     return {((o.get("evidence") or {}).get("limitation") or {}).get("subject")

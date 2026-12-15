@@ -6,7 +6,7 @@ skill section of `test_bridge.py`.
 
 ## Contract
 
-A skill is an ordinary OpenManus tool:
+A skill is an ordinary engine tool:
 
 ```python
 from app.tool.base import BaseTool, ToolResult

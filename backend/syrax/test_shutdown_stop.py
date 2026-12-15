@@ -13,7 +13,7 @@ import sys
 import types
 from pathlib import Path
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from syrax import server  # noqa: E402
 from syrax.core import Core  # noqa: E402

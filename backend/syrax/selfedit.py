@@ -448,7 +448,7 @@ def run_tests(root: Path, test_files: List[str], timeout: float = TEST_TIMEOUT_S
 
     rel = [t[len("backend/"):] if t.startswith("backend/") else t for t in test_files]
     env = {k: v for k, v in os.environ.items() if not k.startswith("SYRAX_")}
-    env.update({"OPENMANUS_DISABLE_BROWSER_USE": "1", "SYRAX_DISABLE_WHISPER_WARMUP": "1", "SYRAX_BROWSER": "0", "COLUMNS": "200"})
+    env.update({"SYRAX_DISABLE_BROWSER_USE": "1", "SYRAX_DISABLE_WHISPER_WARMUP": "1", "SYRAX_BROWSER": "0", "COLUMNS": "200"})
     from syrax import _confine
 
     # the covering tests may be ones SYRAX just wrote: they change files only in the tree and a private TMPDIR

@@ -10,7 +10,7 @@ import tempfile
 import pytest
 
 _tmp = tempfile.mkdtemp()
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 os.environ.setdefault("SYRAX_DISABLE_WHISPER_WARMUP", "1")
 os.environ.setdefault("SYRAX_BROWSER", "0")
 os.environ.setdefault("SYRAX_REVIEW", "0")  # no real brain calls for cross-review in tests (test_devloop uses fake reviewers)

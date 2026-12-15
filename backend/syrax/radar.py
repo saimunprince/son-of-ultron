@@ -245,7 +245,7 @@ def audit_python(journal: Journal, packages: Optional[Dict[str, str]] = None, po
                  f"{'; '.join(serious[n]['summaries'][:1])}" for n in new]
         journal.record_sync("proposal.created", {
             "kind": "security", "limitation": f"{len(new)} Python package(s) have a known serious vulnerability",
-            "proposal": "OSV: " + " | ".join(lines) + ". Upgrading them needs the gate and a check that OpenManus still works; "
+            "proposal": "OSV: " + " | ".join(lines) + ". Upgrading them needs the gate and a check that the engine still works; "
                         "changing dependencies is the human's decision.",
             "sources": [f"https://osv.dev/vulnerability/{serious[n]['ids'][0]}" for n in new[:5]],
         })

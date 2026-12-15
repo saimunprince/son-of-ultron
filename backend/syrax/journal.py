@@ -12,7 +12,7 @@ Design rules (see docs/EXECUTION_MODEL.md):
 - Recovery is idempotent: recovery events carry deterministic dedupe keys and
   run inside one transaction, so a crash during recovery loses nothing and a
   second run writes nothing.
-- This module imports nothing from OpenManus so it can be used by crash-test
+- This module imports nothing from the engine so it can be used by crash-test
   child processes, CLI tools and future autonomous phases without booting the
   agent.
 

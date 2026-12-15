@@ -180,7 +180,7 @@ def test_the_suite_never_migrates_the_real_config(monkeypatch, tmp_path):
 def test_every_reader_names_the_secrets_folder(tmp_path):
     secrets = tmp_path / "s"
     env = {k: v for k, v in os.environ.items() if not k.startswith("SYRAX_")}
-    env.update({paths.ENV: str(secrets), "OPENMANUS_DISABLE_BROWSER_USE": "1", "SYRAX_BROWSER": "0"})
+    env.update({paths.ENV: str(secrets), "SYRAX_DISABLE_BROWSER_USE": "1", "SYRAX_BROWSER": "0"})
     code = ("from syrax import auth, phone, linuxinput, brains, backup, paths\n"
             "print(auth.TOKEN_FILE); print(phone.TOKEN_FILE); print(linuxinput.TOKEN_FILE); print(brains.BRAINS_FILE)\n"
             "print(backup.BACKUP_ROOT); print(paths.journal_key_file(backup.DEFAULT_FILE))\n")

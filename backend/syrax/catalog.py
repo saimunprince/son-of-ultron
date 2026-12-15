@@ -92,7 +92,7 @@ CATALOG: List[Feature] = [
             "SYRAX's face is the orb; the orb already reacts to speech", seen_in="Mark-LV"),
     # ——— Brain ———
     Feature("tool_calling", "Tools called by the model", "Brain", HAVE, "The model acts through tools instead of describing actions.",
-            "OpenManus tool calls through SyraxAgent, every call journaled", seen_in="Mark-LV, Mark-XXXIX-OR"),
+            "Engine tool calls through SyraxAgent, every call journaled", seen_in="Mark-LV, Mark-XXXIX-OR"),
     Feature("brain_failover", "Model ladder with cooldowns", "Brain", HAVE, "Survives quota limits and outages by moving to the next brain.",
             "brains.py BrainRouter: failover chain, per-error cooldowns, smaller-model fallback; routing.py per kind of work; when "
             "every brain fails, the local Ollama is the last resort, waited for up to 2 minutes after a boot", seen_in="Mark-LV"),

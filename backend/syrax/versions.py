@@ -76,7 +76,7 @@ def measure_worktree(worktree: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
     """Run tests + benchmark for the code in ``worktree``. Never raises; records what it could measure."""
     backend = worktree / "backend"
     copied = prepare_worktree(worktree)
-    env = {**os.environ, "OPENMANUS_DISABLE_BROWSER_USE": "1", "SYRAX_DISABLE_WHISPER_WARMUP": "1", "SYRAX_BROWSER": "0",
+    env = {**os.environ, "SYRAX_DISABLE_BROWSER_USE": "1", "SYRAX_DISABLE_WHISPER_WARMUP": "1", "SYRAX_BROWSER": "0",
            "PYTHONPATH": str(backend), "PYTHONDONTWRITEBYTECODE": "1"}
     env.pop("SYRAX_JOURNAL_FILE", None)
     out: Dict[str, Any] = {"tests": None, "bench": None, "notes": [], "copied": copied}

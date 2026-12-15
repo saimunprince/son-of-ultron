@@ -577,7 +577,7 @@
       "outputs": [
         "emit: state, think, tool_start{step}, tool_result{step,image?}, notice"
       ],
-      "state": "OpenManus Memory (messages, trimmed to ~120), current_step, step_limit_hit, last_reply",
+      "state": "Engine Memory (messages, trimmed to ~120), current_step, step_limit_hit, last_reply",
       "persistence": "none (context is snapshotted by the journal via export_context)",
       "capabilities": [
         "chat mode ends turn without tools",
@@ -862,7 +862,7 @@
       ]
     },
     {
-      "component": "OpenManus core (upstream)",
+      "component": "Engine core",
       "purpose": "BaseAgent/ReActAgent/ToolCallAgent loop, LLM client, tool collection, config, loguru logging. Untouched since import.",
       "dependencies": [
         "pydantic 2",

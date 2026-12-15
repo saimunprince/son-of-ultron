@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from syrax import editor as ed  # noqa: E402
 from syrax import guard  # noqa: E402

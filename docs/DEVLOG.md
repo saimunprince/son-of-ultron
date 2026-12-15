@@ -273,7 +273,7 @@ Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`
 
 - Tasks: 27 finished, 1 failed (1017 journal events).
 - Objectives closed: 3
-  - #91 My biggest measured limitation right now: OpenManus core (upstream): no callbacks; SYRAX h
+  - #91 My biggest measured limitation right now: Engine core: no callbacks; SYRAX h
   - #93 My biggest measured limitation right now: Live talk: echo cancellation is the browser's; h
   - #90 Benchmark metric recovery_ms regressed from 4.813 ms to 16.56 ms (+244.1%). Find the cause
 - Quality run #31: 72.7 % of 11 cases; failed: browser_read, fix_import, self_map_release.

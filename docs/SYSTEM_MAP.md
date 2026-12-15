@@ -198,7 +198,7 @@ Manus subclass that streams think/tool/result events through emit, checkpoints a
 | Dependencies | app.agent.manus.Manus; syrax.brains.get_router; syrax.tools; syrax.memory; syrax.desktop; syrax.browser |
 | Inputs | run(request); checkpoint hook (set by Core); ask_tool.answer(text) |
 | Outputs | emit: state, think, tool_start{step}, tool_result{step,image?}, notice |
-| State | OpenManus Memory (messages, trimmed to ~120), current_step, step_limit_hit, last_reply |
+| State | Engine Memory (messages, trimmed to ~120), current_step, step_limit_hit, last_reply |
 | Persistence | none (context is snapshotted by the journal via export_context) |
 | Capabilities | chat mode ends turn without tools; MCP browser tools stay connected between tasks; repair_memory after abort/interruption; self_inspect tool reads the self-model |
 | Limitations | max_steps 20; tool success is a heuristic on the result text (_succeeded) |
@@ -291,7 +291,7 @@ Runs real gates (py_compile, pytest, tsc, eslint, node test, isolated next build
 | Tests | backend/syrax/test_verify.py |
 | Failure Modes | missing venv/node → NOT_VERIFIED → BLOCKED |
 
-## OpenManus core (upstream)
+## Engine core
 
 BaseAgent/ReActAgent/ToolCallAgent loop, LLM client, tool collection, config, loguru logging. Untouched since import.
 

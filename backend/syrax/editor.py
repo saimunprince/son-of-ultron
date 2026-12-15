@@ -1,4 +1,4 @@
-"""SYRAX's file editor: OpenManus' str_replace_editor with the mistakes models
+"""SYRAX's file editor: the engine's str_replace_editor with the mistakes models
 actually make turned into either a safe fix or a precise error.
 
 Measured on 2026-09-30 (22 ok / 11 failed): a missing `path` crashed with a
@@ -151,7 +151,7 @@ SKIP_DIRS ={".git", "node_modules", ".venv", "venv", "__pycache__", ".next", ".c
 
 
 def list_directory(path: Path, depth: int = 2, limit: int = 400) -> str:
-    """What `view` shows for a directory, in Python: OpenManus shells out to
+    """What `view` shows for a directory, in Python: The engine shells out to
     Unix `find`, which on Windows is a different program ("FIND: Parameter
     format not correct", seen live)."""
     rows: List[str] = []
@@ -225,7 +225,7 @@ _KEEP_EOL = KeepEolOperator()
 
 
 class SyraxEditor(StrReplaceEditor):
-    # OpenManus' description and schema cost 632 tokens on every model call;
+    # the engine's description and schema cost 632 tokens on every model call;
     # this says the same in about a third (measured with brains.count_tokens).
     description: str = (
         "View, create and edit files. view: a file (cat -n) or a directory (2 levels). create: write file_text "

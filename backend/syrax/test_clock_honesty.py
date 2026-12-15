@@ -8,7 +8,7 @@ import datetime as dt
 import os
 import re
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from syrax.desktop import DesktopControl, local_clock  # noqa: E402
 from syrax.test_bridge import core_mod, reply, script  # noqa: E402,F401  (script is a fixture)

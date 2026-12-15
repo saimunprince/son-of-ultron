@@ -123,7 +123,7 @@ async def test_manus_enables_cli_mcp_by_default(monkeypatch):
     async def record_connection(self, *args, **kwargs):
         calls.append((args, kwargs))
 
-    monkeypatch.delenv("OPENMANUS_DISABLE_BROWSER_USE", raising=False)
+    monkeypatch.delenv("SYRAX_DISABLE_BROWSER_USE", raising=False)
     monkeypatch.setenv("BROWSER_USE_API_KEY", "bu_test")
     monkeypatch.setenv("BU_CDP_URL", "http://127.0.0.1:9237")
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-be-forwarded")

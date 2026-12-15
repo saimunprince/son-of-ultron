@@ -1,4 +1,4 @@
-# SYRAX bridge extras on top of OpenManus requirements.txt
+# SYRAX bridge extras on top of the engine's requirements.txt
 -r requirements.txt
 websockets>=13,<16
 # voice: neural TTS (free, no key) + local speech recognition

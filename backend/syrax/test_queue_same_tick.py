@@ -4,7 +4,7 @@ queue started the second request first. Requests that share a time keep the orde
 
 import os
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from syrax import journal as jmod  # noqa: E402
 from syrax.core import Core  # noqa: E402

@@ -54,7 +54,7 @@ from syrax.claims import (  # noqa: F401
 
 # Live 2026-11-25: "the original request" sent Groq and Gemini back to an earlier task, and "Never undo" was
 # answered as the request ("No undo is required..."). The step check names the latest request.
-# Replaces OpenManus' per-step prompt ("proactively select the most appropriate
+# Replaces the engine's per-step prompt ("proactively select the most appropriate
 # tool ... suggest the next steps"), which weaker models read as a fresh request:
 # live, a model changed `count = 1` to 2, then back to 1, then to 2 again, and
 # its final said "the user now says: based on user needs, proactively select...".
@@ -465,7 +465,7 @@ def _call_key(command: ToolCall) -> str:
 
 
 class PairSafeMemory(Memory):
-    """OpenManus' Memory, bounded without cutting a tool exchange. Its own limit slices to the last `max_messages`,
+    """The engine's Memory, bounded without cutting a tool exchange. Its own limit slices to the last `max_messages`,
     which can leave a tool result first with its call gone; live 2026-11-01 Gemini refused every such request (HTTP
     400 "function_response.name: Name cannot be empty") and the brain failed over. System messages stay; the rest
     starts at the first user message after the cut (past the results of a cut exchange when there is none)."""
@@ -503,7 +503,7 @@ class SyraxAgent(Manus):
     """
 
     name: str = "SYRAX"
-    description: str = "SYRAX personal AI operator built on OpenManus."
+    description: str = "SYRAX personal AI operator built on its own agent engine."
     memory: Memory = Field(default_factory=PairSafeMemory, description="Agent's memory store")
     system_prompt: str = SYRAX_PERSONA.format(directory=config.workspace_root)
 

@@ -5,9 +5,9 @@ class ToolError(Exception):
         self.message = message
 
 
-class OpenManusError(Exception):
-    """Base exception for all OpenManus errors"""
+class EngineError(Exception):
+    """Base exception for all engine errors"""
 
 
-class TokenLimitExceeded(OpenManusError):
+class TokenLimitExceeded(EngineError):
     """Exception raised when the token limit is exceeded"""

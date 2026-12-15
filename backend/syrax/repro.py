@@ -191,7 +191,7 @@ def proof_env(live_root: Path, wt: Path, guard: bool = False) -> Dict[str, str]:
     (test_bridge, test_guard_isolation) red, so a right change read as CONTRACT. What a test may do is screened
     before it runs (``screen``: nothing above WRITE)."""
     env = {
-        "OPENMANUS_DISABLE_BROWSER_USE": "1", "SYRAX_DISABLE_WHISPER_WARMUP": "1", "SYRAX_BROWSER": "0",
+        "SYRAX_DISABLE_BROWSER_USE": "1", "SYRAX_DISABLE_WHISPER_WARMUP": "1", "SYRAX_BROWSER": "0",
         "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "COLUMNS": "200",
     }
     if guard:

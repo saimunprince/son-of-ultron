@@ -78,7 +78,7 @@ def test_tools(tmp_path):
 
 
 def test_agent_prompt_includes_memory_and_history_is_saved(tmp_path, monkeypatch):
-    os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+    os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
     from fastapi.testclient import TestClient
     from openai.types.chat import ChatCompletionMessage
 

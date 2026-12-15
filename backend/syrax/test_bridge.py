@@ -1,6 +1,6 @@
 """End-to-end test of the SYRAX WebSocket bridge with a scripted fake LLM.
 
-Run: OPENMANUS_DISABLE_BROWSER_USE=1 .venv/bin/python -m pytest syrax/test_bridge.py -q
+Run: SYRAX_DISABLE_BROWSER_USE=1 .venv/bin/python -m pytest syrax/test_bridge.py -q
 """
 
 import asyncio
@@ -9,7 +9,7 @@ import os
 
 import tempfile  # noqa: E402
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 _tmp_mem = __import__("tempfile").mkdtemp()
 os.environ.setdefault("SYRAX_MEMORY_FILE", os.path.join(_tmp_mem, "memory.json"))
 os.environ.setdefault("SYRAX_HISTORY_FILE", os.path.join(_tmp_mem, "history.jsonl"))

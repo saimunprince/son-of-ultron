@@ -83,7 +83,7 @@ class Manus(ToolCallAgent):
     async def initialize_mcp_servers(self) -> None:
         """Initialize connections to configured MCP servers."""
         if _BROWSER_USE_SERVER_ID not in config.mcp_config.servers and os.getenv(
-            "OPENMANUS_DISABLE_BROWSER_USE", ""
+            "SYRAX_DISABLE_BROWSER_USE", ""
         ).lower() not in {"1", "true", "yes"}:
             try:
                 await self.connect_mcp_server(

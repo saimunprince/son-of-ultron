@@ -556,7 +556,7 @@ def default_gates(root: Path = REPO_ROOT, journal_path: Optional[str] = None, jo
     live = root.resolve() == REPO_ROOT.resolve()
     py = venv_python()
     test_env = {
-        "OPENMANUS_DISABLE_BROWSER_USE": "1",
+        "SYRAX_DISABLE_BROWSER_USE": "1",
         "SYRAX_DISABLE_WHISPER_WARMUP": "1",
         "SYRAX_BROWSER": "0",
     }

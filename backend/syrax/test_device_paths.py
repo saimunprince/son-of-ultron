@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from syrax import editor, guard, permissions as P  # noqa: E402
 from syrax.journal import BACKEND_ROOT  # noqa: E402

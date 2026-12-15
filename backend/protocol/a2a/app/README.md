@@ -1,9 +1,9 @@
 # Manus Agent with A2A Protocol
 
-This is an experimental integration of the A2A protocol (https://google.github.io/A2A/#/documentation) with OpenManus, currently supporting only non-streaming mode.
+This is an experimental integration of the A2A protocol (https://google.github.io/A2A/#/documentation) with the engine, currently supporting only non-streaming mode.
 
 ## Prerequisites
-- conda activate 'Your OpenManus python env'
+- conda activate 'Your python env'
 - pip install a2a-sdk==0.2.5
 
 
@@ -13,7 +13,7 @@ This is an experimental integration of the A2A protocol (https://google.github.i
 1. Run A2A Server:
 
    ```bash
-   cd OpenManus
+   cd backend
    python -m protocol.a2a.app.main
    ```
 
@@ -27,7 +27,7 @@ This is an experimental integration of the A2A protocol (https://google.github.i
    uv run .
    ```
 
-3. Send tasks to OpenManus via A2A Client CLI or Register A2A Agent Server in UI
+3. Send tasks to the engine via A2A Client CLI or Register A2A Agent Server in UI
 
 
 ## Examples

@@ -1,6 +1,6 @@
 """SYRAX brain router.
 
-A drop-in replacement for OpenManus' ``LLM`` that talks to many
+A drop-in replacement for the engine's ``LLM`` that talks to many
 OpenAI-compatible providers and fails over between them. Free providers come
 first; one works with no key at all (Pollinations) and one runs fully local
 (Ollama). Keys live in ``brains.json`` in the secrets folder (syrax.paths, 0600) and are
@@ -100,7 +100,7 @@ def _clip_text(text: str, keep: int = CLIP_TO) -> str:
     return f"{text[:head]}\n…[{len(text) - head - tail} characters cut to fit this brain]…\n{text[-tail:]}"
 
 
-# The agent's per-step prompts (OpenManus adds one as a user message on every
+# The agent's per-step prompts (the engine adds one as a user message on every
 # step). The agent registers them; they are never turn starts in fit_request.
 STEP_PROMPTS: set = set()
 
@@ -1008,7 +1008,7 @@ class BrainRouter(LLM):
         except Exception as e:
             return {"id": pid, "ok": False, "error": self._reason(e)}
 
-    # ——— the call OpenManus makes ———
+    # ——— the call the engine makes ———
     async def ask_tool(
         self,
         messages: List[Any],

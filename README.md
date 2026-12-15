@@ -461,7 +461,7 @@ figures.
 | `SYRAX_HOST` | `127.0.0.1` |
 | `SYRAX_PORT` | `8765` |
 | `SYRAX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` |
-| `OPENMANUS_DISABLE_BROWSER_USE` | unset (set `1` to skip the browser MCP) |
+| `SYRAX_DISABLE_BROWSER_USE` | unset (set `1` to skip the browser MCP) |
 | `SYRAX_OLLAMA_URL` | `http://127.0.0.1:11434/v1` |
 | `SYRAX_BRAINS_FILE` | `brains.json` in the secrets folder |
 | `SYRAX_JOURNAL_FILE` | `backend/config/journal.db` |

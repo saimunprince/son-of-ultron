@@ -3,7 +3,7 @@
 import asyncio
 import os
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 import pytest  # noqa: E402
 
@@ -100,5 +100,5 @@ def test_editor_schema_is_compact_and_complete():
     from syrax.brains import count_tokens
     t = SyraxEditor()
     spec = t.to_param()
-    assert count_tokens(spec) < 330  # was 632 from OpenManus
+    assert count_tokens(spec) < 330  # was 632 from the engine
     assert set(spec["function"]["parameters"]["properties"]) == {"command", "path", "file_text", "old_str", "new_str", "insert_line", "view_range"}

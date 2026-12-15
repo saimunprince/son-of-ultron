@@ -3,7 +3,7 @@
 import asyncio
 import os
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from syrax import journal_query as jq  # noqa: E402
 from syrax.journal import Journal  # noqa: E402

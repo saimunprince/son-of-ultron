@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 from app.tool.base import ToolResult  # noqa: E402
 from syrax import instant  # noqa: E402

@@ -219,7 +219,7 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Recall by meaning (new `meaning.py`):** facts near in meaning to the question are added to the word hits, using
   the embedding model of the local Ollama. Nothing leaves the machine; without the model, recall works by words.
 - **The weekly publish waits for a quiet moment:** it starts only when no conversation moved for 15 minutes.
-- **Root `LICENSE` (MIT, owner's choice).** The backend keeps OpenManus's own notice.
+- **Root `LICENSE` (MIT, owner's choice).** The backend keeps the engine's own notice.
 - **Three unused packages are no longer installed** (boto3, docker, baidusearch; owner's approval): the upstream
   modules that imported them at every start now import them optionally.
 
@@ -420,7 +420,7 @@ Four read-only audits ran over the whole project. Fixed so far, each with tests:
   sources, researched 34 days before) and wrote one of those sources; the case wanted the research tool. The new
   `sourced` check accepts research, or stored knowledge when every URL in the report is one it showed.
 - **36 BLOCKED objectives triaged:** most are old (October and November) and stay as history. One loop was real: a
-  documented limitation (echo cancellation in the browser, OpenManus callbacks) whose research was blocked came back
+  documented limitation (echo cancellation in the browser, engine callbacks) whose research was blocked came back
   the next week; a blocked research now counts as researched for the window.
 - **Brain waits measured:** about 35 minutes of waiting in 14 hours, all while Gemini, Groq and Cerebras were rate
   limited at once (mostly during the quality run and the stress test). Every keyed brain is already used; more free
@@ -1123,7 +1123,7 @@ SYRAX was given real tasks (sums, RAM, memory, files, logic, time) and its servi
 
 The owner approved changes to `agent.py` and `brains.py` for these ("kore felo").
 
-- **Gemini HTTP 400:** OpenManus' memory kept its last 100 messages by slicing. In a long task this could leave a
+- **Gemini HTTP 400:** the engine's memory kept its last 100 messages by slicing. In a long task this could leave a
   tool result first with its call gone, and Gemini refused the request. The agent's memory now trims to a turn
   start, and the brain sends any result without its call as a note.
 - **A false "I built the skill":** when no `skill_create` in the task passed, a claim that a skill was built is sent

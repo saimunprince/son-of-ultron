@@ -4,7 +4,7 @@
 import asyncio
 import os
 
-os.environ.setdefault("OPENMANUS_DISABLE_BROWSER_USE", "1")
+os.environ.setdefault("SYRAX_DISABLE_BROWSER_USE", "1")
 
 import pytest  # noqa: E402
 

@@ -11,7 +11,7 @@
     folder only when it passes; a failed revision leaves the old version live (skill.revision_failed).
     Imports of packages that are not installed refuse a skill; installing one is the owner's decision.
 
-A skill is a normal OpenManus tool: ``class Skill(BaseTool)`` with name,
+A skill is a normal engine tool: ``class Skill(BaseTool)`` with name,
 description, parameters and ``async def execute(...)``. Once registered it
 appears in the model's tool list on the next think step (ToolCallAgent calls
 ``available_tools.to_params()`` every step), so SYRAX can build a tool and use
@@ -302,7 +302,7 @@ def run_skill_tests(skill_dir: Path, timeout: float = TEST_TIMEOUT_S) -> dict:
         "PYTHONPATH": os.pathsep.join([guard.SITE_DIR, str(skill_dir.parent.parent), str(BACKEND_ROOT)]),
         guard.ENV: os.pathsep.join(guard.protected_paths()),
         "SYRAX_JOURNAL_FILE": str(skill_dir / ".test-journal.db"),
-        "OPENMANUS_DISABLE_BROWSER_USE": "1",
+        "SYRAX_DISABLE_BROWSER_USE": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     _clean_bytecode(skill_dir)  # py_compile above wrote a .pyc

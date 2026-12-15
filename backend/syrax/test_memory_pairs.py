@@ -1,5 +1,5 @@
 """Live 2026-11-01: Gemini answered HTTP 400 "function_response.name: Name cannot be empty" at contents[0]: the history
-began with a tool result whose call was gone. OpenManus' Memory keeps its last 100 messages by slicing, which can
+began with a tool result whose call was gone. the engine's Memory keeps its last 100 messages by slicing, which can
 cut between a tool call and its result in the middle of a long task (SYRAX's own pair-safe trim runs only at a task's
 start). The agent's memory now trims to a turn start, and the brain never sends a result without its call."""
 

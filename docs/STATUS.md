@@ -40,7 +40,7 @@ cd son-of-ultron
 cd backend
 uv venv .venv --python 3.12            # or: python3.12 -m venv .venv
 uv pip install --python .venv/bin/python -r requirements-syrax.txt   # or .venv/bin/pip install -r requirements-syrax.txt
-cp config/config.syrax.example.toml config/config.toml   # [llm] is a dummy; [daytona] must exist for OpenManus to boot
+cp config/config.syrax.example.toml config/config.toml   # [llm] is a dummy; [daytona] must exist for the engine to boot
 cd ..
 
 # frontend
@@ -63,7 +63,7 @@ http://127.0.0.1:8765/self?section=summary`.
 
 Environment variables (all optional): `SYRAX_PORT`, `SYRAX_JOURNAL_FILE`,
 `SYRAX_AUTONOMY`, `SYRAX_AUTO_RESUME`, `SYRAX_AUTOPUSH`, `SYRAX_QUIET_HOURS`,
-`SYRAX_CYCLE_INTERVAL`, `SYRAX_SKILLS_DIR`, `OPENMANUS_DISABLE_BROWSER_USE`,
+`SYRAX_CYCLE_INTERVAL`, `SYRAX_SKILLS_DIR`, `SYRAX_DISABLE_BROWSER_USE`,
 `SYRAX_DISABLE_WHISPER_WARMUP`. See README for the table.
 
 ## 5. Back up before wiping the OS (not in git)
@@ -81,7 +81,7 @@ restore" (`backend/syrax/backup.py`, checked by `test_backup.py`).
 | The journal | `backend/config/journal.db` | every task, event, verification, objective, knowledge row (the human's facts included), skill record, benchmark, quality run and lesson; in the snapshot (152 MB on 2026-10-25) |
 | Brain keys | `backend/config/brains.json` | provider order, models and API keys; in the snapshot, so the backups folder holds secrets: keep it as private as the file |
 | Legacy memory | `backend/config/memory.json` | the human's facts from before the journal took them over (migrated once); in the snapshot |
-| OpenManus config | `backend/config/config.toml` | needed to boot; in the snapshot |
+| The engine config | `backend/config/config.toml` | needed to boot; in the snapshot |
 | Skills SYRAX built | `backend/skills/<name>/` | outside git (`.gitignore`), not in the snapshot: copy the folder by hand; each skill is verified by its own pytest tests before it is registered again at boot |
 | Claude Code memory | `%USERPROFILE%\.claude\projects\c--ai-agent-son-of-ultron\memory\` | the assistant's notes about this project; not in the snapshot |
 | Login service | Task Scheduler task `SYRAX`, or the Startup folder's `SYRAX.vbs` when the task needs admin | regenerate with `python syrax.py --install-service` |

@@ -126,7 +126,7 @@ SYSTEM_READ = ("/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin", "/etc", "/pr
 HOME_READ = (".gitconfig", ".config/git")  # git refuses to run when it cannot read its config
 SEALED = ("backend/config",)  # the brain keys, the journal, the UI token, the backups' manifests
 # Files in a sealed folder own code may still read. Live 2026-10-29 (autonomy, level 3): the flight_search skill loads
-# app.config, which reads config.toml, and failed "Permission denied"; the file holds OpenManus' boot settings with a
+# app.config, which reads config.toml, and failed "Permission denied"; the file holds the engine's boot settings with a
 # placeholder key ("managed-by-syrax"; the brains' keys are in brains.json), and writing it stays refused.
 UNSEALED = ("backend/config/config.toml",)
 

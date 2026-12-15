@@ -1,6 +1,6 @@
 # SYRAX Architecture
 
-SYRAX is a local autonomous agent built as three layers: the upstream **OpenManus** agent foundation ([`backend/app/`](../backend/app/): `BaseAgent` → `ReActAgent` → `ToolCallAgent` → `Manus`, tool collection, config, logging), the **SYRAX layer** ([`backend/syrax/`](../backend/syrax/): durable journal, core, self-model, autonomy, dev loop, skills, presentation, brain router) and a **Next.js orb UI** ([`frontend/`](../frontend/)). It runs on the owner's own machine (Windows, Linux or macOS) and is started with one command, [`syrax.py`](../syrax.py), which launches two processes: the FastAPI backend on `127.0.0.1:8765` and the Next.js UI on `127.0.0.1:3000`. There is exactly one `Core` per journal: the backend process takes an OS lock on `journal.db.owner` when it opens the journal, and any second `Journal` opened while that lock is held is read-only. Everything below is marked **CURRENT** (exists and is tested), **PARTIAL** (exists with a known gap) or **PLANNED** (not built); nothing planned is described as existing. Capability/limitation detail per component lives in [`SYSTEM_MAP.md`](SYSTEM_MAP.md); the execution semantics (transitions, recovery, resume) in [`EXECUTION_MODEL.md`](EXECUTION_MODEL.md).
+SYRAX is a local autonomous agent built as three layers: the agent foundation ([`backend/app/`](../backend/app/): `BaseAgent` → `ReActAgent` → `ToolCallAgent` → `Manus`, tool collection, config, logging), the **SYRAX layer** ([`backend/syrax/`](../backend/syrax/): durable journal, core, self-model, autonomy, dev loop, skills, presentation, brain router) and a **Next.js orb UI** ([`frontend/`](../frontend/)). It runs on the owner's own machine (Windows, Linux or macOS) and is started with one command, [`syrax.py`](../syrax.py), which launches two processes: the FastAPI backend on `127.0.0.1:8765` and the Next.js UI on `127.0.0.1:3000`. There is exactly one `Core` per journal: the backend process takes an OS lock on `journal.db.owner` when it opens the journal, and any second `Journal` opened while that lock is held is read-only. Everything below is marked **CURRENT** (exists and is tested), **PARTIAL** (exists with a known gap) or **PLANNED** (not built); nothing planned is described as existing. Capability/limitation detail per component lives in [`SYSTEM_MAP.md`](SYSTEM_MAP.md); the execution semantics (transitions, recovery, resume) in [`EXECUTION_MODEL.md`](EXECUTION_MODEL.md).
 
 ## 1. Layers
 
@@ -48,7 +48,7 @@ SYRAX is a local autonomous agent built as three layers: the upstream **OpenManu
 1. **Submit.** [`Syrax.tsx`](../frontend/components/Syrax.tsx) `submit()` sends `{"type":"task","text":…,"voice?":…}` through [`SyraxClient`](../frontend/lib/syraxClient.ts) (an `answer` instead when a question is pending).
 2. **Session.** [`server.py`](../backend/syrax/server.py) `ws_endpoint` checks the `Origin` allow-list (`localhost:3000`, `127.0.0.1:3000`), creates a `Session`, and `Session.handle` dispatches on `msg["type"]`. For `task` it refuses when `core.busy` ("Already executing"), broadcasts the `user` echo, then calls `Core.submit`.
 3. **Core.submit** ([`core.py`](../backend/syrax/core.py)): under `_submit_lock`, busy check → `ensure_agent()` (builds the `SyraxAgent` once, wires engines into tools, attaches VERIFIED skills) → `devloop.begin_task()` (records which repo files were already dirty, so the task owns only its own edits) → `journal.start_task` (task row `IN_PROGRESS`, `task.started` event) → `_route` (routing.py may pick a brain measured best for this kind of request; `brain.routed` journaled) → `Running{task_id, goal, session_id, asyncio.Task}` → `asyncio.create_task(_run)`.
-4. **SyraxAgent.run** ([`agent.py`](../backend/syrax/agent.py)): rebuilds the system prompt (persona + tool guide + `MemoryStore.prompt_block()`), emits `state: thinking`, then runs the OpenManus step loop (`max_steps` 20). Each `think()` emits `state: thinking{step}` and a journaled `think`; the LLM call goes through **`BrainRouter.ask_tool`** ([`brains.py`](../backend/syrax/brains.py)): providers tried in the saved order (routed brain first when set), skipping those in cooldown, emitting `brain.failover` / `brain.answered`; all failing → `BrainError`.
+4. **SyraxAgent.run** ([`agent.py`](../backend/syrax/agent.py)): rebuilds the system prompt (persona + tool guide + `MemoryStore.prompt_block()`), emits `state: thinking`, then runs the engine step loop (`max_steps` 20). Each `think()` emits `state: thinking{step}` and a journaled `think`; the LLM call goes through **`BrainRouter.ask_tool`** ([`brains.py`](../backend/syrax/brains.py)): providers tried in the saved order (routed brain first when set), skipping those in cooldown, emitting `brain.failover` / `brain.answered`; all failing → `BrainError`.
 5. **Tool step.** `execute_tool` emits `tool_start{step}` and `state: acting{tool}`, runs the tool (repeated identical calls are refused as loops; `browser_*` first ensures the dedicated Chrome), then emits `tool_result{ok, output, image?}`. `act()` then calls the core's checkpoint hook with stage `observed:<tools>`.
 6. **Journal first, then fan-out.** Every agent event goes to `Core.emit`; `_journal_type` maps `tool_start → tool.started`, `tool_result → tool.completed|tool.failed`, `think/ask/final`, `brain.*`; everything else (`state`, `notice`, `error`) is broadcast directly. `Journal.record` writes event + task-row update in one transaction, then notifies subscribers: `Core._on_journal_event` → `broadcast` to every `Session.send`, and `PresentationEngine.on_event` → `presentation.created/dismissed` → `Stage.tsx`. A failed journal write sets `unjournaled` on the running task and forwards the event with `"unjournaled": true`.
 7. **Checkpoints.** `Core._checkpoint` → `Journal.checkpoint`: a `checkpoints` row (completed steps, in-flight operation, evidence state, agent context ≤ 200 KB) plus a `checkpoint.created` event, after every tool step and once more at `final`.
@@ -101,7 +101,7 @@ Each component below uses its exact name from [`system_map.json`](system_map.jso
 - **Status:** CURRENT ([map](SYSTEM_MAP.md#journal)). Same note as Core: `CHECKABLE_TOOLS = {"str_replace_editor"}`; `python_execute`, `browser_*`, `desktop` side effects are not verified after a crash.
 - **Purpose:** Durable execution record and single source of truth: tasks with an enforced status transition table, events, semantic checkpoints, verifications, objectives, knowledge, skills, benchmarks, quality runs, experiments; crash recovery; fan-out to subscribers; bounded maintenance.
 - **Entry point:** [`journal.py`](../backend/syrax/journal.py): `Journal.__init__` (opens, locks owner, runs `recover_interrupted`), `start_task`, `record`, `checkpoint`, `verify_operation`, `resume_context`, `maintain`, `get_journal()`.
-- **Important files:** `journal.py` (imports nothing from OpenManus); `test_journal.py` (SIGKILL matrix, transition table, idempotent recovery).
+- **Important files:** `journal.py` (imports nothing from the engine); `test_journal.py` (SIGKILL matrix, transition table, idempotent recovery).
 - **Dependencies:** stdlib only (sqlite3, threading, asyncio, subprocess for `git rev-parse`).
 - **Inputs:** `start_task`, `record(type, payload, task_id)`, `checkpoint`, `record_verification`, `add_objective/knowledge/skill/benchmark/quality_run/experiment`, `mark_resumed`.
 - **Outputs:** `Event` objects (`wire()` renames to frontend types) to subscribers; query methods (`task`, `tasks`, `events`, `task_detail`, `events_between`, `tool_stats`, `status_counts`, …).
@@ -214,10 +214,10 @@ Each component below uses its exact name from [`system_map.json`](system_map.jso
 - **Purpose:** `Manus` subclass that streams think/tool/result events through `emit`, checkpoints after each tool step, refuses repeated identical calls, forces a real final answer, and exports/imports working context for resume.
 - **Entry point:** [`agent.py`](../backend/syrax/agent.py): `SyraxAgent.create(emit)`, `run`, `think`, `execute_tool`, `act`, `export_context/import_context`, `repair_memory`.
 - **Important files:** `agent.py`, [`prompt.py`](../backend/syrax/prompt.py) (persona), `tools.py` (`WebAskHuman`, `AsyncPythonExecute`), `editor.py`, `journal_query.py`.
-- **Dependencies:** `app.agent.manus.Manus`, `syrax.brains.get_router` (replaces the OpenManus `LLM`), `syrax.desktop`, `syrax.browser`, `syrax.memory`.
+- **Dependencies:** `app.agent.manus.Manus`, `syrax.brains.get_router` (replaces the engine `LLM`), `syrax.desktop`, `syrax.browser`, `syrax.memory`.
 - **Inputs:** `run(request)`; `checkpoint` hook set by the core; `ask_tool.answer(text)` from the `answer` message.
 - **Outputs:** `emit`: `state`, `think`, `tool_start{step}`, `tool_result{step, image?}`, `notice`.
-- **Persistence:** none; OpenManus `Memory` (trimmed to ~120 messages) is snapshotted by the journal through `export_context`.
+- **Persistence:** none; the engine `Memory` (trimmed to ~120 messages) is snapshotted by the journal through `export_context`.
 - **Failure behavior:** step limit → `step_limit_hit` → task `PARTIAL`; browser unavailable → error string to the model; abort/interruption → `repair_memory` fixes dangling tool calls.
 
 ### BrainRouter
@@ -301,8 +301,8 @@ Each component below uses its exact name from [`system_map.json`](system_map.jso
 
 ### Foundation and process layer
 
-### OpenManus core (upstream)
-- **Status:** CURRENT ([map](SYSTEM_MAP.md#openmanus-core-upstream))
+### Engine core
+- **Status:** CURRENT ([map](SYSTEM_MAP.md#engine-core))
 - **Purpose:** `BaseAgent` / `ReActAgent` / `ToolCallAgent` / `Manus` loop, `LLM` client, `ToolCollection`, config, loguru logging, MCP client. Untouched since import; SYRAX hooks by subclassing.
 - **Entry point:** [`backend/app/agent/manus.py`](../backend/app/agent/manus.py) `Manus`, [`backend/app/agent/toolcall.py`](../backend/app/agent/toolcall.py) `ToolCallAgent.execute_tool`.
 - **Important files:** `backend/app/**`; upstream tests in `backend/tests/**` (not part of the SYRAX gate).
@@ -369,7 +369,7 @@ All CURRENT and tested (`test_<name>.py` beside each). Since 2026-10-12 every mo
 | `backend/config/journal.db` (+ `-wal`, `-shm`) | tables `meta`, `tasks`, `events`, `checkpoints`, `verifications`, `objectives`, `knowledge`, `benchmarks`, `quality_runs`, `experiments`, `skills` | `Journal` (owner process only) | no |
 | `backend/config/journal.db.owner` | OS lock file marking the live owner | `journal._lock_owner` | no |
 | `backend/config/brains.json` | provider keys, models, order (mode 0600) | `BrainStore.save` from the BRAIN panel | never |
-| `backend/config/config.toml` | OpenManus config (`[llm]` placeholder, `[daytona]`) | `syrax.py --setup` from the example | no |
+| `backend/config/config.toml` | The engine config (`[llm]` placeholder, `[daytona]`) | `syrax.py --setup` from the example | no |
 | `backend/config/rollback/*.patch` | diff snapshots taken before a gate or a post-task rollback | `DevLoop.snapshot` | no |
 | `backend/config/memory.json`, `history.jsonl` | legacy memory, read once / fallback only | legacy `MemoryStore` | no |
 | `backend/skills/<name>/` | skill code, tests, `skill.json` | `SkillFactory` | no (only `README.md`) |
