@@ -35,7 +35,10 @@ from typing import Callable, Dict, List, Optional, Tuple
 from syrax.journal import Journal, _git_head
 
 REGRESSION_PCT = 50.0
-MIN_ABS_MS = 5.0
+# Audit 2026-12-15: with a 5 ms floor, 4.8 ms -> 9.7 ms and 1.6 ms -> 6.9 ms on a busy desktop were REGRESSIONs
+# (8 of the last 40 runs), and each derived an objective that chased scheduler noise. Below 20 ms nothing a human
+# or a task can notice changes; SYRAX_BENCH_MIN_ABS_MS sets another floor.
+MIN_ABS_MS = float(os.getenv("SYRAX_BENCH_MIN_ABS_MS", "20"))
 LOWER_IS_BETTER = True
 BASELINE_KEY = "bench_baseline_id"  # journal meta: the pinned known-good run
 

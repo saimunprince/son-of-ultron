@@ -22,7 +22,9 @@ def test_compare_flags_only_real_regressions():
     assert bench.compare({"a": 1.0}, None)[0] == "BASELINE"
 
 
-def test_run_and_record_baseline_then_pass_or_regression(tmp_path):
+def test_run_and_record_baseline_then_pass_or_regression(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench, "MIN_ABS_MS", 0.0)  # the mechanism, not the noise floor
+    monkeypatch.setenv("SYRAX_BENCH_MIN_ABS_MS", "0")
     j = Journal(tmp_path / "j.db")
     first = bench.run_and_record(j)
     assert first["status"] == "BASELINE" and first["compared_to"] is None and first["git_head"]
@@ -37,7 +39,9 @@ def test_run_and_record_baseline_then_pass_or_regression(tmp_path):
     assert "REGRESSION" in bench.format_report(third) and "BENCHMARK BASELINE" in bench.format_report(first)
 
 
-def test_performance_gate_uses_the_journal(tmp_path):
+def test_performance_gate_uses_the_journal(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench, "MIN_ABS_MS", 0.0)  # the mechanism, not the noise floor
+    monkeypatch.setenv("SYRAX_BENCH_MIN_ABS_MS", "0")
     ok, text = performance_gate(str(tmp_path / "g.db"))
     assert ok and "BENCHMARK BASELINE" in text
     j = Journal(tmp_path / "g.db", recover=False)
@@ -58,3 +62,12 @@ def test_suite_cleans_its_scratch_directory():
     before = set(glob.glob("/tmp/syrax-bench-*"))
     bench.run_suite()
     assert set(glob.glob("/tmp/syrax-bench-*")) - before == set()
+
+
+def test_a_few_milliseconds_are_noise_and_a_real_slowdown_is_not():
+    """Audit 2026-12-15: 4.8 ms -> 9.7 ms was a REGRESSION and derived an objective; below the floor it is noise."""
+    assert bench.MIN_ABS_MS >= 20
+    status, deltas = bench.compare({"recovery_ms": 13.4}, {"recovery_ms": 4.8})
+    assert status == "PASS" and deltas["recovery_ms"]["regression"] is False
+    status, deltas = bench.compare({"recovery_ms": 100.2}, {"recovery_ms": 4.8})
+    assert status == "REGRESSION" and deltas["recovery_ms"]["regression"] is True

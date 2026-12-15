@@ -55,7 +55,9 @@ def test_a_later_run_compares_with_the_pinned_baseline_not_the_previous(tmp_path
     j.close()
 
 
-def test_creep_against_the_pinned_baseline_is_a_regression(tmp_path):
+def test_creep_against_the_pinned_baseline_is_a_regression(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench, "MIN_ABS_MS", 0.0)  # the mechanism, not the noise floor
+    monkeypatch.setenv("SYRAX_BENCH_MIN_ABS_MS", "0")
     j = Journal(tmp_path / "j.db")
     fast = j.add_benchmark_sync({k: 0.001 for k in bench.run_suite(tmp_path / "w")}, "BASELINE", {})
     bench.pin_baseline(j, fast["id"])

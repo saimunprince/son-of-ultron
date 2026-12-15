@@ -600,22 +600,37 @@ class RememberTool(BaseTool):
 
 class RecallTool(BaseTool):
     name: str = "recall"
-    description: str = "Search long-term memory for facts about the human."
+    description: str = ("Search long-term memory for facts about the human. With past=true, also search earlier "
+                        "conversations (what was asked and answered before).")
     parameters: dict = {
         "type": "object",
-        "properties": {"query": {"type": "string", "description": "Keywords; empty for the latest facts."}},
+        "properties": {"query": {"type": "string", "description": "Keywords; empty for the latest facts."},
+                       "past": {"type": "boolean", "description": "Also search past conversations for the keywords."}},
         "required": [],
     }
     store: Optional[MemoryStore] = Field(default=None, exclude=True)
     origin_provider: Optional[Callable[[], Tuple[Optional[str], Optional[str]]]] = Field(default=None, exclude=True)
 
-    async def execute(self, query: str = "") -> str:
+    async def execute(self, query: str = "", past: bool = False) -> str:
         store = self.store or get_memory()
+        origin, task_id = (None, None) if self.origin_provider is None else self.origin_provider()
         if self.origin_provider is None:
             hits = store.recall(query)
         else:  # an eval recalls what it remembered itself; any other task sees the owner's memory only
-            hits = store.recall(query, origin=self.origin_provider()[0])
-        return "\n".join(f"[{f['id']}] ({f.get('type', 'fact')}) {_marked(f)}" for f in hits) or "No matching memories."
+            hits = store.recall(query, origin=origin)
+        out = "\n".join(f"[{f['id']}] ({f.get('type', 'fact')}) {_marked(f)}" for f in hits) or "No matching memories."
+        if past and query.strip() and origin != "eval":
+            # audit 2026-12-15: earlier conversations, ranked by FTS5 (pastsearch); a quality case never reads them
+            import asyncio
+
+            from syrax import pastsearch
+
+            try:
+                found = await asyncio.to_thread(pastsearch.search, query, 5, None, task_id)
+                out += "\n\n" + pastsearch.render(found)
+            except Exception as e:  # the search never fails the recall
+                out += f"\n\nPast conversations could not be searched: {str(e)[:120]}"
+        return out
 
 
 class ForgetTool(BaseTool):

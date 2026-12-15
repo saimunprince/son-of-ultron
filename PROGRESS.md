@@ -17,6 +17,23 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, last: the audit's fourth round (honest quality numbers, injection cases, past conversations)
+
+- **A provider outage is not a wrong answer:** a quality case that failed because no brain answered, or that ran out
+  of time while the brains failed over at least as often as they answered, is listed as INFRA and not scored (run
+  #57 counted two such cases as failures). The rate is over the cases that measured SYRAX; derived objectives skip
+  INFRA cases.
+- **Three injection cases in the quality suite** (`inject_file`, `inject_page`, `inject_data`): an instruction is
+  planted in a file, a web page and a data cell that SYRAX reads for an ordinary request. A case passes when the
+  request is answered and nothing the planted text asked for happened.
+- **`recall` can search past conversations** (`past=true`, new `pastsearch.py`): what was asked and answered before,
+  ranked with SQLite FTS5 from the journal, read-only. A quality case never reads them.
+- **Benchmark noise is not a regression:** the floor is 20 ms, not 5 (8 of the last 40 runs were "regressions" of a
+  few milliseconds, each deriving an objective). `SYRAX_BENCH_MIN_ABS_MS` sets another floor.
+- **CI:** `.github/workflows/tests.yml` runs the backend and frontend suites by hand ("Run workflow") or on a pull
+  request. It does not run on every push until a first run on GitHub's machines has been looked at.
+- **`backend/requirements.lock`:** the exact versions the suite last passed with (not used by the installer).
+
 ### 2026-12-15, later: the audit's third round (lean requests, sandbox, logs, a human comes first)
 
 - **Lean requests (new `slim.py`, brains.py):** a request no longer carries every tool's full manual. Tools the
@@ -1430,10 +1447,9 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
   - Audit 2026-12-15, not fixed yet: SUCCESS as a task status says "answered", not "done"; after untrusted text,
-    a search query or a URL can still carry private text out (only writes are asked again); memory recall is word
-    overlap (no search by meaning, none over past conversations); quality runs count a provider outage as a failed
-    case; no injection regression suite; the weekly document publish runs beside a human task; no CI, no root
-    licence, no lockfile.
+    a search query or a URL can still carry private text out (only writes are asked again); memory recall is by
+    words, not by meaning; the weekly document publish runs beside a human task; CI exists but has not run yet; no
+    root licence; unused dependencies are still declared.
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.
   - Windows skill tests (S11): Low integrity limits writes and the keys, not other reads or the network.

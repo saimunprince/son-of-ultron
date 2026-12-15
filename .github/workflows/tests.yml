@@ -1,0 +1,56 @@
+# The test suites, run by hand or on a pull request (audit 2026-12-15: the repository had no CI at its root; the
+# workflows under backend/.github are the upstream project's and GitHub never runs them from there).
+# It does not run on every push yet: SYRAX pushes its own document commits, and the first runs on GitHub's machines
+# (no desktop session, no local brain) should be looked at by a human before they gate anything.
+name: tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SYRAX_AUTONOMY: "0"
+      SYRAX_NO_SECRETS_MIGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-syrax.txt
+      - name: Install
+        run: python -m pip install -r requirements-syrax.txt
+        working-directory: backend
+      - name: Configuration (the example file, no keys)
+        run: cp backend/config/config.syrax.example.toml backend/config/config.toml
+      - name: Tests
+        working-directory: backend
+        run: python -m pytest -q -p no:cacheprovider syrax
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend

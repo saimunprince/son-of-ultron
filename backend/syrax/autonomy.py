@@ -617,7 +617,7 @@ def derive_objectives(journal: Journal, selfmodel: Any) -> int:
                 created += bool(ok)
     q = journal.quality_runs(limit=2)
     if q and q[0]["status"] == "REGRESSION":
-        failed = [r["id"] for r in q[0]["results"] if not r.get("ok")]
+        failed = [r["id"] for r in q[0]["results"] if not r.get("ok") and not r.get("infra")]
         sus = suspects(journal, q[0], q[1] if len(q) > 1 else None)
         named = (f" The changes made between the previous run and this one are the first suspects: "
                  + "; ".join(f"{x['commit'][:8]} {x['summary'][:60]}" for x in sus[:5])
@@ -636,8 +636,8 @@ def derive_objectives(journal: Journal, selfmodel: Any) -> int:
     # derived (24 of them, 2026-09-30..10-19, produced no commit; #217 and #283 tried to change the case's own files)
     runs = journal.quality_runs(limit=2) if not repro.enabled() else []
     if len(runs) == 2:
-        failed_now = {r["id"]: r for r in runs[0]["results"] if not r.get("ok")}
-        failed_before = {r["id"] for r in runs[1]["results"] if not r.get("ok")}
+        failed_now = {r["id"]: r for r in runs[0]["results"] if not r.get("ok") and not r.get("infra")}
+        failed_before = {r["id"] for r in runs[1]["results"] if not r.get("ok") and not r.get("infra")}
         for cid in sorted(set(failed_now) & failed_before):
             r = failed_now[cid]
             why = "; ".join(c["check"] + " → " + str(c.get("detail", ""))[:80] for c in r.get("checks", []) if not c.get("ok"))
