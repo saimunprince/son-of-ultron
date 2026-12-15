@@ -372,9 +372,15 @@ def confinement(kind: Optional[str], out_path: str, tmpdir: str, timeout: int) -
 _MAIN_LOCK = threading.Lock()
 
 
-def start_without_main(proc) -> None:
+def start_without_main(proc, abandoned: Optional[threading.Event] = None) -> None:
     """proc.start() with __main__'s __spec__ and __file__ hidden for the moment the spawn data is taken, so the
-    child does not re-import the parent's main module; both are put back however the start ends."""
+    child does not re-import the parent's main module; both are put back however the start ends.
+
+    `abandoned` (2026-12-16): the caller sets it when it stops waiting for this start (the task was stopped, the start
+    took too long). The caller used to kill the worker from a done-callback of the asyncio task around this thread;
+    when that task was itself cancelled the callback ran before the process existed (pid None), the thread went on
+    to start it, and a worker nobody waited for ran to its end (measured in the soak test: a 30 s sleeper alive
+    after its task was stopped). Now the thread that starts the worker also kills it when it was abandoned meanwhile."""
     main = sys.modules.get("__main__")
     with _MAIN_LOCK:
         saved = {k: getattr(main, k) for k in ("__spec__", "__file__") if main is not None and hasattr(main, k)}
@@ -389,6 +395,8 @@ def start_without_main(proc) -> None:
                 setattr(main, k, v)
             if main is not None and "__spec__" not in saved and hasattr(main, "__spec__"):
                 del main.__spec__
+    if abandoned is not None and abandoned.is_set():
+        _kill_quietly(proc)
 import re  # noqa: E402
 import time  # noqa: E402
 from typing import Dict  # noqa: E402
@@ -657,13 +665,16 @@ class AsyncPythonExecute(PythonExecute):
         ensure_spawn()
         recv, send = multiprocessing.Pipe(duplex=False)
         proc = multiprocessing.Process(target=guarded_run, args=(code, send, safe_globals, paths, out_path, confine), daemon=True)
-        starter = asyncio.ensure_future(asyncio.to_thread(start_without_main, proc))
+        abandoned = threading.Event()  # set when nobody waits for the start any more (see start_without_main)
+        starter = asyncio.ensure_future(asyncio.to_thread(start_without_main, proc, abandoned))
         try:
             done, _ = await asyncio.wait({starter}, timeout=START_TIMEOUT_S)
         except asyncio.CancelledError:
+            abandoned.set()
             starter.add_done_callback(lambda _f: _kill_quietly(proc))
             raise
         if not done:  # the start is stuck; whatever it starts later is killed
+            abandoned.set()
             starter.add_done_callback(lambda _f: _kill_quietly(proc))
             return {"observation": f"Error: python_execute could not start a worker process within {START_TIMEOUT_S:g} s (the machine may be short of memory); nothing ran", "success": False}
         if starter.exception() is not None:

@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -486,13 +487,16 @@ async def _run_skill_call(tool: BaseTool, kwargs: dict, name: Optional[str], con
     recv, send = multiprocessing.Pipe(duplex=False)
     proc = multiprocessing.Process(target=_skill_child.run, args=(module, file, qualname, dict(kwargs), send, guard.protected_paths(), extra, confine),
                                    daemon=True, name=f"syrax-skill-{name}")
-    starter = asyncio.ensure_future(asyncio.to_thread(start_without_main, proc))
+    abandoned = threading.Event()  # set when nobody waits for the start any more (tools.start_without_main)
+    starter = asyncio.ensure_future(asyncio.to_thread(start_without_main, proc, abandoned))
     try:
         done, _ = await asyncio.wait({starter}, timeout=max(0.05, min(SKILL_START_TIMEOUT_S, timeout)))
     except asyncio.CancelledError:
+        abandoned.set()
         starter.add_done_callback(lambda _f: _kill_quietly(proc))
         raise
     if not done:  # whatever the stuck start brings up later is killed
+        abandoned.set()
         starter.add_done_callback(lambda _f: _kill_quietly(proc))
         recv.close()
         if time.monotonic() >= deadline:

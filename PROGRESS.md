@@ -30,7 +30,12 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
   one provider call is wrapped from `core.py`.
 - **Limits:** a name that is also a common word is replaced wherever it stands as a word; images and screenshots are
   not covered; a web search, online speech recognition and the online voice still carry what they are given.
-- Tests: `test_privatename.py` (6).
+- Tests: `test_privatename.py` (8).
+- **Found on the way: a stopped task could leave its worker running.** When a task was stopped while the
+  `python_execute` (or a skill's) interpreter was still starting, and the start's own task was cancelled too, the
+  kill ran before the process existed; the worker then started and ran to its end with nobody waiting. The thread
+  that starts a worker now also kills it when the start was abandoned meanwhile. `test_abandoned_start.py` (2); the
+  soak test names whose worker was left and its age.
 
 ### 2026-12-16, 05:30: research and the browser reach public addresses only
 
