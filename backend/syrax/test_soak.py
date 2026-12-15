@@ -7,6 +7,7 @@ intact, and memory growth bounded."""
 
 import os
 import sys
+import time
 
 import pytest
 
@@ -64,7 +65,11 @@ def test_many_tasks_with_stops_leave_nothing_behind(script):
     assert len(tasks) == ROUNDS + 1
     assert all(t["status"] in TERMINAL for t in tasks), [(t["goal"], t["status"]) for t in tasks]
     assert sum(t["status"] == "CANCELLED" for t in tasks) == ROUNDS // 3
-    left = workers()
+    # 2026-12-16: on a loaded machine (load average 4) the gate failed here three times in five with one worker still
+    # listed: a killed worker takes a moment to go. It gets 10 s; a worker that was not killed sleeps 30 s and still fails.
+    deadline = time.monotonic() + 10
+    while (left := workers()) and time.monotonic() < deadline:
+        time.sleep(0.25)
     assert left == [], [" ".join(psutil.Process(p).cmdline())[-160:] for p in left]  # no worker outlived its task
     assert j.verify_chain(5000)["ok"]
     grew_mb = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss0) / 1024
