@@ -618,6 +618,20 @@ class RecallTool(BaseTool):
             hits = store.recall(query)
         else:  # an eval recalls what it remembered itself; any other task sees the owner's memory only
             hits = store.recall(query, origin=origin)
+        if query.strip():
+            # audit 2026-12-15: facts near in meaning that share no word with the query (meaning.py, the local
+            # embedding model; skipped silently when it is absent)
+            import asyncio as _asyncio
+
+            from syrax import meaning
+
+            try:
+                pool = store.facts(origin) if self.origin_provider is not None else store.facts()
+                seen = {f["id"] for f in hits}
+                near = await _asyncio.to_thread(meaning.rank, query, [f for f in pool if f["id"] not in seen], 5)
+                hits = list(hits) + near
+            except Exception:
+                pass
         out = "\n".join(f"[{f['id']}] ({f.get('type', 'fact')}) {_marked(f)}" for f in hits) or "No matching memories."
         if past and query.strip() and origin != "eval":
             # audit 2026-12-15: earlier conversations, ranked by FTS5 (pastsearch); a quality case never reads them

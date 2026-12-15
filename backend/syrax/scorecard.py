@@ -26,7 +26,17 @@ def compute(journal: Journal) -> Dict[str, dict]:
         for r in run["results"]:
             if r.get("task_id"):
                 graded[r["task_id"]] = bool(r.get("ok"))
-    out: Dict[str, dict] = defaultdict(lambda: {"tasks": 0, "success": 0, "steps": 0, "graded": 0, "graded_ok": 0})
+    # audit 2026-12-15 (R6): own work that was judged against its objective (task.judged): "proven" is the share the
+    # evidence called DONE, beside the share that merely ended SUCCESS
+    judged: Dict[str, bool] = {}
+    try:
+        for e in journal.events_of_type("task.judged", limit=2000):
+            p = e.get("payload") or {}
+            if p.get("task_id"):
+                judged.setdefault(p["task_id"], bool(p.get("proven")))
+    except Exception:
+        pass
+    out: Dict[str, dict] = defaultdict(lambda: {"tasks": 0, "success": 0, "steps": 0, "graded": 0, "graded_ok": 0, "judged": 0, "proven": 0})
     for tid, provs in per_task.items():
         task = journal.task(tid)
         if not task or not provs:
@@ -39,6 +49,9 @@ def compute(journal: Journal) -> Dict[str, dict]:
         if tid in graded:
             s["graded"] += 1
             s["graded_ok"] += graded[tid]
+        if tid in judged:
+            s["judged"] += 1
+            s["proven"] += judged[tid]
     result = {}
     for pid, s in out.items():
         if not pid:
@@ -49,6 +62,8 @@ def compute(journal: Journal) -> Dict[str, dict]:
             "avg_steps": round(s["steps"] / s["tasks"], 1) if s["tasks"] else None,
             "graded": s["graded"],
             "quality": round((s["graded_ok"] + 1) / (s["graded"] + 2), 2),
+            "judged": s["judged"],
+            "proven_rate": round(s["proven"] / s["judged"], 2) if s["judged"] else None,
         }
     return result
 
@@ -75,7 +90,8 @@ def render(card: Dict[str, dict]) -> str:
     rows = sorted(card.items(), key=lambda x: -x[1]["tasks"])
     return "\n".join(
         f"{p}: {c['tasks']} tasks, success {c['success_rate']:.0%}, {c['avg_steps']} steps avg, "
-        f"quality {c['quality']:.0%} over {c['graded']} graded" for p, c in rows
+        f"quality {c['quality']:.0%} over {c['graded']} graded"
+        + (f", own work proven {c['proven_rate']:.0%} of {c['judged']} judged" if c.get("judged") else "") for p, c in rows
     ) or "no brain has answered a task yet"
 
 

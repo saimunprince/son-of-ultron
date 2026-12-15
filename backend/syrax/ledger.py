@@ -61,6 +61,23 @@ def due(journal: Journal, now: Optional[float] = None) -> bool:
     return _since(journal, PUBLISHED, now) >= EVERY_S and _since(journal, ATTEMPTED, now) >= RETRY_S
 
 
+HUMAN_QUIET_S = float(os.getenv("SYRAX_PUBLISH_QUIET_S", "900"))
+
+
+def human_quiet(journal: Journal, now: Optional[float] = None, quiet_s: Optional[float] = None) -> bool:
+    """Audit 2026-12-15 (R8): the publish runs the whole test gate (16-19 min) outside the busy flag, beside whatever
+    the human asks meanwhile. It now starts only when no conversation moved in the last HUMAN_QUIET_S; a request made
+    during a publish still runs beside it."""
+    now = now or time.time()
+    quiet = HUMAN_QUIET_S if quiet_s is None else quiet_s
+    try:
+        with journal._lock:
+            r = journal._db.execute("SELECT MAX(updated) FROM tasks WHERE kind = 'conversation'").fetchone()
+    except Exception:
+        return True
+    return not r or r[0] is None or now - float(r[0]) >= quiet
+
+
 BEFORE_RELEASE = ("> Written by the daily publish before its own gate and commit: this publish's verification, commit and "
                   "matrix appear in the next one (audit 2026-11-01, D1).")
 

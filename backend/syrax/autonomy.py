@@ -1418,7 +1418,7 @@ class Autonomy:
             if os.getenv("SYRAX_PUBLISH_RISE", "0") == "1":
                 from syrax import ledger
 
-                if ledger.due(self.journal):
+                if ledger.due(self.journal) and ledger.human_quiet(self.journal):
                     # M3: the evidence publishes itself, through SYRAX's own isolated release
                     try:
                         core_dl = getattr(self.core, "devloop", None)
@@ -1592,6 +1592,14 @@ class Autonomy:
         judged = verdict
         verdict, contract = await asyncio.to_thread(contracts.assess, self.journal, objective, task, verdict, evidence, "task")
         rep.verdict = verdict
+        # Audit 2026-12-15 (R6): a task's status says how it ended ("SUCCESS" = it gave an answer), not whether the
+        # work was done: 15 autonomous tasks ended SUCCESS in two weeks and 3 were judged DONE. The judgment is now
+        # journaled beside the task, so every count of own work can say "proven" and not only "answered".
+        try:
+            await self.journal.record("task.judged", {"task_id": task_id, "objective_id": objective["id"], "task_status": task.get("status"),
+                                                      "verdict": verdict, "proven": verdict == "DONE"})
+        except Exception as e:
+            logger.warning(f"task.judged not recorded: {e}")
         attempts = objective["attempts"] + 1
         lesson = _lesson(objective, task, verdict, evidence)
         if judged == "DONE" and verdict != "DONE":  # the check read as met, the contract withdrew it

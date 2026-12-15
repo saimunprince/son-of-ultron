@@ -219,6 +219,8 @@ class Decision:
     targets: List[str] = field(default_factory=list)
     harm: List[str] = field(default_factory=list)
     scope: str = "any"  # repo | workspace | outside | any (only the editor knows)
+    carries: str = ""   # why the call could carry data out (outbound), "" when it does not
+    carried: str = ""   # the address or query that carries it
 
 
 @dataclass
@@ -462,7 +464,45 @@ def _under(p: Path, base: Path) -> bool:
         return False
 
 
+# Audit 2026-12-15 (S10): after untrusted text was read, only writes were asked again; a planted instruction could
+# still send what SYRAX knows out in a search query or in an address's query string, both READ_ONLY. A call that
+# reads the network is fine; one whose address or query is long enough to carry a secret is asked again once the
+# task has read untrusted text (risky_after_untrusted), unless the human's own request contains that address.
+OUT_URL = re.compile(r"https?://[^\s'\"<>)\]]+", re.I)
+OUT_URL_DATA = 80      # characters of query string and fragment an address may carry unasked
+OUT_URL_LEN = 300      # ... and of the whole address
+OUT_QUERY_LEN = 250    # characters a search query may carry unasked
+SEARCH_TOOLS = ("research", "web_search", "paper_research", "github_research")
+
+
+def outbound(name: str, args: Any) -> Tuple[str, str]:
+    """(why, what) when a call's address or search query could carry data out, else ("", "")."""
+    text = _strings(args)
+    for url in OUT_URL.findall(text):
+        if url.lower().startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
+            continue
+        host = url.split("//", 1)[1].split("/", 1)[0].split("@")[-1]
+        data = url.split("?", 1)[1] if "?" in url else (url.split("#", 1)[1] if "#" in url else "")
+        if len(data) > OUT_URL_DATA or len(url) > OUT_URL_LEN:
+            return f"its address carries {len(data) or len(url)} characters of data to {host[:60]}", url
+    if name in SEARCH_TOOLS:
+        a = args if isinstance(args, dict) else {}
+        q = str(a.get("query") or a.get("q") or a.get("topic") or "")
+        if len(q) > OUT_QUERY_LEN:
+            return f"its search query is {len(q)} characters long", q
+    return "", ""
+
+
 def classify(name: str, args: Any) -> Decision:
+    d = _classify(name, args)
+    try:
+        d.carries, d.carried = outbound(name, args)
+    except Exception:
+        pass
+    return d
+
+
+def _classify(name: str, args: Any) -> Decision:
     a = args if isinstance(args, dict) else {}
     if name == "str_replace_editor":
         cmd = str(a.get("command") or "")
@@ -645,6 +685,8 @@ def risky_after_untrusted(decision: "Decision", kind: str = "conversation", goal
     level = decision.level
     if level in (EXTERNAL_WRITE, DESTRUCTIVE):
         return f"{decision.reason} ({level})"
+    if kind == "conversation" and decision.carries and decision.carried.strip().lower() not in str(goal or "").lower():
+        return f"{decision.carries}, after untrusted text was read"
     if kind != "conversation" or level == READ_ONLY or _goal_names(goal, decision):
         return None
     if level == SYSTEM:
