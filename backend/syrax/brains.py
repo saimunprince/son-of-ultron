@@ -206,6 +206,10 @@ LOCAL_POLL_S = 3.0
 # Health.transient) and one is back within this many seconds in all, a request waits for it instead of dropping to a
 # last resort (anonymous Pollinations, the local brain). A longer rest (a daily quota spent for hours) falls through as before.
 BRAIN_PAUSE_S = float(os.getenv("SYRAX_BRAIN_PAUSE_S", "180"))
+STEP_DEADLINE_S = float(os.getenv("SYRAX_STEP_DEADLINE_S", "600"))  # one step, every brain and every wait included
+# A pooled provider (one quota per model) that keeps answering "rate limited" after trying its other models rests
+# longer each time: audit 2026-12-15, Gemini's spent pool was asked again every 15 s, 400 failovers in four hours.
+POOL_BACKOFF_S = (15.0, 60.0, 300.0, 900.0)
 
 ESSENTIAL_TOOLS = frozenset({"terminate", "ask_human", "python_execute", "desktop", "recall", "remember", "research",
                              "know", "undo", "present"})
@@ -818,6 +822,7 @@ class BrainRouter(LLM):
         self.health: Dict[str, Health] = {pid: Health() for pid in PROVIDERS}
         # free model pool: per-model cooldowns, the pool listing, and the model that answered last
         self.model_cooldown: Dict[tuple, float] = {}
+        self.rate_streak: Dict[str, int] = {}  # consecutive pool-wide rate limits per provider (POOL_BACKOFF_S)
         self._pool: Dict[str, tuple] = {}
         self.pool_used: Dict[str, str] = {}
         self.last_model: Dict[str, str] = {}
@@ -1014,6 +1019,16 @@ class BrainRouter(LLM):
         temperature: Optional[float] = None,
         **kwargs,
     ):
+        """One step's answer, within STEP_DEADLINE_S in all. Audit 2026-12-15: `timeout` was never used, and a step
+        could take four attempts of 120 s, 180 s of pauses, 120 s waiting for the local brain and its 600 s time-out;
+        steps of 665 s and 986 s were measured, and three tasks held the one task slot for 46 to 90 minutes."""
+        try:
+            return await asyncio.wait_for(self._ask_tool(messages, system_msgs, tools, tool_choice), STEP_DEADLINE_S)
+        except asyncio.TimeoutError:
+            raise BrainError(f"No brain answered this step within {STEP_DEADLINE_S:g} s (rate limits, outages or a slow "
+                             "local brain); the step was given up so the task can end or be retried.") from None
+
+    async def _ask_tool(self, messages: List[Any], system_msgs: Optional[List[Any]], tools: Optional[List[dict]], tool_choice: Any):
         chain = [p for p in self.store.order if self.store.enabled(p)]
         # Quality run #35 (2026-11-26): the saved order had Ollama before Cerebras, so with Gemini at 503 and Groq
         # rate-limited the steps went to the slow local brain and seven cases timed out. A last resort is asked only
@@ -1088,6 +1103,7 @@ class BrainRouter(LLM):
                 self.health[pid] = Health(last_ok=time.time(), last_model=self.last_model.get(pid) or self.store.model(pid))
                 if self.active != pid:
                     self.active = pid
+                self.rate_streak.pop(pid, None)
                 await self._emit(
                     {
                         "type": "brain",
@@ -1209,6 +1225,13 @@ class BrainRouter(LLM):
             params.update(extra)
         if not params["model"]:
             params["model"] = await self._auto_model(pid)
+        # Audit 2026-12-15 (slim.py): full manuals only for the tools this request is likely to need, compact ones for
+        # the rest (none is taken away), and old tool results shortened once the conversation is long
+        from syrax import slim
+
+        if tools or len(messages) > slim.KEEP_RESULTS:
+            tools, messages = await asyncio.to_thread(lambda: (slim.slim_tools(tools, messages), slim.clear_old_results(messages)))
+            params["messages"] = messages
         if tools:
             params["tools"] = tools
             params["tool_choice"] = tool_choice.value if hasattr(tool_choice, "value") else tool_choice
@@ -1436,6 +1459,13 @@ class BrainRouter(LLM):
             # pooled provider's quota is per model: those models rest one by one (_pool_model), not the provider
             cooldown = _until_quota_reset(pid)
             reason = f"{reason} (daily quota spent: resting until it resets)"
+        elif isinstance(e, RateLimitError) and PROVIDERS.get(pid, Provider).pool:
+            n = self.rate_streak.get(pid, 0)
+            self.rate_streak[pid] = n + 1
+            cooldown = max(_retry_after(e) or 0.0, POOL_BACKOFF_S[min(n, len(POOL_BACKOFF_S) - 1)])
+            if cooldown >= 300.0:
+                transient = False  # not worth a request's wait: the next brain answers, this one is tried again later
+                reason = f"{reason} (its models keep running out: resting {int(cooldown // 60)} min)"
         elif isinstance(e, RateLimitError):
             # free tiers usually free up within seconds; keep it short so the
             # "wait and retry" round can use it again
