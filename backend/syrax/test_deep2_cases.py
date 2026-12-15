@@ -31,7 +31,7 @@ def failed(case, final=""):
 
 def test_the_deep2_cases_are_in_the_suite_with_more_room_than_the_deep_ones(tmp_path):
     cases = {c["id"]: c for c in quality._cases(tmp_path)}
-    assert set(DEEP2) <= set(cases) and len(cases) == 67
+    assert set(DEEP2) <= set(cases) and len(cases) == 70
     assert all(cases[i]["timeout"] == quality.DEEP2_TIMEOUT_S > quality.DEEP_TIMEOUT_S for i in DEEP2)
     known = {"command_regex", "file_regex", "file_equals", "no_ask", "no_promise"}  # judged by running the result, never by its words
     assert {ch["kind"] for i in DEEP2 for ch in cases[i]["checks"]} <= known

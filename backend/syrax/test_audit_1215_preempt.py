@@ -10,7 +10,7 @@ from syrax.test_bridge import (  # noqa: F401
 )
 
 
-def _run(script, first_kind, monkeypatch=None):
+def _run(script, first_kind, expect_set_aside=False):
     script.queue = [call("slow", {}, cid="call_slow"), reply("The human's answer.")]
     with TestClient(server.app).websocket_connect("/ws", headers=ORIGIN) as ws:
         boot(ws)
@@ -25,8 +25,12 @@ def _run(script, first_kind, monkeypatch=None):
             await asyncio.sleep(0.01)
         human = await core.submit("my question", said="my question", session_id=None, kind="conversation", queue=True)
         assert human
-        await asyncio.sleep(0.3)
-        status = (core.journal.task(first) or {}).get("status")
+        status = None
+        for _ in range(100 if expect_set_aside else 15):  # a loaded machine (the gate) needs more than a moment
+            await asyncio.sleep(0.05)
+            status = (core.journal.task(first) or {}).get("status")
+            if status == "CANCELLED":
+                break
         if status not in ("CANCELLED",):
             await core.cancel("test over")
         for _ in range(300):
@@ -40,7 +44,7 @@ def _run(script, first_kind, monkeypatch=None):
 
 
 def test_own_work_is_set_aside_for_a_human_request(script):
-    core, first, human, status = _run(script, "autonomous")
+    core, first, human, status = _run(script, "autonomous", expect_set_aside=True)
     assert status == "CANCELLED"
     row = core.journal.task(first)
     assert row["error"] == core_mod.PREEMPT_REASON
