@@ -26,6 +26,8 @@ os.environ.setdefault("SYRAX_JOURNAL_FILE", os.path.join(_tmp, "journal.db"))
 # start-up migration never moves the real backend/config's files from a test (a launcher test calls launch())
 os.environ["SYRAX_SECRETS_DIR"] = os.path.join(_tmp, "secrets")
 os.environ["SYRAX_NO_SECRETS_MIGRATION"] = "1"
+# 2026-12-15: a test's conversation never wakes the local model to look for facts (autofacts); its own tests switch it on
+os.environ["SYRAX_AUTO_MEMORY"] = "0"
 
 
 @pytest.fixture(autouse=True)

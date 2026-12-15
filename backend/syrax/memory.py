@@ -299,12 +299,13 @@ class MemoryStore:
         return [f for f in rows if f.get("origin") not in HIDDEN_ORIGINS or f.get("origin") == origin]
 
     def remember(self, text: str, kind: Optional[str] = None, said: Optional[str] = None,
-                 origin: Optional[str] = None, task_id: Optional[str] = None) -> str:
+                 origin: Optional[str] = None, task_id: Optional[str] = None, via: Optional[str] = None) -> str:
         """Store `text`. `said` is what the human said this task (None: unknown, the caller vouches for the text):
         a fact, preference or rule that is not grounded in it is stored as an observation (confidence 0.5, basis
         INFERRED_BASIS), never as the human's own word; "remember that ..." from the human keeps it a fact.
         `origin` is the kind of the task that calls (None or "conversation": the owner), `task_id` its id; a row from
-        any other kind is tagged "origin:<kind>", and a HIDDEN_ORIGINS row only ever updates rows of its own origin."""
+        any other kind is tagged "origin:<kind>", and a HIDDEN_ORIGINS row only ever updates rows of its own origin.
+        `via` names who called when it was not the remember tool (autofacts): it is added to the row's basis."""
         text = " ".join(str(text or "").split())[:400]
         if not text:
             return "Nothing to remember."
@@ -322,6 +323,8 @@ class MemoryStore:
             conf, basis = 0.5, (INFERRED_BASIS if inferred else OBSERVED_BASIS)
         else:
             conf, basis = 1.0, "human said (remember tool)"
+        if via:
+            basis = f"{basis}; {via}"
         if origin:
             basis = f"{basis}; {origin} task {task_id or '?'}"
         with self._lock:

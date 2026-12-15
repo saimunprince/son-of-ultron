@@ -228,6 +228,7 @@ class Core:
         self._submit_lock = asyncio.Lock()
         # a task is being started (``_begin``, ``resume``): its coroutine does not exist yet, but SYRAX is busy
         self._starting = 0
+        self._side_tasks: set = set()  # background steps that outlive their task (autofacts); kept so they are not collected
         self.instant_desktop = None  # tests: a factory for the desktop tool the instant path calls
         self._agent_lock = asyncio.Lock()
         self.observers: List[Observer] = []
@@ -980,6 +981,15 @@ class Core:
             await self.journal.record("task.completed", payload, task_id=self.current.task_id)
             if sure and self.current.kind == "conversation":
                 await self.broadcast({"type": "notice", "text": certainty.line(sure)})
+            if self.current.kind == "conversation" and said:
+                # 2026-12-15: lasting facts in the human's own words are kept without being asked (autofacts.py):
+                # in the background, by the local model only; the task does not wait for it
+                from syrax import autofacts
+
+                if autofacts.enabled() and autofacts.worth_reading(said):
+                    t = asyncio.create_task(autofacts.after(said, self.journal, self.current.task_id, self.broadcast))
+                    self._side_tasks.add(t)
+                    t.add_done_callback(self._side_tasks.discard)
             # conversation history now comes from the journal (tasks of kind
             # "conversation"); history.jsonl is no longer written.
         except asyncio.CancelledError:

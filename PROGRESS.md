@@ -20,6 +20,26 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, 21:00: lasting facts are kept from what the owner says, without being asked
+
+- **What:** after each conversation request, in the background, the small model on this machine reads the owner's
+  own words and names the lasting facts in them (new `autofacts.py`). "I moved to Dhaka last month, can you find me
+  a dentist?" now leaves "The owner moved to Dhaka last month." in memory. Before, memory grew only when the brain
+  chose to call `remember`.
+- **Private and free:** only the local model (Ollama) is asked, never a cloud brain; with Ollama off nothing happens.
+- **The model must point at the words:** a fact is kept only with a quote that stands letter for letter in the
+  message and is in the first person. Tried live with the local 4B model first: a pasted text about somebody else
+  gave three "facts about the owner", and Banglish "amar priyo rong sobuj" came back as "favorite person is Sobuj".
+  Both are now refused or corrected: a pasted text has no first-person quote, and Banglish is stored in the owner's
+  own words ('The owner said: "..."') instead of the model's reading.
+- **Only the owner's typed or spoken words** are read, never a tool's output, a page or SYRAX's answer, so text
+  from outside cannot plant a memory. Secrets are never stored. At most 3 facts a request and 25 a day.
+- **Seen and undoable:** the UI says "Noted: ..." for each kept fact, its basis says it was taken automatically,
+  and the memory panel corrects or deletes it. `SYRAX_AUTO_MEMORY=0` switches it off.
+- **Live on 9 sample messages (local model, 1 to 16 s each, in the background):** 4 with facts all kept correctly,
+  5 without (a mood, a question, a pasted text, plain requests) kept nothing.
+- Idea from OpenUltron (Apache-2.0); the code is SYRAX's own. Tests: `test_autofacts.py` (13).
+
 ### 2026-12-15, 19:30: Telegram voice notes, and the offline speech recognition works again
 
 - **A voice note to the bot is a request:** it is downloaded (at most 3 minutes), turned into words by the same
