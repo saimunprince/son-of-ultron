@@ -9,6 +9,8 @@ read-only (SQLite mode=ro), only SELECT/WITH run, and at most 50 rows return.
 
 from __future__ import annotations
 
+import time
+import asyncio
 import json
 import re
 import sqlite3
@@ -41,14 +43,26 @@ def schema_text(path: Optional[Path] = None) -> str:
         return "(schema unavailable)"
 
 
-def run_query(sql: str, path: Optional[Path] = None) -> str:
+MAX_QUERY_S = 5.0
+
+
+def run_query(sql: str, path: Optional[Path] = None, limit_s: Optional[float] = None) -> str:
     if not _READ_ONLY.match(sql or "") or _FORBIDDEN.search(sql or "") or ";" in sql.strip().rstrip(";"):
         raise ValueError("only one read-only SELECT/WITH statement is allowed")
     con = sqlite3.connect(f"file:{Path(path or _journal_path()).resolve().as_posix()}?mode=ro", uri=True)
+    # Audit 2026-12-15: a model-written correlated subquery ran 72 s, twice (stall dumps 2026-12-10 12:04 and 12:45),
+    # and came back "0 rows" as a success. A query is stopped after MAX_QUERY_S and says how to narrow it.
+    deadline = time.monotonic() + (MAX_QUERY_S if limit_s is None else limit_s)
+    con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 20000)
     try:
         cur = con.execute(sql.strip().rstrip(";"))
         cols = [d[0] for d in cur.description or []]
         rows = cur.fetchmany(MAX_ROWS + 1)
+    except sqlite3.OperationalError as e:
+        if "interrupt" in str(e).lower():
+            raise ValueError(f"the query ran longer than {MAX_QUERY_S:g} s and was stopped: filter by task_id or an id range, "
+                             "add LIMIT, and avoid a subquery that runs once per row (events has indexes on task_id and id only)") from None
+        raise
     finally:
         con.close()
     out = []
@@ -77,9 +91,10 @@ class JournalQueryTool(BaseTool):
     }
 
     async def execute(self, sql: str = "", **_: Any) -> ToolResult:
+        # in a worker thread: the query ran on the event loop, and the whole server waited for it (the same audit)
         if (sql or "").strip().lower() == "schema":
-            return ToolResult(output=schema_text())
+            return ToolResult(output=await asyncio.to_thread(schema_text))
         try:
-            return ToolResult(output=run_query(sql))
+            return ToolResult(output=await asyncio.to_thread(run_query, sql))
         except (ValueError, sqlite3.Error) as e:
-            return ToolResult(error=f"{e}. Schema: {schema_text()}")
+            return ToolResult(error=f"{e}. Schema: {await asyncio.to_thread(schema_text)}")

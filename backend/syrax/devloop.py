@@ -805,6 +805,20 @@ class DevLoop:
         out = _git(["push", "origin", branch], self.live_root, timeout=120)
         return {"ok": out.returncode == 0, "branch": branch, "output": (out.stdout + out.stderr).strip()[-500:]}
 
+    async def _alert_unpushed(self, push: Dict[str, Any]) -> None:
+        """Audit 2026-12-15: nine pushes in a row were rejected (2026-12-03 to 12-07, the remote had moved) and
+        nothing told the human; the commits stayed local. The second failure in a row raises an alert; SYRAX does
+        not rebase the running tree by itself (the remote's commits have not passed its gate)."""
+        try:
+            last = [e["type"] for e in self.journal.recent_events(400) if e["type"] in ("push.completed", "push.failed")]
+            if len(last) >= 2 and last[-2:] == ["push.failed", "push.failed"]:
+                rejected = any(w in str(push.get("output") or "") for w in ("fetch first", "non-fast-forward", "rejected"))
+                await self.journal.record("alert.raised", {"kind": "push", "detail": (
+                    "my last two pushes failed" + (": the remote has commits I do not have; pull them (git pull --rebase) "
+                                                   "and my commits will follow" if rejected else "; my commits are local only"))})
+        except Exception as e:  # an alert never fails a release that already committed
+            logger.warning(f"push alert not raised: {e}")
+
     # ——— the loop ———
 
     async def release(self, summary: str, plan: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
@@ -1034,6 +1048,8 @@ class DevLoop:
             await self.journal.record("push.started", {"commit": c["commit"]}, task_id=task_id)
             p = await asyncio.to_thread(self.push)
             await self.journal.record("push.completed" if p["ok"] else "push.failed", p, task_id=task_id)
+            if not p["ok"]:
+                await self._alert_unpushed(p)
             report["push"] = p
         else:
             report["push"] = {"ok": None, "output": "not pushed: SYRAX_AUTOPUSH is off; a human pushes"}

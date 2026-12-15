@@ -18,6 +18,7 @@ not change it (devloop.JUDGES).
 
 from __future__ import annotations
 
+import os
 import asyncio
 import shutil
 import subprocess
@@ -28,7 +29,16 @@ from typing import Any, Callable, Dict, Optional
 from syrax.journal import BACKEND_ROOT, Journal
 
 REPO_ROOT = BACKEND_ROOT.parent
-EVERY_S = 86400.0
+# Audit 2026-12-15: published daily, the documents were 23 of 81 commits in two weeks and every commit after 12-10;
+# each pair cost 16-19 minutes of gate, a review call and a push. Weekly now; SYRAX_PUBLISH_EVERY_H sets it.
+def _every_s() -> float:
+    try:
+        return max(1.0, float(os.getenv("SYRAX_PUBLISH_EVERY_H", "168"))) * 3600.0
+    except ValueError:
+        return 168 * 3600.0
+
+
+EVERY_S = _every_s()
 RETRY_S = 6 * 3600.0
 PUBLISHED, ATTEMPTED = "rise_published", "rise_attempted"
 SUMMARY = "docs(rise): the ledger and the devlog, regenerated from the journal"
