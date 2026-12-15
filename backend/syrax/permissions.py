@@ -524,6 +524,13 @@ def _classify(name: str, args: Any) -> Decision:
 
         root = work_root()
         paths = diff_paths(normalize_headers(str(a.get("diff") or "").replace("\r\n", "\n")))
+        # Live 2026-12-15 (quality run #63, self_patch_docs): "a/../docs/EXECUTION_PLAN.md", a path written from
+        # backend/, was judged here as a file outside the repository and refused as final, so apply_patch never got
+        # to say "write it as docs/EXECUTION_PLAN.md". Such a path is judged as the repository file it means; the
+        # tool still refuses the spelling and names the right one.
+        from syrax.selfedit import repo_relative as _meant
+
+        paths = [(_meant(x, root) or x) if (".." in Path(x).parts or x.startswith("/")) else x for x in paths]
         return Decision(name, WRITE, f"patches {', '.join(Path(x).name for x in paths[:3]) or '?'}", [str(root / x) for x in paths], [], "repo")
     if name == "background_write":  # the lane's one write: a file in its own folder (decide judges the folder)
         path = str(a.get("path") or "")

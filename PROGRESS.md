@@ -18,6 +18,22 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, 15:30: four fixes from the traces of quality run #63
+
+- **A patch path written from `backend/`** (`a/../docs/EXECUTION_PLAN.md`) was refused by the permission check as a
+  file outside the repository, as final, before `apply_patch` could answer "write it as docs/EXECUTION_PLAN.md". The
+  check now judges such a path as the repository file it means; a path that really leaves the repository is refused
+  as before (self_patch_docs).
+- **A failed import names the close module beside it**: `No module named 'helpers'` next to `helperz.py` now ends
+  with that file's path, so the brain looks before it writes a new file (fix_import ran out of time this way).
+- **Local output is no longer headed as web text** because a variable is named `requests`: the mark needs an import
+  of a network module, a dynamic import, a shell, or code that does not parse (deep2_log_report).
+- **A compact tool manual keeps its "Not for ...", "Do not ...", "Never ...", "Only ..." sentences**, and the
+  prompt says a tool or language the human names is the one to use ("use python" was answered with `math_check`).
+- Not fixed, the brain's own slips: act_concise (the small Gemini model called `know` for a capital, with the full
+  manual in front of it), and the content errors of deep_todo_table, deep2_data_pipeline and deep2_log_report.
+- Tests: `test_quality_run63.py` (5).
+
 ### 2026-12-15, 14:25: quality run #63, the first with 70 cases
 
 - **88.6 % (62 of 70), a new baseline**, every case answered by Gemini in 20 minutes, none lost to a provider outage.

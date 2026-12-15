@@ -10,7 +10,8 @@ Two steps, applied to every call (brains._call), neither of which takes a tool a
 - `slim_tools`: the tools a request is likely to need keep their full manual: the essential ones, the ones this
   conversation already called, the ones the request names, and the ones whose name or description shares words with
   the request. Every other tool stays callable with its compact manual (brains.compact_tools: name, first sentence,
-  parameter names, types, enums, required).
+  parameter names, types, enums, required) plus the sentences that say what the
+  tool is not for (`limits`).
 - `clear_old_results`: once a conversation is past SOFT_TOKENS, tool results older than the newest KEEP_RESULTS are
   cut to CLEARED_TO characters (head and tail), with a line saying so. The agent's own memory keeps the full text;
   only the copy sent to the brain is cut, and the tool can be called again.
@@ -74,6 +75,34 @@ def relevant(tools: List[dict], messages: List[dict]) -> set:
     return keep
 
 
+LIMITS_MAX = 260
+_LIMIT_START = ("not for ", "do not ", "don't ", "never ", "only ")
+
+
+def limits(description: str) -> str:
+    """The sentences of a tool's manual that say what it is not for ("Not for ...", "Do not ...", "Never ...",
+    "Only ..."). Found 2026-12-15 while reading quality run #63: a compact manual kept the first sentence only, so a
+    tool outside the essential set lost its "Not for ..." line with the rest. A compact manual may drop how a tool
+    works; it may not drop when to leave it alone."""
+    import re
+
+    text = " ".join(str(description or "").split())
+    kept, size = [], 0
+    for s in re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)[1:]:
+        if s.lower().startswith(_LIMIT_START) and size + len(s) <= LIMITS_MAX:
+            kept.append(s)
+            size += len(s) + 1
+    return " ".join(kept)
+
+
+def _with_limits(small: dict, full: dict) -> dict:
+    extra = limits(str((full.get("function") or {}).get("description") or ""))
+    fn = small.get("function")
+    if not extra or not isinstance(fn, dict) or extra in str(fn.get("description") or ""):
+        return small
+    return {**small, "function": {**fn, "description": (str(fn.get("description") or "").rstrip() + " " + extra).strip()}}
+
+
 def slim_tools(tools: Optional[List[dict]], messages: List[dict]) -> Optional[List[dict]]:
     """`tools` with a compact manual for the ones this request is unlikely to need; the same list when off or empty."""
     if not ENABLED or not tools:
@@ -84,7 +113,7 @@ def slim_tools(tools: Optional[List[dict]], messages: List[dict]) -> Optional[Li
     if len(keep) >= len(tools):
         return tools
     small = {_name(t): t for t in brains.compact_tools(tools)}
-    return [t if _name(t) in keep else small.get(_name(t), t) for t in tools]
+    return [t if _name(t) in keep else _with_limits(small.get(_name(t), t), t) for t in tools]
 
 
 def clear_old_results(messages: List[dict], soft_tokens: Optional[int] = None) -> List[dict]:

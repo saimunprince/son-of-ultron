@@ -502,6 +502,80 @@ def with_page_note(result):
     return result
 
 
+_NET_MODULES = frozenset({"requests", "httpx", "aiohttp", "urllib", "urllib3", "http", "socket", "websocket", "websockets",
+                          "ftplib", "smtplib", "telnetlib", "pycurl", "selenium", "playwright"})
+_DYNAMIC_IMPORT = re.compile(r"__import__|\bimportlib\b|\bexec\s*\(|\beval\s*\(|\bsubprocess\b|\bos\.(?:system|popen)\b")
+
+
+def contacts_network(code: str) -> bool:
+    """True when the code can have fetched text from the network. Live 2026-12-15 (quality run #63, deep2_log_report):
+    code that only read a local log kept its lines in a dict named `requests`; `requests.items()` matched
+    guard.NET_READ and the output of a local file came back headed as untrusted web content. A match counts when the
+    code imports a network module, or imports in a way that cannot be read (dynamic import, a shell), or does not
+    parse; a variable that only shares a module's name does not."""
+    from syrax import guard
+
+    if not guard.NET_READ[0].search(code):
+        return False
+    if _DYNAMIC_IMPORT.search(code):
+        return True
+    import ast
+
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return True
+    for node in ast.walk(tree):
+        names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                 else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+        if any(n.split(".")[0] in _NET_MODULES for n in names):
+            return True
+    return False
+
+
+_NO_MODULE = re.compile(r"No module named ['\"]([A-Za-z_][\w.]*)['\"]")
+_ABS_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|/)[\w.\-\\/ ]*[\w.\-]")
+
+
+def with_module_hint(result, code: str):
+    """Live 2026-12-15 (quality run #63, fix_import): `from helpers import greet` failed beside a file named
+    helperz.py; the brain wrote a new helpers.py, edited app.py twice and listed the folder only at step 9, with no
+    time left. When an import fails and a module with a close name lies in a folder the code or the error names,
+    the result says so."""
+    if not (isinstance(result, dict) and isinstance(result.get("observation"), str)):
+        return result
+    m = _NO_MODULE.search(result["observation"])
+    if not m:
+        return result
+    import difflib
+    from pathlib import Path
+
+    want = m.group(1).split(".")[0]
+    folders: list = []
+    for raw in _ABS_PATH.findall((code or "") + "\n" + result["observation"]):
+        p = Path(raw.strip())
+        try:
+            d = p if p.is_dir() else p.parent
+            if d.is_dir() and d not in folders:
+                folders.append(d)
+        except OSError:
+            continue
+    for d in folders[:6]:
+        try:
+            near = {(e.stem if e.suffix == ".py" else e.name): e for e in sorted(d.iterdir())[:400]
+                    if e.suffix == ".py" or (e.is_dir() and (e / "__init__.py").exists())}
+        except OSError:
+            continue
+        if want in near:
+            continue
+        close = difflib.get_close_matches(want, list(near), n=2, cutoff=0.75)
+        if close:
+            found = ", ".join(str(near[c]) for c in close)
+            return {**result, "observation": result["observation"].rstrip("\n")
+                    + f"\n[no module named {want!r} there, but a close name exists: {found}. Look at the folder before writing a new file.]"}
+    return result
+
+
 def with_web_mark(result, code: str):
     """Audit 2026-12-15: text fetched by python_execute (`requests.get(url).text`) came back as SYRAX's own output,
     unmarked, while the same page read with `research` or the browser was marked untrusted. When the code contacts
@@ -509,7 +583,7 @@ def with_web_mark(result, code: str):
     from syrax import guard, redact
 
     if (isinstance(result, dict) and isinstance(result.get("observation"), str) and result["observation"].strip()
-            and guard.NET_READ[0].search(code or "") and redact.UNTRUSTED_WEB not in result["observation"]):
+            and contacts_network(code or "") and redact.UNTRUSTED_WEB not in result["observation"]):
         return {**result, "observation": f"{redact.UNTRUSTED_WEB}\n{result['observation']}"}
     return result
 
@@ -571,7 +645,7 @@ class AsyncPythonExecute(PythonExecute):
         tmpdir = tempfile.mkdtemp(prefix="syrax_py_tmp_")  # the worker's own TMPDIR (writable under the boundary)
         try:
             spec = confinement(TASK_KIND, out_path, tmpdir, timeout)
-            return with_web_mark(with_page_note(await self._execute(code, timeout, safe_globals, protected_paths(), out_path, spec)), code)
+            return with_module_hint(with_web_mark(with_page_note(await self._execute(code, timeout, safe_globals, protected_paths(), out_path, spec)), code), code)
         finally:
             _remove_quietly(out_path)
             import shutil
