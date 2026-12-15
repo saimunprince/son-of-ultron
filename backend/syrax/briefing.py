@@ -58,6 +58,12 @@ def compose(journal: Journal, since: Optional[float] = None, now: Optional[float
             lines.append("- today's calendar:" + "".join(f"\n{t}" for t in today))
     except Exception:
         pass
+    try:
+        from syrax import usage
+
+        lines.extend(usage.briefing_lines(journal, now))
+    except Exception:
+        pass
     news = topics.briefing_lines(journal, since)
     if news:
         lines.append("- news on watched topics:" + "".join(f"\n{n}" for n in news))

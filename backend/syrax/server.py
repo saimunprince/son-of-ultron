@@ -151,6 +151,7 @@ async def lifespan(_: FastAPI):
     if core.autonomy.enabled:
         core.autonomy.start()
         logger.info("autonomy loop started")
+    core.usage.start()  # app usage sampler (usage.py); SYRAX_APP_USAGE=0 keeps it off
     release_check = None
     try:  # this process runs SYRAX's own last release: record it as running (release.live), once
         from syrax.journal import BACKEND_ROOT as _BACKEND, _git_head

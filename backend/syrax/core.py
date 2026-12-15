@@ -247,6 +247,9 @@ class Core:
         from syrax.autonomy import Autonomy  # local import: autonomy depends on the core type
 
         self.autonomy = Autonomy(self)
+        from syrax import usage as _usage
+
+        self.usage = _usage.Tracker(self.journal)  # app usage: seconds per program per day; started by the server
         self.researcher = Researcher(self.journal, task_id_provider=self.current_task_id)
         self.skills = SkillFactory(self.journal, task_id_provider=self.current_task_id)
         self.devloop = DevLoop(self.journal, task_id_provider=self.current_task_id)
@@ -363,11 +366,12 @@ class Core:
         # connectors (2026-12-15): feeds always; calendar and mail are tools only once the owner has put their
         # files in the secrets folder, so a brain is never offered a tool that can only answer "not set up"
         # browser_page (2026-12-15): a web page as text with numbered elements, on SYRAX's own browser (axtree.py)
-        from syrax import axtree, calendar_ics, feeds, guides, mail
+        from syrax import axtree, calendar_ics, feeds, guides, mail, usage
 
         for present, make in ((True, feeds.FeedsTool), (calendar_ics.enabled(), calendar_ics.CalendarTool), (mail.enabled(), mail.MailTool),
                               (os.getenv("SYRAX_BROWSER_PAGE", "1") != "0", axtree.BrowserPageTool),
-                              (os.getenv("SYRAX_GUIDES", "1") != "0", guides.GuideTool)):
+                              (os.getenv("SYRAX_GUIDES", "1") != "0", guides.GuideTool),
+                              (usage.enabled(), usage.AppUsageTool)):
             if present and tools.get_tool(make().name) is None:
                 tools.add_tool(make())
         loaded = self.skills.attach(tools)  # VERIFIED skills from the registry become live tools
@@ -1385,6 +1389,7 @@ class Core:
                 late.append(f"{name}: {type(e).__name__}")
 
         await bounded("autonomy", self.autonomy.stop())
+        await bounded("usage", self.usage.stop())
         await bounded("background", self.background.cancel_all("shutdown"))
         if self._task_running():
             assert self.current is not None and self.current.task is not None

@@ -20,6 +20,17 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-16, 02:30: app usage (how long each program was in front)
+
+- **`app_usage` answers "how long was I in the editor today?"** Every 30 seconds SYRAX looks at which program has
+  focus and, when the keyboard or mouse was used in the last 5 minutes, adds the time to that program's total for the
+  day. Today, yesterday, one day, or the last 7 days; the daily briefing gets one line.
+- **Only program names and seconds are kept**: no window titles, no websites, no text. The totals stay in this
+  computer's journal for 90 days. Time that could not be measured is missing, not guessed.
+- **Pause, resume and forget are the human's only**; SYRAX's own work may read the totals. `SYRAX_APP_USAGE=0` turns
+  it off. Works on GNOME (the focus extension) and Windows (the foreground window).
+- Tests: `test_usage.py` (10).
+
 ### 2026-12-16, 01:30: one name for the engine
 
 - **The engine is described as SYRAX's own** in the readme, the documents, code comments and package data. The

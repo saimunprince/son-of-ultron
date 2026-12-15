@@ -30,6 +30,8 @@ os.environ["SYRAX_NO_SECRETS_MIGRATION"] = "1"
 os.environ["SYRAX_AUTO_MEMORY"] = "0"
 # 2026-12-15: the suite's short test requests run under the usual limits (complexity.py); its own tests switch it on
 os.environ["SYRAX_COMPLEXITY"] = "0"
+# 2026-12-16: a test server never samples the real desktop (usage.py); its own tests drive the tracker by hand
+os.environ["SYRAX_APP_USAGE"] = "0"
 
 
 @pytest.fixture(autouse=True)
