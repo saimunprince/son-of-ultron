@@ -2,11 +2,20 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-14 10:17 +0600 by `python -m syrax.devlog` at commit `112ce40`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-15
+
+- Tasks: 0 finished, 0 failed (26 journal events).
 
 ## 2026-12-14
 
-- Tasks: 0 finished, 0 failed (17 journal events).
+- Tasks: 18 finished, 0 failed (892 journal events).
+- Quality run #61: 100.0 % of 11 cases.
+- Incidents: rollbacks 5, claims sent back 1, restarts 1.
+- Commits SYRAX made to itself: 2
+  - `767fa82` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `9e70cd7` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-13
 
