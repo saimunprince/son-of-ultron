@@ -219,6 +219,9 @@ class _SockFprog(ctypes.Structure):
 _MS_NOSUID, _MS_NODEV, _MS_REC, _MS_PRIVATE = 2, 4, 0x4000, 0x40000
 
 
+SOCKETS_HIDDEN_BY = None  # how apply() hid the session's sockets in this process: "namespace", "filter" or None
+
+
 def private_run_dir() -> bool:
     """Hide /run/user/<uid> (the session bus, systemd's user manager, the keyring, the ssh and gpg agents: every one
     a socket there) behind an empty private folder, for this process and all it starts: a user and mount namespace
@@ -299,11 +302,14 @@ def apply(spec: Optional[dict]) -> Optional[str]:
     if spec.get("hide_session_sockets"):
         # first choice: the session's sockets are simply not there (private_run_dir); where the kernel refuses a
         # namespace, the stricter filter (no unix socket at all; a browser then fails to start) rather than nothing
+        global SOCKETS_HIDDEN_BY
         try:
             private_run_dir()
+            SOCKETS_HIDDEN_BY = "namespace"
         except OSError as first:
             try:
                 no_unix_sockets()
+                SOCKETS_HIDDEN_BY = "filter"
             except OSError as e:
                 if spec.get("require_landlock"):
                     return f"the socket boundary for this task could not be set ({first}; {e}); nothing ran"

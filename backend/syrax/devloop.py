@@ -405,8 +405,6 @@ def tamper_problems(root: Path, files: Dict[str, str]) -> List[str]:
                         break
                 if why:
                     break
-        if not why:
-            why = _reaches_the_runner(tree)
         for node in ([] if why else tree.body):
             if why:
                 break
@@ -420,6 +418,8 @@ def tamper_problems(root: Path, files: Dict[str, str]) -> List[str]:
                                                                       (node.targets if isinstance(node, ast.Assign) else [node.target])):
                 continue
             why = f"runs code at import (line {node.lineno}); put it in a test or a fixture"
+        if not why:
+            why = _reaches_the_runner(tree)
         if why:
             problems.append(f"{path}: a new test that {why}: it could change how the other tests run")
     return problems
