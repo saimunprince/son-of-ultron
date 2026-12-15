@@ -77,12 +77,20 @@ def test_browser_to_the_core_or_its_ui_is_refused(name, args, kind):
     assert permissions.decide(d, kind, "open the core page").action == "refuse"
 
 
-@pytest.mark.parametrize("args", [{"url": "https://example.com/"}, {"url": "http://localhost:5173/"},
-                                  {"code": 'await page.goto("https://news.ycombinator.com")'}])
+@pytest.mark.parametrize("args", [{"url": "https://example.com/"}, {"code": 'await page.goto("https://news.ycombinator.com")'}])
 def test_browser_elsewhere_stays_as_before(args):
     d = permissions.classify("browser_exec", args)
     assert d.harm == [] and d.level == permissions.EXTERNAL_READ
     assert permissions.decide(d, "autonomous", "read the page").action == "allow"
+
+
+def test_another_local_port_is_not_self_control_but_is_the_humans_to_open():
+    """2026-12-16 (netsafe): another program's local page is not SYRAX's own, so no self-control harm; since the
+    public-address guard, SYRAX's own work does not open it, and the human who names it can."""
+    d = permissions.classify("browser_exec", {"url": "http://localhost:5173/"})
+    assert d.harm == [] and d.level == permissions.EXTERNAL_READ and d.inside == ["http://localhost:5173/"]
+    assert permissions.decide(d, "autonomous", "read the page").action == "refuse"
+    assert permissions.decide(d, "conversation", "open localhost:5173 and read it").action == "allow"
 
 
 def test_the_configured_ports_count(monkeypatch):
