@@ -58,9 +58,10 @@ def test_the_brain_is_told_the_revision_failed_and_the_old_version_is_live(tmp_p
     create.factory = f
     run(create.execute(name="word_count", purpose="count words", code=GOOD, test_code=GOOD_TEST))
     out = run(create.execute(name="word_count", purpose="count words", code=SHOUT, test_code=BAD_TEST))
-    assert not out.error and "revision FAILED" in out.output and "assert" in out.output
-    assert "previous version (v1, code v1" in out.output and "still live, registered and VERIFIED" in out.output
-    assert "Not registered" not in out.output
+    # audit 2026-12-15: a failed revision is a failed call (it was journaled as a success and repeated)
+    assert not out.output and "revision FAILED" in out.error and "assert" in out.error
+    assert "previous version (v1, code v1" in out.error and "still live, registered and VERIFIED" in out.error
+    assert "Not registered" not in out.error
 
 
 def test_a_passing_revision_is_tested_aside_then_swapped_in(tmp_path):

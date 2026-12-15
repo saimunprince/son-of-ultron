@@ -1134,6 +1134,15 @@ def _report(row: dict) -> str:
     return head + f"\nstage: {ev.get('stage')}\n{ev.get('evidence', '')}\nNot registered. Fix the code or the tests and create it again with the same name."
 
 
+def _result(row: dict) -> ToolResult:
+    """Audit 2026-12-15: a failed creation or revision came back as an ordinary output, so the journal recorded
+    `tool.completed ok=true` for 26 of 28 skill_create calls that said "revision FAILED"; the fail streak, the replan
+    and the tool's reliability never saw them, and a task repeated a failing revision six or seven times. A skill
+    that is not VERIFIED is a failed call."""
+    text = _report(row)
+    return ToolResult(output=text) if row.get("status") == "VERIFIED" and not row.get("revision_failed") else ToolResult(error=text)
+
+
 class SkillCreateTool(BaseTool):
     name: str = "skill_create"
     description: str = (
@@ -1178,7 +1187,7 @@ class SkillCreateTool(BaseTool):
             row = await self.factory.create(name, purpose, code, test_code, dependencies, known_limitations)
         except (ValueError, JournalError) as e:
             return ToolResult(error=f"skill_create refused: {e}")
-        return ToolResult(output=_report(row))
+        return _result(row)
 
 
 class SkillListTool(BaseTool):
@@ -1226,4 +1235,4 @@ class SkillTestTool(BaseTool):
             row = await self.factory.verify(name, review_changed=True)
         except (ValueError, JournalError) as e:
             return ToolResult(error=str(e))
-        return ToolResult(output=_report(row))
+        return _result(row)

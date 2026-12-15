@@ -49,11 +49,34 @@ _ENC = None
 KEYLESS_MAX_TOKENS = 1500  # anonymous Pollinations caps replies around here and 402s above it
 
 
+# Audit 2026-12-15: fitting a request counted the whole conversation again after every dropped turn and every clipped
+# message, once per candidate tool, up to six times per call: 7 of 9 stall dumps ended here and the event loop stood
+# still for 61-177 s on a 46,000-token history. A text is tokenized once now (this cache), a list is the sum of its
+# items, and fit_request keeps a running total.
+_COUNTS: Dict[tuple, int] = {}
+_COUNTS_MAX = 8192
+
+
 def count_tokens(obj: Any) -> int:
     """Rough token count of a message list / tool list / string (o200k, the
-    tokenizer of the current OpenAI-family models; close enough for budgets)."""
-    global _ENC
+    tokenizer of the current OpenAI-family models; close enough for budgets).
+    A list is the sum of its items plus one token each for the separators."""
+    if isinstance(obj, (list, tuple)):
+        return 2 + sum(count_tokens(x) + 1 for x in obj)
     text = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, default=str)
+    key = (len(text), hash(text))
+    hit = _COUNTS.get(key)
+    if hit is not None:
+        return hit
+    n = _count_text(text)
+    if len(_COUNTS) >= _COUNTS_MAX:
+        _COUNTS.clear()
+    _COUNTS[key] = n
+    return n
+
+
+def _count_text(text: str) -> int:
+    global _ENC
     if _ENC is None:
         try:
             import tiktoken
@@ -102,8 +125,11 @@ def fit_request(messages: List[dict], tools: Optional[List[dict]], budget: int, 
     def starts_turn(m: dict) -> bool:
         return m.get("role") == "user" and m.get("content") not in repeated
 
+    counts = [count_tokens(m) + 1 for m in rest]  # one per message, kept in step with `rest`
+    total = [2 + sum(counts)]
+
     def over() -> bool:
-        return base + completion + count_tokens(rest) > budget
+        return base + completion + total[0] > budget
 
     while rest and over():
         cut = 1
@@ -111,11 +137,13 @@ def fit_request(messages: List[dict], tools: Optional[List[dict]], budget: int, 
             cut += 1
         if cut >= len(rest):  # only the latest turn is left
             break
-        rest = rest[cut:]
+        total[0] -= sum(counts[:cut])
+        rest, counts = rest[cut:], counts[cut:]
     if over():
         completion = min(completion, MIN_COMPLETION)
     if over():
         rest = [dict(m) for m in rest]
+        where = {id(m): i for i, m in enumerate(rest)}
         # The task's own request is clipped last: live 2026-11-25 it was the oldest
         # message, clipped first, and Groq answered a goal it could no longer read.
         goal = next((m for m in reversed(rest) if starts_turn(m)), None)
@@ -126,6 +154,9 @@ def fit_request(messages: List[dict], tools: Optional[List[dict]], budget: int, 
                 for m in group:
                     if isinstance(m.get("content"), str) and len(m["content"]) > keep + 80:
                         m["content"] = _clip_text(m["content"], keep)
+                        i, new = where[id(m)], count_tokens(m) + 1
+                        total[0] += new - counts[i]
+                        counts[i] = new
                         if not over():
                             break
                 if not over():
@@ -148,7 +179,7 @@ def fit_request(messages: List[dict], tools: Optional[List[dict]], budget: int, 
     if over():
         raise BrainError(
             f"request too large for this brain even after trimming: system prompt + tools + latest turn ≈ "
-            f"{base + completion + count_tokens(rest)} tokens, limit {budget}"
+            f"{base + completion + total[0]} tokens, limit {budget}"
         )
     return system + rest, completion
 
@@ -1181,7 +1212,8 @@ class BrainRouter(LLM):
         if tools:
             params["tools"] = tools
             params["tool_choice"] = tool_choice.value if hasattr(tool_choice, "value") else tool_choice
-        if p.max_request_tokens:
+
+        def fit() -> None:  # sync and CPU-bound: run in a worker thread, never on the event loop (audit 2026-12-15)
             before = len(messages)
             try:
                 params["messages"], params["max_tokens"] = fit_request(messages, tools, p.max_request_tokens, self.max_tokens)
@@ -1226,6 +1258,9 @@ class BrainRouter(LLM):
                             + (f", {len(chosen)} of {len(small)} tools chosen for this request" if len(chosen) < len(small) else "") + note)
             if len(params["messages"]) < before:
                 logger.info(f"brain {pid}: trimmed {before - len(params['messages'])} old messages to fit {p.max_request_tokens} tokens")
+
+        if p.max_request_tokens:
+            await asyncio.to_thread(fit)
         client = self._client(pid)
         try:
             try:
@@ -1387,6 +1422,12 @@ class BrainRouter(LLM):
             isinstance(e, APIStatusError) and e.status_code >= 500)
         if isinstance(e, (AuthenticationError, PermissionDeniedError)):
             cooldown = 3600.0
+        elif isinstance(e, APIStatusError) and e.status_code == 402 and self.store.key(pid):
+            # Audit 2026-12-15: a keyed provider answering 402 (payment required) rested 30 s like any error, and was
+            # tried again all day: 237 wasted round trips in 14 days, 21 % of all failovers. It is the account, like
+            # a 401/403: an hour. (The key-less tier's 402 means "no tools here" and is handled before this.)
+            cooldown = 3600.0
+            reason = f"{reason} (payment required: resting an hour; the key's account needs attention)"
         elif isinstance(e, NotFoundError):
             cooldown = 900.0
         elif isinstance(e, RateLimitError) and _daily_quota(e) and not PROVIDERS.get(pid, Provider).pool:

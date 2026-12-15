@@ -163,7 +163,7 @@ def test_tools_report_and_refuse_without_factory(tmp_path):
     create.factory = lst.factory = test.factory = f
     assert "No skills" in run(lst.execute()).output
     out = run(create.execute(name="word_count", purpose="count words", code=GOOD, test_code=BAD_TEST))
-    assert not out.error and "FAILED" in out.output and "Not registered" in out.output and "assert" in out.output
+    assert not out.output and "FAILED" in out.error and "Not registered" in out.error and "assert" in out.error  # a failed call
     out = run(create.execute(name="word_count", purpose="count words", code=GOOD, test_code=GOOD_TEST))
     assert "VERIFIED" in out.output and "registered" in out.output
     assert "word_count v2 VERIFIED (registered)" in run(lst.execute()).output

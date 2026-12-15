@@ -58,3 +58,61 @@ def test_two_failed_pushes_in_a_row_raise_an_alert(tmp_path):
     asyncio.run(go())
     alerts = [e for e in j.recent_events(50) if e["type"] == "alert.raised"]
     assert len(alerts) == 1 and "git pull --rebase" in alerts[0]["payload"]["detail"]
+
+
+def test_a_failed_skill_is_a_failed_call():
+    from syrax.skills import _result
+
+    ok = {"name": "x", "version": 1, "status": "VERIFIED", "tests_passed": 2, "tests_failed": 0}
+    bad = {**ok, "status": "FAILED", "tests_passed": 1, "tests_failed": 1, "evidence": {"stage": "test", "evidence": "boom"}}
+    kept = {**ok, "status": "FAILED", "revision_failed": True, "tests_failed": 1, "live": {"version": 1}, "evidence": {"stage": "test", "evidence": "boom"}}
+    assert _result(ok).output and not _result(ok).error
+    assert "FAILED" in _result(bad).error and not _result(bad).output
+    assert "revision FAILED" in _result(kept).error
+
+
+def test_fitting_a_huge_history_is_fast_and_counts_once():
+    from syrax import brains
+
+    tool_text = " ".join(f"w{i % 700}" for i in range(1500))
+    msgs = [{"role": "system", "content": "persona " * 300}, {"role": "user", "content": "improve the math skill"}]
+    for i in range(60):
+        msgs.append({"role": "assistant", "content": "", "tool_calls": [{"id": str(i), "function": {"name": "skill_create", "arguments": str(i)}}]})
+        msgs.append({"role": "tool", "content": f"{i} {tool_text}", "tool_call_id": str(i)})
+    tools = [{"type": "function", "function": {"name": f"tool_{i}", "description": "does math skill things " * 20}} for i in range(40)]
+    brains.count_tokens(msgs)  # the first count tokenizes; the fit below must not tokenize it all again and again
+    calls = []
+    real = brains._count_text
+    brains._count_text = lambda text: calls.append(len(text)) or real(text)
+    try:
+        started = time.monotonic()
+        chosen = brains.select_tools(tools, msgs, 16000, 4096)
+        fitted, completion = brains.fit_request(msgs, chosen, 16000, 4096)
+        took = time.monotonic() - started
+    finally:
+        brains._count_text = real
+    # before: the whole history was tokenized again after every dropped turn and clipped message, per candidate tool
+    assert took < 5 and len(calls) < 400, (took, len(calls))
+    assert brains.count_tokens(fitted) + brains.count_tokens(chosen) + completion <= 16000
+
+
+def test_payment_required_rests_an_hour_for_a_keyed_brain(monkeypatch):
+    import httpx
+    from openai import APIStatusError
+
+    from syrax import brains
+
+    router = brains.BrainRouter.__new__(brains.BrainRouter)
+    router.health = {}
+
+    class Store:
+        def key(self, pid):
+            return "k" * 20 if pid == "cerebras" else ""
+
+    router.store = Store()
+    resp = httpx.Response(402, request=httpx.Request("POST", "https://x.test/v1/chat/completions"))
+    err = APIStatusError("Payment required", response=resp, body=None)
+    router._penalize("cerebras", err, "HTTP 402")
+    assert router.health["cerebras"].until - time.time() > 3000 and "payment required" in router.health["cerebras"].reason
+    router._penalize("pollinations", err, "HTTP 402")
+    assert router.health["pollinations"].until - time.time() < 120
