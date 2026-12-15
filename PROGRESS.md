@@ -20,6 +20,18 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-16, 07:00: the owner's name stays on this computer
+
+- **A cloud brain no longer receives the owner's name.** The owner lists their names (first name, full name, an email
+  address; one per line) in `owner.names` in the secrets folder. On the way to a brain that is not on this computer
+  each is replaced by a stand-in (`[OWNER-1]`, ...); in the answer and in the tool calls it is put back before
+  anything else sees it. The journal, memory, screen, voice and tools keep the real name; the local brain gets it too.
+- **Without the file nothing changes.** `SYRAX_PRIVATE_NAME=0` turns it off. `brains.py` is not changed: the router's
+  one provider call is wrapped from `core.py`.
+- **Limits:** a name that is also a common word is replaced wherever it stands as a word; images and screenshots are
+  not covered; a web search, online speech recognition and the online voice still carry what they are given.
+- Tests: `test_privatename.py` (6).
+
 ### 2026-12-16, 05:30: research and the browser reach public addresses only
 
 - **Research fetches public pages only.** A search result, or a page's redirect, that names an address on this
