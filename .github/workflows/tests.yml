@@ -1,5 +1,5 @@
 # The test suites, run by hand or on a pull request (audit 2026-12-15: the repository had no CI at its root; the
-# workflows under backend/.github are the upstream project's and GitHub never runs them from there).
+# workflows run only from this folder).
 # It does not run on every push yet: SYRAX pushes its own document commits, and the first runs on GitHub's machines
 # (no desktop session, no local brain) should be looked at by a human before they gate anything.
 name: tests

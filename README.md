@@ -29,12 +29,12 @@ into itself, verifies it, and then helps. Everything it claims is backed by its
 journal; everything it changes in its own code passes its release gate first.
 
 Personal AI operator. The **ULTRON orb UI** (Next.js + Three.js + MediaPipe) is
-the face; the **OpenManus** agent engine is the brain. They talk over a local
+the face; the SYRAX agent engine is the brain. They talk over a local
 WebSocket.
 
 ```
 frontend/   ULTRON orb UI, rebranded + command console, voice, live agent state
-backend/    OpenManus (core untouched in app/) + SYRAX layer in syrax/
+backend/    agent engine core in app/ + SYRAX layer in syrax/
 syrax.py    one command for everything (Windows, Linux, macOS)
 syrax.sh    thin wrapper for bash · syrax.ps1  thin wrapper for PowerShell
 ```
@@ -191,7 +191,7 @@ decides.
   UI only ever sees the last four characters.
 - **LOAD MODELS** fetches the live model list from the provider, so model
   names never go stale. **TEST** sends a tiny tool-call to prove it works.
-- `backend/config/config.toml` only exists because OpenManus needs it to boot.
+- `backend/config/config.toml` only exists because the engine core needs it to boot.
   Its `[llm]` block is not used.
 
 ## Voice (hands-free)
@@ -264,7 +264,7 @@ Without WebGL the UI falls back to a CSS orb and keeps working.
 
 ## How the bridge works
 
-- `backend/syrax/agent.py` subclasses OpenManus `Manus` and streams each
+- `backend/syrax/agent.py` subclasses the engine's `Manus` agent and streams each
   think step, tool call and tool result to the UI.
 - `ask_human` is replaced by a web version: SYRAX asks in the UI and waits.
 - A plain text reply with no tool call ends the turn, so chat stays snappy.
@@ -503,4 +503,4 @@ unless it reports GREEN.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The backend builds on OpenManus (MIT, notice in `backend/LICENSE`).
+MIT, see [LICENSE](LICENSE). Third-party notices: `backend/LICENSE`, `frontend/LICENSE`.

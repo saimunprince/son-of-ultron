@@ -40,7 +40,7 @@ Next.js orb UI (:3000)  ──WebSocket/HTTP──▶  FastAPI server (127.0.0.1
    MIND/SELF/BRAIN panels                           │
                                      ┌──────────────┼──────────────────┐
                                   Journal      SyraxAgent          Autonomy
-                               (WAL, events,  (OpenManus Manus +   (objectives, judge,
+                               (WAL, events,  (engine Manus +      (objectives, judge,
                                 checkpoints,   permissions gate)    follow-ups, radar)
                                 recovery)           │
                                      ┌──────────────┴──────────────┐
