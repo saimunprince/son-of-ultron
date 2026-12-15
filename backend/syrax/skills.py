@@ -661,12 +661,12 @@ class SkillFactory:
                     raise ValueError("unsafe code: " + "; ".join(unsafe))
                 if now is not None and now != row["content_hash"]:
                     # Audit 2026-11-01 (skills S4, confirmed): code edited on disk after its verification was
-                    # registered as VERIFIED at the next boot, untested. Code that no longer loads is FAILED as
-                    # before; code that loads waits for a test (skill_test, or the prebuilt installer, which
-                    # re-verifies a changed shipped skill right after this).
-                    problems = schema_problems(load_skill(self.root / row["name"]))
-                    if problems:
-                        raise ValueError("a model could not call it: " + "; ".join(problems))
+                    # registered as VERIFIED at the next boot, untested. It waits for a test (skill_test, or the
+                    # prebuilt installer, which re-verifies a changed shipped skill right after this).
+                    # Audit 2026-12-15: it was imported here first, to check its schema, so changed code ran in
+                    # the server at every start before anything had tested or reviewed it. It is not loaded now.
+                    # Code that is no longer Python is FAILED as before: compiled, never run.
+                    compile(src.read_text(encoding="utf-8", errors="replace"), str(src), "exec")
                     self.journal.set_skill_status_sync(row["name"], "NOT_TESTED", note=(
                         f"its code changed on disk since it was verified ({str(row['content_hash'])[:12]} -> {now[:12]}); "
                         "not loaded until skill_test verifies it again"))
@@ -991,14 +991,35 @@ class SkillFactory:
         return await asyncio.to_thread(run_skill_tests, skill_dir)
 
     async def verify(self, name: str, purpose: Optional[str] = None, dependencies: Optional[List[str]] = None,
-                     known_limitations: Optional[List[str]] = None, created_task_id: Optional[str] = None) -> dict:
+                     known_limitations: Optional[List[str]] = None, created_task_id: Optional[str] = None,
+                     review_changed: bool = False) -> dict:
         skill_dir = self.root / name
         if not (skill_dir / "skill.py").is_file():
             raise ValueError(f"no skill named {name!r}")
         self._keep_verified_before_retest(name)
         result = await self._gate(skill_dir)
+        if review_changed and result["status"] == "VERIFIED":
+            result = await self._review_disk_change(name, purpose, result)
         return await self._commit(name, result, purpose=purpose, dependencies=dependencies,
                                   known_limitations=known_limitations, created_task_id=created_task_id)
+
+    async def _review_disk_change(self, name: str, purpose: Optional[str], result: dict) -> dict:
+        """Audit 2026-12-15: skill_test verified whatever was on disk with the gate alone. A task that edited a
+        verified skill's skill.py and test_skill.py with the editor and then called skill_test got its code imported
+        into the server with no second brain having read it (the review of F14 ran only in skill_create). Code whose
+        hash differs from the last verified one is reviewed here as a revision (against the verified copy when it
+        is intact, else as new code)."""
+        row = self.journal.skill(name) or {}
+        skill_dir = self.root / name
+        if self.reviewer is None or (row.get("content_hash") and content_hash(skill_dir) == row.get("content_hash")):
+            return result
+
+        def read(folder: Path) -> Dict[str, str]:
+            return {f.name: f.read_text(encoding="utf-8", errors="replace") for f in sorted(folder.glob("*.py"))}
+
+        saved = skill_dir / VERIFIED_COPY
+        live = read(saved) if saved.is_dir() and row.get("content_hash") and content_hash(saved) == row.get("content_hash") else None
+        return await self._reviewed(name, purpose or row.get("purpose") or name, result, read(skill_dir), live)
 
     def _keep_verified_before_retest(self, name: str) -> Optional[int]:
         """Audit 2026-11-01 (skills S9): skill_test on code edited on disk (by a human-mode python_execute or the
@@ -1202,7 +1223,7 @@ class SkillTestTool(BaseTool):
             disabled = self.factory.disabled_reason(name)
             if disabled:
                 return ToolResult(error=disabled)
-            row = await self.factory.verify(name)
+            row = await self.factory.verify(name, review_changed=True)
         except (ValueError, JournalError) as e:
             return ToolResult(error=str(e))
         return ToolResult(output=_report(row))

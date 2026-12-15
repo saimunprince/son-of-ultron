@@ -1415,9 +1415,11 @@ class SyraxAgent(Manus):
             decision = permissions.classify(name, _args_of(command))
         verdict = permissions.decide(decision, self.task_kind, self.task_goal, self.consents, self.grants)
         sig = permissions.signature(decision)
-        if (self.tainted and verdict.action == "allow" and decision.level in (permissions.EXTERNAL_WRITE, permissions.DESTRUCTIVE)
-                and sig not in self.fresh_grants):
-            verdict = permissions.Verdict("ask", None, f"{decision.reason} ({decision.level}) comes after untrusted content "
+        # Audit 2026-12-15: which calls are asked again is the judge's rule (permissions.risky_after_untrusted): commands,
+        # SYRAX's own code and judges, skills, git and dot files too, not only sends and deletions
+        if (self.tainted and verdict.action == "allow" and sig not in self.fresh_grants
+                and (why := permissions.risky_after_untrusted(decision, self.task_kind, self.task_goal))):
+            verdict = permissions.Verdict("ask", None, f"{why} comes after untrusted content "
                                                        f"(from `{self.tainted}`) was read in this task: asked again")
 
         async def tell(event: str, authorized_by: Optional[str], answer: Optional[str] = None) -> None:

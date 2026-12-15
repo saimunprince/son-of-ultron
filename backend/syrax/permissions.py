@@ -531,7 +531,143 @@ def classify(name: str, args: Any) -> Decision:
     # Live 2026-10-27 (audit): a browser call carries no targets, so a page on the core's own origin (the HUD) or
     # the UI's, which the core trusts in full, opened like any web page; every string it passes is read for them
     harm = guard.controls_self(_strings(a)) if name.startswith("browser_") else []
-    return Decision(name, level, LEVEL_REASON.get(level, level), [], harm)
+    # Audit 2026-12-15: a browser call carried no targets, so `page.goto('file:///.../syrax-secrets/brains.json')`
+    # passed for SYRAX's own work; the local files it names (file:// URLs, path literals) are its targets
+    targets = local_files(_strings(a)) if name.startswith("browser_") else []
+    return Decision(name, level, LEVEL_REASON.get(level, level), targets, harm)
+
+
+_FILE_URL = re.compile(r"file:/{2,3}([^\s'\"<>)\]]+)", re.I)
+
+
+def local_files(text: str) -> List[str]:
+    """The local files a browser call names: file:// URLs (percent-decoded) and the path literals in its code; the
+    secrets folder too when the text names it."""
+    from urllib.parse import unquote
+
+    out: List[str] = []
+    for m in _FILE_URL.finditer(text or ""):
+        raw = unquote(m.group(1))
+        raw = raw[len("localhost"):] if raw.lower().startswith("localhost/") else raw
+        path = raw if re.match(r"^[A-Za-z]:", raw) else "/" + raw.lstrip("/")
+        if path not in out:
+            out.append(path)
+    out += [t for t in code_targets(text or "") if t not in out]
+    return out
+
+
+# ——— where SYRAX's own work may reach with the tools that run in the server (audit 2026-12-15) ———
+# python_execute and the skills run confined (Landlock, tools.confinement); the editor and the browser run in the
+# server's own process or a helper of it, with only this gate in front. For autonomous and eval work the gate let the
+# editor create ~/.config/autostart/x.desktop and view ~/.ssh/id_ed25519: persistence and the human's keys, outside
+# every rollback. Own work now writes only inside the repository, its worktree, the workspace and the temp folder,
+# and reads nothing else in the human's home.
+SERVER_SIDE_TOOLS = ("str_replace_editor", "apply_patch")
+
+
+def _own_roots(write: bool) -> List[str]:
+    import tempfile
+
+    from syrax import editor
+
+    roots = [REPO_ROOT, WORKSPACE]
+    if editor.ROOT_MAP is not None:
+        roots.append(Path(editor.ROOT_MAP[1]))
+    out = [os.path.realpath(str(r)) for r in roots]
+    out.append(os.path.realpath(tempfile.gettempdir()))
+    return out
+
+
+def _within(path: str, base: str) -> bool:
+    a, b = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(base))
+    return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+
+
+def out_of_reach(decision: "Decision") -> List[str]:
+    """Targets of a server-side tool that SYRAX's own work may not reach: a write outside its roots; a read inside
+    the human's home but outside them. Relative targets (an apply_patch path) are judged by the tool itself."""
+    server_side = decision.tool in SERVER_SIDE_TOOLS or decision.tool.startswith("browser_")
+    if not server_side:
+        return []
+    write = decision.level != READ_ONLY and decision.tool in SERVER_SIDE_TOOLS
+    roots = _own_roots(write)
+    home = os.path.realpath(os.path.expanduser("~"))
+    hits: List[str] = []
+    for t in decision.targets:
+        s = os.path.expanduser(guard.canonical_path(str(t or "").strip().strip("'\"")))
+        if not s or not os.path.isabs(s):
+            continue
+        try:
+            real = os.path.realpath(s)
+        except (OSError, ValueError):
+            hits.append(str(t))
+            continue
+        if any(_within(real, r) for r in roots):
+            continue
+        if write or _within(real, home):
+            hits.append(str(t))
+    return hits
+
+
+# ——— after untrusted content (audit 2026-12-15) ———
+# Taint re-asked only EXTERNAL_WRITE and DESTRUCTIVE calls. A conversation that had read a web page could still, with
+# no question: edit permissions.py (loaded at the next start), run a shell pipeline, create a skill, set an unattended
+# recurring task, write ~/.bashrc or a git hook. Those are how injected text becomes lasting code.
+PERSISTENT_TOOLS = ("skill_create", "skill_test", "release", "background")
+
+
+def _dot_path(real: str) -> bool:
+    """Whether a path in the human's home goes through a dot folder or is a dot file (.bashrc, .config/autostart,
+    .ssh, .local/share/systemd): where a login, a shell or a service picks code up."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    if not _within(real, home):
+        return False
+    return any(part.startswith(".") for part in Path(os.path.relpath(real, home)).parts)
+
+
+def _goal_names(goal: str, decision: "Decision") -> bool:
+    """Whether the human's request names every target of the call (its path, or its file name of 3+ letters)."""
+    low = str(goal or "").lower().replace("\\", "/")
+    if not low.strip() or not decision.targets:
+        return False
+    for t in decision.targets:
+        n, base = _norm(t), _basename(t).lower()
+        if not ((n and n in low) or (len(base) >= 3 and base in low)):
+            return False
+    return True
+
+
+def risky_after_untrusted(decision: "Decision", kind: str = "conversation", goal: str = "") -> Optional[str]:
+    """Why a call that policy allows is asked again once untrusted text was read in the task, or None.
+    EXTERNAL_WRITE and DESTRUCTIVE: always (as before). The rest only in a conversation, whose edits are live and
+    never rolled back (own work edits a worktree and passes the release gate and its review), and not when the
+    human's own request names the action and its target: the page cannot write the request."""
+    level = decision.level
+    if level in (EXTERNAL_WRITE, DESTRUCTIVE):
+        return f"{decision.reason} ({level})"
+    if kind != "conversation" or level == READ_ONLY or _goal_names(goal, decision):
+        return None
+    if level == SYSTEM:
+        return f"{decision.reason} ({level}: it runs commands or acts on the host)"
+    if decision.tool in PERSISTENT_TOOLS:
+        return f"{decision.tool} leaves code or a standing task behind"
+    if level == WRITE:
+        if judged := protected_targets(decision.targets):
+            return f"writing {', '.join(judged[:3])}, which judges SYRAX's own work"
+        if gits := git_targets(decision.targets):
+            return f"writing git's own files ({', '.join(Path(g).name for g in gits[:3])})"
+        workspace = os.path.realpath(str(WORKSPACE))
+        for t in with_real(decision.targets):
+            s = os.path.expanduser(str(t or "").strip())
+            if not os.path.isabs(s):
+                continue
+            real = os.path.realpath(s)
+            rel = repo_relative(s)
+            if rel and not _within(real, workspace):
+                return f"writing SYRAX's own code or settings ({rel})"
+            if rel is None and _dot_path(real):
+                return f"writing {Path(s).name} in a dot folder of your home (where logins and services pick code up)"
+    return None
 
 
 def _strings(value: Any) -> str:
@@ -866,6 +1002,9 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         return Verdict("refuse", None, f"{', '.join(held[:3])}: the secrets folder holds SYRAX's keys, tokens and backups; "
                        + ("SYRAX's own work neither reads nor writes it" if kind in ("autonomous", "eval")
                           else "only a human changes it by hand"))
+    if kind in ("autonomous", "eval") and (far := out_of_reach(decision)):
+        return Verdict("refuse", None, f"{', '.join(far[:3])}: SYRAX's own work reaches only its repository, its workspace and "
+                       "the temp folder with this tool; the human's other files are the human's to open or change")
     if level != READ_ONLY and (sealed := dir_targets(decision.targets)):
         # Audit 2026-10-27: a snapshot rewritten together with its manifest verified; the backups are evidence
         return Verdict("refuse", None, f"{', '.join(sealed)}: the backups hold verified copies of SYRAX's evidence and keys; "

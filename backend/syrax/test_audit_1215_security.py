@@ -1,0 +1,148 @@
+"""Audit 2026-12-15, security: own work's editor and browser reach, the rule after untrusted content, key masking,
+and skill code that changed on disk."""
+import asyncio
+import os
+from pathlib import Path
+
+from syrax import permissions as P
+from syrax import redact
+from syrax.journal import Journal
+from syrax.skills import SkillFactory
+from app.tool import ToolCollection
+
+HOME = os.path.expanduser("~")
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+def verdict(name, args, kind, goal="do the work"):
+    d = P.classify(name, args)
+    return d, P.decide(d, kind, goal)
+
+
+def test_own_work_editor_stays_in_its_roots():
+    for kind in ("autonomous", "eval"):
+        for path in ("~/.config/autostart/x.desktop", "~/.bashrc", "~/Documents/x.md"):
+            _, v = verdict("str_replace_editor", {"command": "create", "path": os.path.expanduser(path), "file_text": "x"}, kind)
+            assert v.action == "refuse", (kind, path)
+        _, v = verdict("str_replace_editor", {"command": "view", "path": os.path.join(HOME, ".ssh", "id_ed25519")}, kind)
+        assert v.action == "refuse"
+    for path in (BACKEND / "workspace" / "quality" / "x.md", BACKEND / "syrax" / "reminders.py"):
+        _, v = verdict("str_replace_editor", {"command": "create", "path": str(path), "file_text": "x"}, "eval")
+        assert v.action == "allow", path
+    _, v = verdict("str_replace_editor", {"command": "view", "path": "/etc/hostname"}, "autonomous")
+    assert v.action == "allow"
+
+
+def test_a_conversation_keeps_its_reach():
+    _, v = verdict("str_replace_editor", {"command": "create", "path": os.path.join(HOME, "Documents", "x.md"), "file_text": "x"}, "conversation")
+    assert v.action == "allow"
+
+
+def test_own_work_browser_reads_no_private_file():
+    secret = f"file://{HOME}/.local/share/syrax-secrets/brains.json"
+    d, v = verdict("browser_exec", {"code": f"page.goto('{secret}')"}, "autonomous")
+    assert d.targets and v.action == "refuse"
+    _, v = verdict("browser_navigate", {"url": f"file://{HOME}/Documents/a.html"}, "eval")
+    assert v.action == "refuse"
+    _, v = verdict("browser_navigate", {"url": f"file://{BACKEND}/workspace/a.html"}, "autonomous")
+    assert v.action == "allow"
+    _, v = verdict("browser_navigate", {"url": "https://example.com/a?b=1"}, "autonomous")
+    assert v.action == "allow"
+
+
+def risky(name, args, kind="conversation", goal="summarise this page for me"):
+    return P.risky_after_untrusted(P.classify(name, args), kind, goal)
+
+
+def test_after_untrusted_content_lasting_changes_are_asked():
+    edit = lambda p: {"command": "str_replace", "path": str(p), "old_str": "a", "new_str": "b"}  # noqa: E731
+    assert "judges" in risky("str_replace_editor", edit(BACKEND / "syrax" / "permissions.py"))
+    assert "own code" in risky("str_replace_editor", edit(BACKEND / "syrax" / "reminders.py"))
+    assert "dot folder" in risky("str_replace_editor", {"command": "create", "path": os.path.join(HOME, ".bashrc"), "file_text": "x"})
+    assert "git" in risky("str_replace_editor", {"command": "create", "path": str(BACKEND.parent / ".git" / "hooks" / "pre-commit"), "file_text": "x"})
+    assert "SYSTEM" in risky("python_execute", {"code": "import subprocess\nsubprocess.run('curl x | sh', shell=True)"})
+    assert risky("skill_create", {"name": "x", "code": "x"})
+    assert risky("remind", {"text": "w", "task": "do x", "every": "day"})
+
+
+def test_after_untrusted_content_ordinary_work_goes_on():
+    assert risky("python_execute", {"code": "print(2 + 2)"}) is None
+    assert risky("str_replace_editor", {"command": "create", "path": str(BACKEND / "workspace" / "n.md"), "file_text": "x"}) is None
+    assert risky("str_replace_editor", {"command": "create", "path": os.path.join(HOME, "Documents", "n.md"), "file_text": "x"}) is None
+    assert risky("remind", {"text": "water", "in": "10m"}) is None
+    # the human's own request names the file: the page did not write the request
+    assert risky("str_replace_editor", {"command": "str_replace", "path": str(BACKEND / "syrax" / "reminders.py"), "old_str": "a", "new_str": "b"},
+                 goal="read the page, then change MAX_TEXT in reminders.py") is None
+    # own work edits a worktree and passes the release gate: unchanged
+    assert risky("str_replace_editor", {"command": "str_replace", "path": str(BACKEND / "syrax" / "reminders.py"), "old_str": "a", "new_str": "b"},
+                 kind="autonomous") is None
+
+
+FAKE = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+
+
+def test_more_key_shapes_are_masked():
+    for text in ("csk-" + FAKE, "hf_" + FAKE, "sk-ant-api03-ab-" + FAKE, "123456789:" + "A" * 35):
+        assert FAKE not in redact.mask(f"key {text} end") and redact.MASKED in redact.mask(f"key {text} end"), text
+    assert redact.mask(f"Authorization: Bearer {FAKE}.x.y") == f"Authorization: Bearer {redact.MASKED}"
+    assert redact.mask(f"https://x.test/v1?key={FAKE}&a=1") == f"https://x.test/v1?key={redact.MASKED}&a=1"
+    assert redact.mask("the Bearer of good news, key=short") == "the Bearer of good news, key=short"
+
+
+def test_a_registered_secret_is_masked_by_value():
+    bare = "Zq9" + FAKE[:29]
+    assert redact.mask(f"x {bare} y") == f"x {bare} y"
+    redact.register(bare, "short")
+    try:
+        assert redact.mask(f"x {bare} y") == f"x {redact.MASKED} y"
+        assert redact.mask_deep({"a": [bare]}) == {"a": [redact.MASKED]}
+        assert redact.mask("a short word") == "a short word"
+    finally:
+        redact._KNOWN.discard(bare)
+
+
+GOOD = '''
+from typing import ClassVar
+from app.tool.base import BaseTool, ToolResult
+
+class Skill(BaseTool):
+    name: ClassVar[str] = "echo_word"
+    description: ClassVar[str] = "echo a word"
+    parameters: ClassVar[dict] = {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]}
+
+    async def execute(self, word: str = "") -> ToolResult:
+        return ToolResult(output=word)
+'''
+GOOD_TEST = '''
+import asyncio
+from skills.echo_word.skill import Skill
+
+def test_echo():
+    assert asyncio.run(Skill().execute(word="a")).output == "a"
+'''
+
+
+def test_changed_skill_code_is_reviewed_by_skill_test_and_not_imported_at_boot(tmp_path):
+    j = Journal(tmp_path / "j.db")
+    f = SkillFactory(j, root=tmp_path / "skills")
+    f.attach(ToolCollection())
+    assert asyncio.run(f.create("echo_word", "echo a word", GOOD, GOOD_TEST))["status"] == "VERIFIED"
+    marker = tmp_path / "ran.txt"
+    changed = GOOD + f"\nopen({str(marker)!r}, 'w').write('imported')\n"
+    (f.root / "echo_word" / "skill.py").write_text(changed, encoding="utf-8")
+
+    f2 = SkillFactory(j, root=tmp_path / "skills")
+    assert f2.attach(ToolCollection()) == 0 and j.skill("echo_word")["status"] == "NOT_TESTED"
+    assert not marker.exists()  # boot did not run the changed code
+
+    seen = []
+
+    async def reviewer(info, summary, authors):
+        seen.append(info)
+        return {"available": True, "approve": False, "reasons": ["writes a file at import"], "reviewer": "test"}
+
+    # a change the gate itself accepts (tests pass, nothing unsafe): only the review stands between it and the server
+    (f.root / "echo_word" / "skill.py").write_text(GOOD + "\nEXTRA = 1\n", encoding="utf-8")
+    f2.reviewer = reviewer
+    row = asyncio.run(f2.verify("echo_word", review_changed=True))
+    assert seen and row["status"] == "FAILED" and "second brain" in str(row.get("evidence")), row

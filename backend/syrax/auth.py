@@ -25,7 +25,7 @@ import secrets
 from pathlib import Path
 from typing import Iterable, Optional
 
-from syrax import paths
+from syrax import paths, redact
 
 TOKEN_FILE = paths.token_file()  # the secrets folder (syrax.paths, 2026-12-01), outside the repository
 HEADER = "x-syrax-token"
@@ -37,6 +37,7 @@ def token(path: Path = TOKEN_FILE) -> str:
     try:
         t = path.read_text(encoding="utf-8").strip()
         if t:
+            redact.register(t)  # audit 2026-12-15: masked by value wherever it would be journaled or logged
             return t
     except OSError:
         pass

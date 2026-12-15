@@ -639,13 +639,22 @@ class BrainStore:
             store.order = saved + [p for p in DEFAULT_ORDER if p not in saved]
             sc = data.get("self_change_brain")
             store.self_change_brain = sc if sc in PROVIDERS else None
+            store._register_keys()
         except FileNotFoundError:
             pass
         except Exception as e:  # corrupt file: keep defaults, do not crash boot
             logger.error(f"brains.json unreadable, using defaults: {e}")
         return store
 
+    def _register_keys(self) -> None:
+        """Audit 2026-12-15: every stored key is masked by its value in the journal and the logs (redact.register),
+        whatever its shape; the shape patterns missed several providers' keys."""
+        from syrax import redact
+
+        redact.register(*(str(v.get("api_key") or "") for v in self.settings.values() if isinstance(v, dict)))
+
     def save(self) -> None:
+        self._register_keys()
         BRAINS_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = BRAINS_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps({"order": self.order, "providers": self.settings, "self_change_brain": self.self_change_brain}, indent=2))

@@ -83,7 +83,10 @@ def test_a_verified_skill_without_a_schema_is_demoted_at_boot(tmp_path):
     assert asyncio.run(f.create("count_files", "count files", CODE_WITH_SCHEMA, TESTS))["status"] == "VERIFIED"
     (f.root / "count_files" / "skill.py").write_text(CODE_NO_SCHEMA, encoding="utf-8")  # as an older factory let through
     f2 = SkillFactory(j, root=tmp_path / "skills")
-    assert f2.attach(ToolCollection()) == 0 and j.skill("count_files")["status"] == "FAILED"
+    # audit 2026-12-15: changed code is not imported at boot any more (it ran in the server untested); it is not
+    # registered and waits for skill_test, whose gate then refuses the missing schema
+    assert f2.attach(ToolCollection()) == 0 and j.skill("count_files")["status"] == "NOT_TESTED"
+    assert asyncio.run(f2.verify("count_files"))["status"] == "FAILED"
 
 
 def test_a_feature_whose_skill_broke_is_opened_again(tmp_path):
