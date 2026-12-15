@@ -243,9 +243,6 @@ class Core:
         self.selfmodel = SelfModel(self.journal)
         self.selfmodel.tools_provider = self.tool_names
         self.selfmodel.brains_provider = lambda: get_router().describe()
-        from syrax import privatename
-
-        privatename.install(get_router())  # the owner's names never go to a brain that is not on this computer
         self.selfmodel.running_provider = lambda: self.snapshot()["running"]
         from syrax.autonomy import Autonomy  # local import: autonomy depends on the core type
 
@@ -863,6 +860,9 @@ class Core:
         await self._route(said or running.goal, running.task_id, release=running.kind == "autonomous" and _is_release(running.goal),
                           simple=spend["level"] == "simple")
         router = get_router()
+        from syrax import privatename
+
+        privatename.install(router)  # the owner's names never go to a brain that is not on this computer (once)
         if not hasattr(router, "full_max_tokens"):
             router.full_max_tokens = router.max_tokens  # the router's own limit, kept once
         router.max_tokens = min(router.full_max_tokens, spend["max_tokens"] or router.full_max_tokens)  # per task: never leaks
