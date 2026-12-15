@@ -7,6 +7,7 @@ import { duck, isSpeaking } from "@/lib/speech";
 import { interpret, type Heard, type HeardContext } from "@/lib/wake";
 import { WebSpeechEar, webSpeechAvailable } from "@/lib/webSpeech";
 import { micConstraints } from "@/lib/audioDevices";
+import { LOCAL_WAKE_NOTE, browserEarAllowed, sttPath } from "@/lib/wakeGate";
 
 export type EarEngine = "web" | "whisper";
 
@@ -19,6 +20,8 @@ interface Options {
   lang: string;
   /** the chosen microphone ("" = system default), used from the next mic start */
   micId?: string;
+  /** the local wake word: speech is read on this computer until the name is heard; the browser engine stays off */
+  localWake?: boolean;
 }
 
 /**
@@ -27,7 +30,9 @@ interface Options {
  * - "whisper": browser VAD + backend Whisper, used when "web" is unavailable.
  * The mic stream always runs too, for the level meter and orb.
  */
-export function useHandsFree({ context, onHeard, onLevel, lang, micId = "" }: Options) {
+export function useHandsFree({ context, onHeard, onLevel, lang, micId = "", localWake = false }: Options) {
+  const localWakeRef = useRef(localWake);
+  localWakeRef.current = localWake;
   const micRef = useRef<MicListener | null>(null);
   const webRef = useRef<WebSpeechEar | null>(null);
   const webFailedRef = useRef(false);
@@ -77,7 +82,9 @@ export function useHandsFree({ context, onHeard, onLevel, lang, micId = "" }: Op
     async (wav: Blob, pushed = false) => {
       setTranscribing((n) => n + 1);
       try {
-        const res = await fetch(`${API_BASE}/stt`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav });
+        const ctx = ctxRef.current();
+        const path = sttPath({ local: localWakeRef.current, pushed, armed: ctx.armed, speaking: ctx.speaking });
+        const res = await fetch(`${API_BASE}${path}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav });
         if (!res.ok) throw new Error(`speech recognition failed (${res.status})`);
         const { text } = (await res.json()) as { text: string };
         deliver(text, pushed);
@@ -129,6 +136,16 @@ export function useHandsFree({ context, onHeard, onLevel, lang, micId = "" }: Op
     ear.start(langRef.current);
   }, [deliver, switchToWhisper]);
 
+  /** The local wake word: the browser engine (it sends every sound out) is stopped; the VAD + backend read speech. */
+  const listenLocally = useCallback(() => {
+    webRef.current?.stop();
+    webRef.current = null;
+    engineRef.current = "whisper";
+    setEngine("whisper");
+    setInterim("");
+    setNote(LOCAL_WAKE_NOTE);
+  }, []);
+
   /** Open the mic; withWeb=false (push-to-talk alone) skips the browser engine. True when the mic runs. */
   const openMic = useCallback(async (withWeb: boolean): Promise<boolean> => {
     if (micRef.current) return true;
@@ -174,22 +191,24 @@ export function useHandsFree({ context, onHeard, onLevel, lang, micId = "" }: Op
       return false;
     }
     if (!withWeb) return true;
-    if (webSpeechAvailable() && !webFailedRef.current) startWeb();
+    if (localWakeRef.current) listenLocally();
+    else if (webSpeechAvailable() && !webFailedRef.current) startWeb();
     else switchToWhisper(webSpeechAvailable() ? undefined : "not supported in this browser");
     return true;
-  }, [handleUtterance, startWeb, switchToWhisper]);
+  }, [handleUtterance, startWeb, switchToWhisper, listenLocally]);
 
   const start = useCallback(async () => {
     if (micRef.current) {
       // push-to-talk had the mic open on its own: hands-free takes it over and adds the browser engine
       if (pttOwnsMicRef.current) {
         pttOwnsMicRef.current = false;
-        if (webSpeechAvailable() && !webFailedRef.current) startWeb();
+        if (localWakeRef.current) listenLocally();
+        else if (webSpeechAvailable() && !webFailedRef.current) startWeb();
       }
       return;
     }
     await openMic(true);
-  }, [openMic, startWeb]);
+  }, [openMic, startWeb, listenLocally]);
 
   /** Close the mic that push-to-talk opened on its own (hands-free was off). */
   const closePttMic = useCallback(() => {
@@ -247,6 +266,14 @@ export function useHandsFree({ context, onHeard, onLevel, lang, micId = "" }: Op
     setPtt(false);
     setInterim("");
   }, []);
+
+  // The local wake word switched on or off while listening: change the ear at once.
+  useEffect(() => {
+    if (!micRef.current || pttOwnsMicRef.current) return;
+    if (localWake) listenLocally();
+    else if (!webRef.current && browserEarAllowed(false, webSpeechAvailable(), webFailedRef.current)) startWeb();
+    else if (!webRef.current) setNote(null);
+  }, [localWake, listenLocally, startWeb]);
 
   // Language switch restarts the browser engine.
   useEffect(() => {

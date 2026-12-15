@@ -280,7 +280,8 @@ async def stt(request: Request):
         raise HTTPException(status_code=413, detail="audio too long")
     groq_key = get_router().store.key("groq") or None
     try:
-        return await voice.transcribe(audio, groq_key)
+        # gate=name (the local wake word): read here first, online only once the name was heard (voice.transcribe)
+        return await voice.transcribe(audio, groq_key, gate=request.query_params.get("gate") == "name")
     except Exception as e:
         logger.exception("STT failed")
         raise HTTPException(status_code=500, detail=f"speech recognition failed: {str(e)[:200]}")

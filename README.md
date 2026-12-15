@@ -207,6 +207,9 @@ speaker. Then just talk:
 
 - **Conversation mode (default):** no name needed while MIC is LIVE.
   Turn on **WAKE** in the voice bar to require "SYRAX, ..." first.
+- **Local wake word:** with WAKE on, **LOCAL: ON** reads speech on this computer (local Whisper). Nothing is
+  sent to a speech service until the name is heard; the browser's recogniser stays off. About 2 s per sentence,
+  English names only with the default model.
 - **Ears:** Chrome/Edge speech recognition when it works (fast, handles
   accents, live text; choose EN-IN, BANGLA or EN-US in the voice bar). If the
   browser engine is missing or silently deaf (Chromium, Brave, Firefox), SYRAX

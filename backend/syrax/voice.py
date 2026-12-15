@@ -306,12 +306,44 @@ def _clean(text: str) -> str:
     return t
 
 
-async def transcribe(audio: bytes, groq_key: Optional[str]) -> dict:
+# The local wake word (2026-12-16). With the name required, every sentence said in the room still went to a speech
+# service (the browser's, or Groq) only to find out whether it began with "SYRAX". With gate=True the sentence is read
+# on this computer first; it goes to the better online recogniser only when the local reading has the name in it (or a
+# word that stops SYRAX). Everything else stays here. The patterns are the ones frontend/lib/wake.ts decides with.
+_NAME = re.compile(
+    r"\b(?:syrax|sy\s?rax|sirax|siraks|syracks|cyrax|cirax|sairax|sai\s?rax|syrex|sirex|syrix|zyrax|sy-rax|saraks|serax|sorax)\b", re.I)
+_NAME_BN = re.compile("(?:সাইরাক্স|সাইরেক্স|সিরাক্স|সিরেক্স|সায়রাক্স|সাইর্যাক্স|সাইরাক্\u200cস|সাইরাস)")
+_CONTROL = re.compile(
+    r"^\W*(?:please\s+)?(?:stop|abort|cancel|halt|terminate|kill it|enough|thamo|tham|bondho koro|shut up|be quiet|quiet|"
+    r"silence|mute|hush|chup|থামো|থাম|স্টপ|বন্ধ কর|চুপ)", re.I)
+
+
+def addressed(text: str) -> bool:
+    """Whether a heard sentence names SYRAX or starts with a word that stops it."""
+    t = str(text or "")
+    return bool(_NAME.search(t) or _NAME_BN.search(t) or _CONTROL.match(t))
+
+
+async def transcribe(audio: bytes, groq_key: Optional[str], gate: bool = False) -> dict:
     if not audio:
         return {"text": "", "engine": "none", "ms": 0}
     if len(audio) > MAX_AUDIO_BYTES:
         raise ValueError("audio too long")
     started = time.time()
+    if gate:
+        local = _clean(await asyncio.to_thread(local_whisper.transcribe, audio))
+        named = addressed(local)
+        out = {"text": local, "engine": f"whisper-{local_whisper.size}", "gate": "local", "addressed": named}
+        if named and groq_key:
+            try:  # the human spoke to SYRAX: the better recogniser may read the command
+                better = _clean(await groq_transcribe(audio, groq_key))
+                if addressed(better):  # a reading that lost the name would make the frontend drop the command
+                    out.update(text=better, engine="groq")
+            except Exception as e:
+                logger.warning(f"Groq STT failed after the local wake word, keeping the local reading: {e}")
+        out["ms"] = int((time.time() - started) * 1000)
+        logger.info(f"STT gate {out['engine']} {out['ms']}ms addressed={named}")  # the words of an unaddressed sentence stay out of the log
+        return out
     if groq_key:
         try:
             text = await groq_transcribe(audio, groq_key)

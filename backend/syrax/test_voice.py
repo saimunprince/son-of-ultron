@@ -112,3 +112,62 @@ def test_voice_task_gets_spoken_hint(monkeypatch):
             if e["type"] == "final":
                 break
     assert seen and "two plus two" in seen[0] and "Spoken aloud by voice" in seen[0]
+
+
+# --- the local wake word (2026-12-16): read here first, online only once the name was heard ---
+
+
+def test_addressed_knows_the_name_and_the_stop_words():
+    for said in ("Hey SYRAX, what time is it?", "sirax open the editor", "Cyrax.", "stop", "Please stop that", "চুপ", "সাইরাক্স সময় কত"):
+        assert voice.addressed(said), said
+    for said in ("the weather is nice today", "we should stop by the shop later", "", "syntax error on line four"):
+        assert not voice.addressed(said), said
+
+
+def _gate(monkeypatch, heard_locally, groq_says=None, key="gsk_test_key_1234"):
+    import asyncio
+
+    sent = []
+
+    async def fake_groq(audio, k):
+        sent.append(k)
+        if isinstance(groq_says, Exception):
+            raise groq_says
+        return groq_says
+
+    monkeypatch.setattr(voice.local_whisper, "transcribe", lambda audio: heard_locally)
+    monkeypatch.setattr(voice, "groq_transcribe", fake_groq)
+    return asyncio.run(voice.transcribe(tone_wav(), key, gate=True)), sent
+
+
+def test_a_sentence_without_the_name_never_leaves_the_computer(monkeypatch):
+    out, sent = _gate(monkeypatch, "the weather is nice today", "the weather is nice today")
+    assert sent == [] and out["addressed"] is False and out["gate"] == "local" and out["engine"].startswith("whisper-")
+
+
+def test_once_the_name_is_heard_the_better_recogniser_reads_the_command(monkeypatch):
+    out, sent = _gate(monkeypatch, "Hey Sirax, open the male", "Hey SYRAX, open the mail")
+    assert sent == ["gsk_test_key_1234"] and out["text"] == "Hey SYRAX, open the mail" and out["engine"] == "groq" and out["addressed"]
+
+
+def test_the_local_reading_is_kept_when_the_online_one_loses_the_name_or_fails(monkeypatch):
+    out, _ = _gate(monkeypatch, "SYRAX what time is it", "what time is it")
+    assert out["text"] == "SYRAX what time is it" and out["engine"].startswith("whisper-")
+    out, sent = _gate(monkeypatch, "SYRAX what time is it", RuntimeError("no network"))
+    assert sent and out["text"] == "SYRAX what time is it" and out["engine"].startswith("whisper-")
+    out, sent = _gate(monkeypatch, "SYRAX what time is it", "x", key=None)
+    assert sent == [] and out["text"] == "SYRAX what time is it"
+
+
+def test_the_endpoint_gates_only_when_asked(monkeypatch):
+    seen = []
+
+    async def fake_transcribe(audio, groq_key, gate=False):
+        seen.append(gate)
+        return {"text": "", "engine": "none", "ms": 0}
+
+    monkeypatch.setattr(voice, "transcribe", fake_transcribe)
+    c = TestClient(server.app)
+    assert c.post("/stt?gate=name", content=tone_wav(), headers={**ORIGIN, "content-type": "audio/wav"}).status_code == 200
+    assert c.post("/stt", content=tone_wav(), headers={**ORIGIN, "content-type": "audio/wav"}).status_code == 200
+    assert seen == [True, False]

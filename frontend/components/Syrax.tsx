@@ -240,6 +240,7 @@ export default function Syrax() {
   const [sharing, setSharing] = useState(false);
   const [audioLive, setAudioLive] = useState(false);
   const [wakeWord, setWakeWord] = useState(false);
+  const [localWake, setLocalWake] = useState(false);
   const [hearLang, setHearLang] = useState<"en-IN" | "bn-BD" | "en-US">("en-IN");
   const wakeWordRef = useRef(false);
   const spokeEndedAtRef = useRef(0);
@@ -275,6 +276,7 @@ export default function Syrax() {
       if (localStorage.getItem("syrax.voice") === "off") setVoiceOn(false);
       if (localStorage.getItem("syrax.console") === "closed") setConsoleOpen(false);
       if (localStorage.getItem("syrax.wake") === "on") setWakeWord(true);
+      if (localStorage.getItem("syrax.wake.local") === "on") setLocalWake(true);
       if (localStorage.getItem("syrax.sfx") === "on") setSfxOn(true);
       const savedLang = localStorage.getItem("syrax.lang");
       if (savedLang === "en-IN" || savedLang === "bn-BD" || savedLang === "en-US") setHearLang(savedLang);
@@ -291,12 +293,13 @@ export default function Syrax() {
       localStorage.setItem("syrax.console", consoleOpen ? "open" : "closed");
       localStorage.setItem("syrax.theme", theme);
       localStorage.setItem("syrax.wake", wakeWord ? "on" : "off");
+      localStorage.setItem("syrax.wake.local", localWake ? "on" : "off");
       localStorage.setItem("syrax.lang", hearLang);
       localStorage.setItem("syrax.sfx", sfxOn ? "on" : "off");
     } catch {
       /* storage unavailable */
     }
-  }, [voiceOn, consoleOpen, theme, wakeWord, hearLang, sfxOn]);
+  }, [voiceOn, consoleOpen, theme, wakeWord, localWake, hearLang, sfxOn]);
 
   useEffect(() => {
     setAudioPrefs(loadAudioPrefs());
@@ -1092,6 +1095,7 @@ export default function Syrax() {
   const ear = useHandsFree({
     lang: hearLang,
     micId: audioPrefs.micId,
+    localWake: wakeWord && localWake,
     context: () => ({
       // Conversation mode (default): no name needed. Wake-word mode: name,
       // follow-up window, or a pending question.
@@ -1810,6 +1814,17 @@ export default function Syrax() {
               >
                 {wakeWord ? "WAKE: ON" : "WAKE: OFF"}
               </button>
+              {wakeWord && (
+                <button
+                  type="button"
+                  className="hud-link"
+                  aria-pressed={localWake}
+                  onClick={() => setLocalWake((l) => !l)}
+                  title="Hear the name on this computer: nothing is sent to a speech service until you say SYRAX"
+                >
+                  {localWake ? "LOCAL: ON" : "LOCAL: OFF"}
+                </button>
+              )}
             </span>
           </div>
         )}

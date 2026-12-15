@@ -20,6 +20,19 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-16, 04:00: the wake word heard on this computer
+
+- **WAKE: ON now has LOCAL: ON.** Before, with the name required, every sentence said in the room still went to a
+  speech service (the browser's, or Groq) only to learn whether it began with "SYRAX". With LOCAL on, the sentence is
+  read here by the local Whisper first; only a sentence with the name in it goes on to the better recogniser, and
+  the browser's own recogniser is switched off.
+- **Measured** on spoken samples: "Hey SYRAX, what time is it?" heard and passed on, "The weather is nice today..."
+  kept here, about 2 s each. A lone "Stop." was misread, so words said over SYRAX's voice, the follow-up window and
+  push-to-talk are read the usual way.
+- **Limits:** the default local model is English-only (the name in Bengali script needs `SYRAX_WHISPER_MODEL=small`);
+  no new model or dependency. Not yet tried with a real microphone in the browser.
+- Tests: `test_voice.py` (+5), `wakeGate.test.ts` (4).
+
 ### 2026-12-16, 02:30: app usage (how long each program was in front)
 
 - **`app_usage` answers "how long was I in the editor today?"** Every 30 seconds SYRAX looks at which program has

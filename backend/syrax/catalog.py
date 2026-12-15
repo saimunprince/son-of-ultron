@@ -60,7 +60,7 @@ def skill(name: str) -> Dict[str, Any]:
 
 CATALOG: List[Feature] = [
     # ——— Voice ———
-    Feature("wake_word", "Wake word", "Voice", HAVE, "Listens for its name hands-free.", "frontend/lib/wake.ts, useHandsFree.ts", seen_in="Mark-LV"),
+    Feature("wake_word", "Wake word", "Voice", HAVE, "Listens for its name hands-free.", "frontend/lib/wake.ts, useHandsFree.ts; LOCAL: the name is heard on this computer before anything is sent (wakeGate.ts, /stt?gate=name)", seen_in="Mark-LV, OpenUltron"),
     Feature("stt", "Speech to text, cloud and offline", "Voice", HAVE, "Understands speech, with a local fallback.",
             "voice.py /stt: Groq Whisper with a key, local faster-whisper without", seen_in="Mark-X family, AI-Assistant"),
     Feature("tts", "Neural voice output", "Voice", HAVE, "Speaks answers in a natural voice.", "voice.py /tts (edge-tts)", seen_in="Mark-X.1, AI-Assistant"),
