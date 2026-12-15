@@ -20,6 +20,24 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, 22:30: a budget by how much a request needs
+
+- **What:** before any brain is asked, a conversation request is read as simple, normal or hard from its words
+  alone (new `complexity.py`, no model call). A simple one (one short question or remark with nothing to do on the
+  machine: "who wrote Hamlet", "explain what a monad is") gets 6 steps instead of the full limit, an answer of at
+  most 1,500 tokens, and a lighter brain first when one can take the call, so the best brain's free quota is kept
+  for real work. Normal and hard requests keep every limit.
+- **Strict on purpose:** a wrong "simple" would cut a real task short, so anything that asks for an action, names a
+  file, an app or the web, holds a number to work with, has a second sentence or step, is about memory, or leans on
+  what came before ("yes, do it", "again") is normal.
+- **Only a human's request:** own work and quality cases keep their limits, a caller's own step limit stands, and
+  the budget is set fresh for every task so it never leaks into the next one. Each non-normal budget is journaled
+  (`task.budget`) with its reasons. `SYRAX_COMPLEXITY=0` switches it off.
+- **Honest limit:** the shorter answer saves little on brains with their own request budget (they already cap the
+  answer); the gain is the step cap and the lighter brain. Hard requests get nothing extra yet: raising the step
+  limit is the owner's open decision.
+- Idea from OpenUltron (Apache-2.0); the code is SYRAX's own. Tests: `test_complexity.py` (28).
+
 ### 2026-12-15, 21:00: lasting facts are kept from what the owner says, without being asked
 
 - **What:** after each conversation request, in the background, the small model on this machine reads the owner's

@@ -841,7 +841,24 @@ class Core:
         release objective's 30 steps, leaked into it, no brain was routed for it and the UI saw no phase): the brain
         routed for the work, ``current`` set in the "understand" phase and the UI told, and the agent's kind, the
         human's own words (not the brief) and a fresh step budget, the agent's default unless the caller sets one."""
-        await self._route(said or running.goal, running.task_id, release=running.kind == "autonomous" and _is_release(running.goal))
+        # 2026-12-15: what the request needs, from its words (complexity.py): a simple one gets fewer steps, a
+        # shorter answer and a lighter brain first; anything else keeps the usual limits
+        from syrax import complexity
+
+        try:
+            spend = complexity.budget(said or running.goal, running.kind, max_steps)
+        except Exception as e:  # a budget is an optimisation: the usual limits always work
+            logger.warning(f"complexity failed: {e}")
+            spend = {"level": "normal", "why": ["error"], "max_steps": max_steps, "max_tokens": None}
+        await self._route(said or running.goal, running.task_id, release=running.kind == "autonomous" and _is_release(running.goal),
+                          simple=spend["level"] == "simple")
+        router = get_router()
+        if not hasattr(router, "full_max_tokens"):
+            router.full_max_tokens = router.max_tokens  # the router's own limit, kept once
+        router.max_tokens = min(router.full_max_tokens, spend["max_tokens"] or router.full_max_tokens)  # per task: never leaks
+        if spend["level"] != "normal":
+            await self.journal.record("task.budget", {"level": spend["level"], "why": spend["why"][:4], "max_steps": spend["max_steps"],
+                                                      "max_tokens": spend["max_tokens"]}, task_id=running.task_id)
         running.phase = "understand"
         self.current = running
         await self._record_phase({"phase": "understand", "from": None})
@@ -857,7 +874,7 @@ class Core:
             # a budget is per task: a release objective's 30 steps never leak into the next task
             fields = getattr(type(self.agent), "model_fields", {})
             if "max_steps" in fields:
-                self.agent.max_steps = max_steps or fields["max_steps"].default
+                self.agent.max_steps = spend["max_steps"] or fields["max_steps"].default
 
     def _launch(self, request: str, said: Optional[str]) -> None:
         """Start ``current``'s coroutine and arm its deadline (``_begin`` and ``resume`` both come through here)."""
@@ -892,7 +909,7 @@ class Core:
         except Exception as e:  # a feature pack never stops SYRAX
             logger.warning(f"prebuilt skills not installed: {e}")
 
-    async def _route(self, text: str, task_id: str, release: bool = False) -> None:
+    async def _route(self, text: str, task_id: str, release: bool = False, simple: bool = False) -> None:
         """Phase 7: try first the brain measured best at this kind of work.
         M2: a release objective's task goes by the code benchmark instead."""
         from syrax import routing
@@ -921,7 +938,7 @@ class Core:
                 router.routed = await asyncio.to_thread(routing.preferred, self.journal, kind, order)
                 if router.routed is None:
                     task_kind = (self.journal.task(task_id) or {}).get("kind") or "conversation"
-                    saver = routing.quota_saver(task_kind, kind, order, router.usable)
+                    saver = routing.quota_saver(task_kind, kind, order, router.usable, simple=simple)
                     if saver:
                         router.routed = saver
                         await self.journal.record("brain.routed", {"kind": kind, "brain": saver, "instead_of": order[0],

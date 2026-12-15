@@ -115,12 +115,13 @@ def clear_cache() -> None:
 SAVER_BRAINS = ("groq", "cerebras", "mistral", "github")
 
 
-def quota_saver(task_kind: str, kind: str, order: List[str], usable=None) -> Optional[str]:
+def quota_saver(task_kind: str, kind: str, order: List[str], usable=None, simple: bool = False) -> Optional[str]:
     """The lighter brain to try first for this task, or None to keep the human's order. `usable(pid)` returns
-    (ok, why); a saver that cannot take a call now is skipped."""
+    (ok, why); a saver that cannot take a call now is skipped. `simple` (complexity.assess, 2026-12-15): a human's
+    request that is one short question with nothing to do on the machine goes the same way as small talk."""
     if not order:
         return None
-    if not (task_kind == "autonomous" or (task_kind == "conversation" and kind == "chat")):
+    if not (task_kind == "autonomous" or (task_kind == "conversation" and (kind == "chat" or simple))):
         return None
     for pid in SAVER_BRAINS:
         if pid in order and pid != order[0] and (usable is None or usable(pid)[0]):

@@ -43,9 +43,9 @@ def spy_route(monkeypatch) -> list:
     calls = []
     orig = core_mod.Core._route
 
-    async def route(self, text, task_id, release=False):
+    async def route(self, text, task_id, release=False, **kw):
         calls.append((text, task_id, release))
-        return await orig(self, text, task_id, release=release)
+        return await orig(self, text, task_id, release=release, **kw)
 
     monkeypatch.setattr(core_mod.Core, "_route", route)
     return calls
