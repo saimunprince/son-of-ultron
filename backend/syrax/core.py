@@ -107,6 +107,7 @@ class Running:
 # sat ACTIVE with the cycle hanging. One submit at a time, one agent build at
 # a time, and a build that hangs fails instead of freezing SYRAX.
 AGENT_CREATE_TIMEOUT_S = float(os.getenv("SYRAX_AGENT_CREATE_TIMEOUT_S", "240"))
+INSTANT_TIMEOUT_S = 20.0  # one local desktop call on the instant path (an app launch waits for its process)
 
 # Live 2026-10-25 (audit): every request made while SYRAX worked was answered "Already executing. Stop it
 # first." and dropped, voice and HUD included; the journal's PENDING status had waited unused. A human
@@ -227,6 +228,7 @@ class Core:
         self._submit_lock = asyncio.Lock()
         # a task is being started (``_begin``, ``resume``): its coroutine does not exist yet, but SYRAX is busy
         self._starting = 0
+        self.instant_desktop = None  # tests: a factory for the desktop tool the instant path calls
         self._agent_lock = asyncio.Lock()
         self.observers: List[Observer] = []
         self.state: dict = {"state": "idle"}  # last direct state event
@@ -537,6 +539,79 @@ class Core:
                     self._cancel_now(PREEMPT_REASON)
                 return task_id
             return await self._begin(goal, said, session_id, kind, max_steps, seed)
+
+    async def instant(self, said: str, session_id: Optional[str]) -> Optional[str]:
+        """Answer one of the everyday requests on this machine, with no brain call (syrax.instant): the time, the
+        date, volume, media, lock, display off, dark mode, opening an installed app. Returns the task's id, or None
+        when the request is not one of them, SYRAX is busy, policy would ask or refuse, or the local call failed;
+        the caller then submits the request the normal way. The task is journaled like any other."""
+        from syrax import instant as _instant
+        from syrax import permissions as _permissions
+
+        if not _instant.enabled() or self.busy:
+            return None
+        try:
+            action = await asyncio.to_thread(_instant.match, said)
+        except Exception as e:
+            logger.warning(f"instant match failed: {e}")
+            return None
+        if action is None:
+            return None
+        async with self._submit_lock:
+            if self.busy:
+                return None
+            args = action.get("args") or {}
+            if action["kind"] == "desktop":
+                decision = _permissions.classify("desktop", args)
+                if _permissions.decide(decision, "conversation", said).action != "allow":
+                    return None  # the brain's call meets the same question; the human is asked there
+            self._starting += 1
+            try:
+                started = time.monotonic()
+                if action["kind"] == "desktop":
+                    try:
+                        tool = self.instant_desktop() if self.instant_desktop else None
+                        if tool is None:
+                            from syrax.desktop import DesktopControl
+
+                            tool = (self.agent.available_tools.get_tool("desktop") if self.agent is not None else None) or DesktopControl()
+                        result = await asyncio.wait_for(tool.execute(**args), INSTANT_TIMEOUT_S)
+                        error, reply = getattr(result, "error", None), str(getattr(result, "output", "") or "").strip()
+                    except Exception as e:
+                        error, reply = f"{type(e).__name__}: {e}"[:300], ""
+                    if error or not reply:
+                        await self.journal.record("instant.failed", {"args": args, "error": redact.mask(str(error or "no answer"))[:300]})
+                        return None
+                else:
+                    reply = _instant.clock(action["kind"])
+                reply = redact.mask(reply)
+                task_id = await self.journal.start_task(said, session_id=session_id, kind="conversation")
+                if action["kind"] == "desktop":
+                    call = {"id": "instant", "name": "desktop", "args": args, "step": 1}
+                    await self.journal.record("tool.started", call, task_id=task_id)
+                    await self.journal.record("tool.completed", {"id": "instant", "name": "desktop", "ok": True, "output": reply,
+                                                                 "truncated": False, "step": 1}, task_id=task_id)
+                await self.journal.record("final", {"text": reply}, task_id=task_id)
+                await self.journal.record("task.completed", {"status": "SUCCESS", "result": reply, "instant": True,
+                                                             "ms": round((time.monotonic() - started) * 1000)}, task_id=task_id)
+                self._remember_exchange(said, reply)
+                return task_id
+            finally:
+                self._starting -= 1
+                await self.broadcast({"type": "state", "state": "idle"})
+
+    def _remember_exchange(self, said: str, reply: str) -> None:
+        """The instant answer joins the conversation, so "a bit more" after "volume up" has something to refer to."""
+        try:
+            from app.schema import Message
+
+            pair = [Message.user_message(said), Message.assistant_message(reply)]
+            if self._human_context is not None:  # own work holds the agent's memory: the human's saved context gets it
+                self._human_context += [m.to_dict() for m in pair]
+            elif self.agent is not None and hasattr(self.agent, "memory"):
+                self.agent.memory.messages.extend(pair)
+        except Exception as e:
+            logger.warning(f"the instant answer was not added to the conversation: {e}")
 
     def queued(self) -> List[dict]:
         """The waiting human requests, oldest first, with their position (1 = next). Asking also restarts a queue

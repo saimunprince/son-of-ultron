@@ -20,6 +20,20 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, 18:30: the instant path (everyday requests with no brain call)
+
+- **What:** the time, the date, volume (up, down, mute, a level), media (pause, resume, next, previous), lock the
+  screen, display off, dark mode on or off, and "open <app>" for an installed app are done on this machine at once
+  (new `instant.py`, `Core.instant`). Before, each cost one or two brain calls and a share of the free daily quota.
+- **Only whole, plain requests match** ("volume up", "hey SYRAX, what time is it?", "firefox kholo"). Anything with
+  more in it ("what time is it in Tokyo", "play some jazz", "open report.pdf") goes to the brain as before; "stop"
+  and "continue" said alone never match.
+- **Same rules as a brain's call:** the same desktop tool, judged by the same permission layer first; what policy
+  would ask or refuse is not done here. The request is journaled as a normal task (marked `instant`), so the UI, the
+  voice, undo and the history see nothing new. A local call that fails is journaled and the request goes to the
+  brain. Only when SYRAX is idle. `SYRAX_INSTANT=0` switches it off.
+- Idea from OpenUltron (Apache-2.0); the code is SYRAX's own. Tests: `test_instant.py` (59).
+
 ### 2026-12-15, 17:00: news feeds, the calendar and mail (three connectors, no new dependency)
 
 - **News feeds** (new `feeds.py`, tool `feeds`): the owner follows an RSS or Atom feed; twice a day SYRAX reads each

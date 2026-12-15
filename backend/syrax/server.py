@@ -559,7 +559,10 @@ class Session:
             await self.core.broadcast({"type": "user", "text": text, "voice": bool(msg.get("voice"))})
             request = text + VOICE_HINT if msg.get("voice") else text
             try:
-                started = await self.core.submit(request, said=text, session_id=self.id, queue=queue)
+                # 2026-12-15: the time, volume, media, lock, an app: done on this machine, no brain call (instant.py)
+                started = await self.core.instant(text, self.id)
+                if started is None:
+                    started = await self.core.submit(request, said=text, session_id=self.id, queue=queue)
             except RuntimeError as e:
                 await self.send({"type": "error", "message": str(e)})
                 return
