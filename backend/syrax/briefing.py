@@ -50,6 +50,14 @@ def compose(journal: Journal, since: Optional[float] = None, now: Optional[float
 
     from syrax import topics
 
+    try:
+        from syrax import calendar_ics
+
+        today = calendar_ics.briefing_lines(journal, now)
+        if today:
+            lines.append("- today's calendar:" + "".join(f"\n{t}" for t in today))
+    except Exception:
+        pass
     news = topics.briefing_lines(journal, since)
     if news:
         lines.append("- news on watched topics:" + "".join(f"\n{n}" for n in news))

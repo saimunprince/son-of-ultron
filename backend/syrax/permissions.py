@@ -60,6 +60,8 @@ STATIC: Dict[str, str] = {
     # the background lane (background.py): the chat's tool that starts and steers it, and the lane's own folder tools
     "background": WRITE, "background_write": WRITE, "background_read": READ_ONLY,
     "research": EXTERNAL_READ, "github_search": EXTERNAL_READ, "paper_search": EXTERNAL_READ, "browser_screenshot": EXTERNAL_READ, "browser_exec": EXTERNAL_READ,
+    # connectors (2026-12-15): feeds and calendar read public or owner-given addresses; mail's ceiling is its send
+    "feeds": EXTERNAL_READ, "calendar": EXTERNAL_READ, "mail": EXTERNAL_WRITE,
     # polymorphic tools: the static entry is their ceiling; classify() refines per call
     "str_replace_editor": WRITE, "skill_create": WRITE, "python_execute": SYSTEM, "desktop": SYSTEM,
 }
@@ -538,6 +540,27 @@ def _classify(name: str, args: Any) -> Decision:
     if name == "background_read":
         path = str(a.get("path") or "")
         return Decision(name, READ_ONLY, "reads a file in its own folder", [path] if path else [])
+    if name == "feeds":
+        action = str(a.get("action") or "")
+        if action == "list":
+            return Decision(name, READ_ONLY, "lists the followed feeds", [])
+        if action == "remove":
+            return Decision(name, WRITE, f"stops following the feed {str(a.get('name') or '?')[:40]}", [])
+        return Decision(name, EXTERNAL_READ, "reads a news feed", [])
+    if name == "mail":
+        action = str(a.get("action") or "")
+        if action == "send":  # the question shows who it goes to: the stored draft is the only thing a send can send
+            from syrax import mail
+
+            d = mail.peek_draft(str(a.get("draft") or ""))
+            if not d:
+                return Decision(name, EXTERNAL_WRITE, "sends an email (unknown draft)", ["an unknown draft"])
+            return Decision(name, EXTERNAL_WRITE, f"sends an email to {', '.join(d['to'])}: {str(d['subject'])[:80]}", list(d["to"]))
+        if action == "draft":
+            return Decision(name, EXTERNAL_READ if a.get("reply_to") else WRITE, "keeps an email draft (nothing is sent)", [])
+        if action in ("inbox", "search", "read"):
+            return Decision(name, EXTERNAL_READ, "reads the owner's mailbox", [])
+        return Decision(name, EXTERNAL_WRITE, f"mail {action or '?'}", [])
     if name == "python_execute":
         code = str(a.get("code") or "")
         level, reason, harm = level_of_source(code)

@@ -1468,6 +1468,20 @@ class Autonomy:
                     except Exception as e:
                         logger.warning(f"watched topics failed: {e}")
                     return await self._finish(rep)
+                from syrax import calendar_ics, feeds
+
+                if await asyncio.to_thread(feeds.due, self.journal):
+                    # the feeds the human follows, twice a day: only stories not reported before
+                    try:
+                        found = await feeds.check(self.journal)
+                        rep.outcome, rep.reason = "RAN", f"feeds: {sum(len(f['items']) for f in found)} new stories"
+                    except Exception as e:
+                        logger.warning(f"feeds failed: {e}")
+                    return await self._finish(rep)
+                try:
+                    await calendar_ics.refresh(self.journal)  # today's agenda for the briefing, once a day
+                except Exception as e:
+                    logger.warning(f"calendar refresh failed: {e}")
             try:
                 # the evidence copies itself once a day (verified; backup.KEEP kept), before maintenance prunes anything
                 if await asyncio.to_thread(backup.due, self.journal):

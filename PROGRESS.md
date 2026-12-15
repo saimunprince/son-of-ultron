@@ -7,6 +7,8 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 ## Now (2026-12-15, +0600)
 
 - **Quality:** run #63, 88.6 % of 70 cases (2026-12-15).
+- **Connectors (12-15):** news feeds work now; the calendar and mail are built and wait for the owner's files in the
+  secrets folder (see Done).
 - **Stage:** a full audit ran on 12-15 (security, reliability, code and tests, and a comparison with current agent
   systems). Its fixes are gated GREEN and merged in five rounds (see Done, 2026-12-15); what is left is in Known limits.
 - **Live SYRAX:** runs on `main` as a login service, browser UI only, autonomy level 5, emergency stop off. It restarts
@@ -17,6 +19,29 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-15, 17:00: news feeds, the calendar and mail (three connectors, no new dependency)
+
+- **News feeds** (new `feeds.py`, tool `feeds`): the owner follows an RSS or Atom feed; twice a day SYRAX reads each
+  one and reports only stories it has not reported before, in the UI and the daily briefing, like watched topics.
+- **The calendar, read-only** (new `calendar_ics.py`, tool `calendar`): today's or the next days' events from the
+  calendar's private iCal address: timed, all-day and repeating events (daily, weekly with weekdays, monthly, yearly,
+  with exceptions). SYRAX cannot change an event. Today's agenda is in the briefing.
+- **Mail** (new `mail.py`, tool `mail`): inbox, search and read over IMAP (a message read here stays unread), a draft
+  kept in the journal, and a send of one stored draft over SMTP. A send asks the owner, showing the recipients and the
+  subject, unless their own words name every recipient; after any untrusted text was read it always asks; autonomous
+  work never sends. Nothing deletes, moves or marks mail. Each send is journaled (recipients and subject).
+- **Public hosts only** (new `netsafe.py`): a feed or calendar address that resolves to this machine, the home
+  network or a cloud metadata address is refused, at every redirect too.
+- **What is read is data:** feed headlines, event titles and mail are headed as untrusted text, so the task is
+  tainted and risky calls are asked again.
+- **To switch on (owner):** feeds need nothing ("follow this feed: <address>"). Calendar: the private iCal address in
+  `calendar.url` in the secrets folder. Mail: the address in `mail.address` and an app password in `mail.password`
+  (for a provider other than Gmail also `mail.imap` and `mail.smtp`). Restart SYRAX; the calendar and mail tools exist
+  only once their files do.
+- **Not proven live:** mail and the calendar were tested against faked servers only (25 tests in
+  `test_connectors.py`); the first real mailbox and calendar are the owner's.
+- The ideas come from a comparison with OpenUltron (Apache-2.0); the code is SYRAX's own.
 
 ### 2026-12-15, 15:30: four fixes from the traces of quality run #63
 
