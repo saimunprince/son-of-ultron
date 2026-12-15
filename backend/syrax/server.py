@@ -65,6 +65,7 @@ import starlette.websockets
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import Response
 
 from app.logger import logger
@@ -223,6 +224,12 @@ def _warm_whisper() -> None:
 
 
 app = FastAPI(title="SYRAX", lifespan=lifespan)
+# Audit 2026-12-15: a request must name this machine as its host. A page on another name that resolves to 127.0.0.1
+# (DNS rebinding) is refused before any handler, HTTP and websocket alike; the Origin and token rules stay as they are.
+# With SYRAX_HOST set to a LAN address the operator opened it on purpose: SYRAX_ALLOWED_HOSTS names the hosts then.
+_HOSTS = [h.strip() for h in os.getenv("SYRAX_ALLOWED_HOSTS", "").split(",") if h.strip()] or (
+    ["localhost", "127.0.0.1", "[::1]", "testserver"] if HOST in ("127.0.0.1", "localhost", "::1") else ["*"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_HOSTS)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(ALLOWED_ORIGINS),

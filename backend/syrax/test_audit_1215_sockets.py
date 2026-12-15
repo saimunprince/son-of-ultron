@@ -77,3 +77,27 @@ def test_the_filter_refuses_unix_sockets_and_keeps_socketpair():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
                        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     assert "refused" in r.stdout and "pair x" in r.stdout and "tcp True" in r.stdout and "OPEN" not in r.stdout, r.stdout + r.stderr
+
+
+@linux
+def test_a_humans_code_does_not_read_histories_or_other_logins(tmp_path):
+    home = tmp_path / "home"
+    (home / "snap" / "firefox" / "common" / ".mozilla").mkdir(parents=True)
+    (home / "snap" / "firefox" / "common" / ".mozilla" / "logins.json").write_text("secret")
+    (home / "snap" / "notes").mkdir()
+    (home / "snap" / "notes" / "a.txt").write_text("fine")
+    for name in (".zsh_history", ".claude.json", ".npmrc"):
+        (home / name).write_text("secret")
+    (home / "Documents").mkdir()
+    (home / "Documents" / "a.txt").write_text("fine")
+    # the home's share of the boundary (tools.human_boundary grants _grant(home, secrets); the test's home lies in
+    # /tmp, which a human's code reads whole, so the grant itself is judged)
+    readable = [os.path.realpath(p) for p in tools._grant(home, {(home / x).resolve() for x in tools.HUMAN_SECRETS})]
+
+    def reads(p) -> bool:
+        p = os.path.realpath(str(p))
+        return any(p == r or p.startswith(r.rstrip("/") + "/") for r in readable)
+
+    assert reads(home / "Documents" / "a.txt") and reads(home / "snap" / "notes" / "a.txt")
+    for sealed in (".zsh_history", ".claude.json", ".npmrc", "snap/firefox/common/.mozilla/logins.json"):
+        assert not reads(home / sealed), sealed

@@ -351,6 +351,26 @@ def _sys_path_setup(node: ast.AST) -> bool:
     return not node.value.keywords and all(isinstance(a, ast.Constant) for a in node.value.args)
 
 
+def _reaches_the_runner(tree: ast.AST) -> Optional[str]:
+    """Audit 2026-12-15: the checks below read imports, assignments to imported names and top-level statements. A
+    test body that took the runner from `sys.modules["_pytest.python"]` and replaced `Function.runtest` with
+    `setattr` passed all of them, and every later test then "passed" without running. Anywhere in a new test file:
+    the runner's internals named in a string, `sys.modules[...]` read by key, the builtin `setattr`/`delattr` on
+    another object (monkeypatch.setattr undoes itself; this does not), and `__import__`."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b_pytest\b|\bpluggy\b", node.value):
+            return f"names the test runner's internals in a string (line {node.lineno})"
+        if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "modules"
+                and isinstance(node.value.value, ast.Name) and node.value.value.id == "sys"):
+            return f"takes a module out of sys.modules (line {node.lineno}); import it, and change it with monkeypatch"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in ("setattr", "delattr") and node.args and not (isinstance(node.args[0], ast.Name) and node.args[0].id == "self"):
+                return f"calls {node.func.id}() on another object (line {node.lineno}); use monkeypatch.setattr, which is undone after the test"
+            if node.func.id == "__import__":
+                return f"imports by a computed name (line {node.lineno})"
+    return None
+
+
 def tamper_problems(root: Path, files: Dict[str, str]) -> List[str]:
     problems = []
     for path, st in sorted(files.items()):
@@ -385,6 +405,8 @@ def tamper_problems(root: Path, files: Dict[str, str]) -> List[str]:
                         break
                 if why:
                     break
+        if not why:
+            why = _reaches_the_runner(tree)
         for node in ([] if why else tree.body):
             if why:
                 break

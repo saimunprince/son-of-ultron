@@ -189,7 +189,12 @@ def list_roots(repo: Optional[str] = None) -> list:
 # in a sealed folder (a symlink to ~/.ssh) is never granted.
 HUMAN_SECRETS = (".ssh", ".gnupg", ".claude", ".aws", ".azure", ".kube", ".docker", ".password-store", ".pki",
                  ".netrc", ".git-credentials", ".pgpass", ".config/gh", ".config/gcloud", ".local/share/keyrings",
-                 ".mozilla", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware")
+                 ".mozilla", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware",
+                 # audit 2026-12-15: an agent's own login, shell histories (pasted keys live there), package-registry
+                 # tokens, the snap Firefox profile, the editor's and the remote desktop's stored sessions, mail
+                 ".claude.json", ".bash_history", ".zsh_history", ".python_history", ".node_repl_history", ".npmrc",
+                 ".pypirc", "snap/firefox/common/.mozilla", "snap/chromium/common/chromium", ".config/Code",
+                 ".config/rustdesk", ".thunderbird", ".config/microsoft-edge")
 HUMAN_WRITE_DOT = (".cache",)  # the one dot folder a human's code writes: pip, matplotlib and model caches
 OTHER_READ = ("/media", "/mnt", "/srv")
 HUMAN_TMP = ("/tmp",)  # read and written whole: a human asks for /tmp/x.png
@@ -497,6 +502,18 @@ def with_page_note(result):
     return result
 
 
+def with_web_mark(result, code: str):
+    """Audit 2026-12-15: text fetched by python_execute (`requests.get(url).text`) came back as SYRAX's own output,
+    unmarked, while the same page read with `research` or the browser was marked untrusted. When the code contacts
+    the network (guard.NET_READ), what it printed is headed like any other web text, and the task is tainted by it."""
+    from syrax import guard, redact
+
+    if (isinstance(result, dict) and isinstance(result.get("observation"), str) and result["observation"].strip()
+            and guard.NET_READ[0].search(code or "") and redact.UNTRUSTED_WEB not in result["observation"]):
+        return {**result, "observation": f"{redact.UNTRUSTED_WEB}\n{result['observation']}"}
+    return result
+
+
 class AsyncPythonExecute(PythonExecute):
     """python_execute that does not freeze the event loop.
 
@@ -554,7 +571,7 @@ class AsyncPythonExecute(PythonExecute):
         tmpdir = tempfile.mkdtemp(prefix="syrax_py_tmp_")  # the worker's own TMPDIR (writable under the boundary)
         try:
             spec = confinement(TASK_KIND, out_path, tmpdir, timeout)
-            return with_page_note(await self._execute(code, timeout, safe_globals, protected_paths(), out_path, spec))
+            return with_web_mark(with_page_note(await self._execute(code, timeout, safe_globals, protected_paths(), out_path, spec)), code)
         finally:
             _remove_quietly(out_path)
             import shutil
