@@ -40,6 +40,8 @@ def test_many_tasks_with_stops_leave_nothing_behind(script):
     j = get_journal()
     before_tasks = len(j.tasks(limit=500))
     rss0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    already = workers()  # a worker another test left is that test's, named in the message below
+    started = time.time()
     with TestClient(server.app).websocket_connect("/ws", headers=ORIGIN) as ws:
         boot(ws)
         for i in range(ROUNDS):
@@ -70,7 +72,8 @@ def test_many_tasks_with_stops_leave_nothing_behind(script):
     deadline = time.monotonic() + 10
     while (left := workers()) and time.monotonic() < deadline:
         time.sleep(0.25)
-    assert left == [], [" ".join(psutil.Process(p).cmdline())[-160:] for p in left]  # no worker outlived its task
+    assert left == [], [(p, "from an earlier test" if p in already else "from this test", f"age {time.time() - psutil.Process(p).create_time():.0f}s",
+                         f"soak ran {time.time() - started:.0f}s", " ".join(psutil.Process(p).cmdline())[-90:]) for p in left]  # no worker outlived its task
     assert j.verify_chain(5000)["ok"]
     grew_mb = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss0) / 1024
     assert grew_mb < 300, f"peak memory grew {grew_mb:.0f} MB over {ROUNDS} tasks"
