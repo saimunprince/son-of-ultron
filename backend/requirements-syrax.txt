@@ -23,3 +23,6 @@ psutil==7.0.0
 # security floor (owner approved 2026-12-09): fsspec comes in through huggingface_hub, pandas, imageio; before
 # 2026.6.0 it had a high OSV advisory (remote code execution)
 fsspec>=2026.6.0
+# math_check (the exact-arithmetic skill) needs it; it used to arrive only as another package's dependency, and a fresh
+# install on GitHub's machine did not have it (CI run 2, 2026-12-15)
+sympy>=1.13

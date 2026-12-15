@@ -24,6 +24,10 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
   --data-dir backend/workspace/voices`), SYRAX speaks with it when the online voice fails, or first with
   `SYRAX_TTS_ENGINE=piper`. Measured here: voice loads in 0.9 s, a sentence in under 0.1 s. Piper is GPL-3.0, so it
   is not in `requirements.txt`. Bengali is still spoken by the online voice only.
+- **CI ran for the first time (by hand):** run 1 failed 30 tests, 29 of them from the workflow's own settings
+  (it switched autonomy off; the clock tests expect the owner's time zone). Run 2 failed one test, and that one was
+  real: `math_check` needs sympy, which no requirements file named (it arrived as another package's dependency on
+  the owner's machines). It is declared now. The frontend job passed both times.
 - **A stop ends a quality run:** it used to end only the case in hand, and the run went on to the next one. Found
   live: the full 70-case run was started after a day's work, every free brain was out of quota, the local model
   (`qwen3:4b-instruct`) had been removed from Ollama, and only a restart ended the run. Nothing was scored; the
@@ -1479,7 +1483,7 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Offline Bengali speech:** `SYRAX_WHISPER_MODEL=small`, a 460 MB download.
   - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
-  - Audit 2026-12-15, still open: CI exists but has not run on GitHub yet (run it by hand once); a request made
+  - Audit 2026-12-15, still open: CI runs by hand and on pull requests, not on every push; a request made
     during the weekly publish still runs beside it; the carry-out rule judges length, not content.
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.
