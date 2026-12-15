@@ -98,3 +98,9 @@ def test_the_real_router_is_wrapped_and_keeps_its_call_shape():
     assert brains.PROVIDERS["ollama"].tier == "local"
     router = brains.BrainRouter()
     assert privatename.install(router) is True and router._private_name
+
+
+def test_the_background_lane_is_wrapped_too():
+    from syrax import background
+
+    assert background.lane_router()._private_name

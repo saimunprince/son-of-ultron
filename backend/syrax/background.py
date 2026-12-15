@@ -224,6 +224,9 @@ def lane_router() -> BrainRouter:
     r = BrainRouter(store=main.store)
     r.health, r.model_cooldown, r._pool, r.pool_used, r.last_model = (
         main.health, main.model_cooldown, main._pool, main.pool_used, main.last_model)
+    from syrax import privatename
+
+    privatename.install(r)  # the lane's brains get the owner's names no more than the chat's do
     return r
 
 
