@@ -20,6 +20,22 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, 19:30: Telegram voice notes, and the offline speech recognition works again
+
+- **A voice note to the bot is a request:** it is downloaded (at most 3 minutes), turned into words by the same
+  speech recognition as the UI's microphone, the chat is told "Heard: ..." first, and the answer comes back as text
+  and as a voice note (a real Telegram voice note when ffmpeg is installed, else an audio file).
+- **Two limits on purpose:** a question SYRAX asks ("Delete 12 files?") is answered in writing only, since a
+  misheard "yes" is not consent; and spoken words are never a command (/stop is text).
+- **Only the owner's private chat**, as for text: a voice note from anyone else is refused before it is downloaded.
+- **Found by the first real round trip: the local Whisper was dead.** It failed on every input with a PyAV argument
+  error, so speech recognition had no offline fallback whenever Groq was not used (the UI's microphone too). The
+  audio is now decoded by SYRAX itself (WAV with the standard library, anything else through ffmpeg) and given to
+  Whisper as samples. Proven: a sentence spoken by the local voice, made into an OGG voice note, was transcribed
+  word for word by the local Whisper in 3 to 6 seconds.
+- **Not proven live:** against real Telegram (no bot token is set up yet).
+- Idea from OpenUltron (Apache-2.0); the code is SYRAX's own. Tests: `test_telegram.py` (+6), `test_voice_piper.py` (+1).
+
 ### 2026-12-15, 18:30: the instant path (everyday requests with no brain call)
 
 - **What:** the time, the date, volume (up, down, mute, a level), media (pause, resume, next, previous), lock the

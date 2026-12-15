@@ -56,3 +56,30 @@ def test_without_piper_a_failure_is_a_failure_and_bengali_stays_online(monkeypat
 def test_ready_needs_the_voice_file(tmp_path, monkeypatch):
     monkeypatch.setattr(voice, "PIPER_DIR", tmp_path)
     assert voice.piper_ready() is False
+
+
+def test_local_speech_recognition_decodes_a_wav_itself():
+    """2026-12-15: the local Whisper's own decoder failed on every input (a PyAV argument); samples are made here."""
+    import io
+    import math
+    import struct
+    import wave
+
+    from syrax import voice
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(2), w.setsampwidth(2), w.setframerate(44100)
+        w.writeframes(b"".join(struct.pack("<hh", int(16000 * math.sin(i / 10)), 0) for i in range(44100)))
+    x = voice.pcm16k(buf.getvalue())
+    assert x.dtype.name == "float32" and abs(len(x) - 16000) <= 1 and 0.2 < float(abs(x).max()) <= 0.5  # two channels averaged
+    assert voice.pcm16k(b"RIFFbroken") is None
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            self.got = audio
+            return [type("S", (), {"text": " hello"})()], None
+
+    lw = voice.LocalWhisper()
+    lw._model = Model()
+    assert lw.transcribe(buf.getvalue()) == "hello" and hasattr(lw._model.got, "shape")

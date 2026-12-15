@@ -184,6 +184,51 @@ async def _edge(text: str) -> bytes:
     return bytes(audio)
 
 
+def pcm16k(audio: bytes):
+    """The audio as 16 kHz mono float samples, or None when it cannot be decoded here.
+
+    Found 2026-12-15 (Telegram voice notes, first real round trip): the local Whisper failed on every input with
+    "open() got an unexpected keyword argument 'metadata_errors'": faster-whisper 1.2.1 decodes through PyAV with an
+    argument the installed PyAV 19 does not take, so the offline fallback of speech recognition was dead whenever
+    Groq was not used. Whisper takes samples as well as a file: a WAV is decoded with the standard library (any
+    rate, any channel count), anything else goes through ffmpeg when it is installed. Only when both fail is the
+    file handed to faster-whisper's own decoder as before."""
+    import shutil
+    import subprocess
+    import wave
+
+    import numpy as np
+
+    if audio[:4] != b"RIFF":
+        exe = shutil.which("ffmpeg")
+        if not exe:
+            return None
+        try:
+            done = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000",
+                                   "-f", "wav", "pipe:1"], input=audio, capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if done.returncode != 0 or done.stdout[:4] != b"RIFF":
+            return None
+        audio = done.stdout
+    try:
+        with wave.open(io.BytesIO(audio), "rb") as w:
+            channels, width, rate, frames = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.readframes(w.getnframes() if w.getnframes() < 2**31 - 1 else 10**9)
+    except (wave.Error, EOFError):
+        return None
+    if width not in (1, 2, 4) or not channels or not rate:
+        return None
+    if width == 1:
+        x = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    else:
+        x = np.frombuffer(frames[:len(frames) - len(frames) % width], dtype="<i2" if width == 2 else "<i4").astype(np.float32) / float(2 ** (8 * width - 1))
+    x = x[:len(x) - len(x) % channels].reshape(-1, channels).mean(axis=1)
+    if rate != 16000 and len(x):
+        n = int(round(len(x) * 16000 / rate))
+        x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+    return x.astype(np.float32)
+
+
 class LocalWhisper:
     """Lazy, thread-safe faster-whisper wrapper."""
 
@@ -214,8 +259,9 @@ class LocalWhisper:
     def transcribe(self, audio: bytes) -> str:
         model = self.load()
         with self._lock:
+            samples = pcm16k(audio)
             segments, _ = model.transcribe(
-                io.BytesIO(audio),
+                samples if samples is not None else io.BytesIO(audio),
                 language=stt_language(self.size),
                 beam_size=1,
                 vad_filter=True,
