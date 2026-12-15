@@ -20,6 +20,14 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-16, 01:30: one name for the engine
+
+- **The engine is described as SYRAX's own** in the readme, the documents, code comments and package data. The
+  leftover readme, templates and workflows of the earlier project under `backend/` are removed.
+- **The browser switch is now `SYRAX_DISABLE_BROWSER_USE`** (the old name no longer works; recorded evidence files
+  keep the command lines as they ran).
+- **Third-party licence notices stay** in `backend/LICENSE` and `frontend/LICENSE`, as their licence requires.
+
 ### 2026-12-16, 00:30: imported guides (other people's SKILL.md, kept as advice)
 
 - **What:** the owner can import a how-to document somebody published (a SKILL.md: name, description, steps) from a
