@@ -17,6 +17,17 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, afternoon: SYRAX on Telegram (built, not yet paired)
+
+- **A Telegram bot reaches SYRAX from anywhere** (new `telegram.py`): no port is opened, the bridge asks Telegram
+  for messages. Only the owner's private chat commands it; a group, another chat or a bot is refused and journaled.
+  An ask from SYRAX goes to the chat and the next message answers it; `/stop` stops the running task. Answers are
+  masked and cut to Telegram's size.
+- **To switch it on (owner):** put the bot token from @BotFather in `telegram.token` in the secrets folder, restart
+  SYRAX, write to the bot (it replies with the chat id), put that number in `telegram.chat`, restart again.
+- **Proven so far:** the logic with tests, and the connection to the live server. Not proven: a real conversation
+  with Telegram (it needs the owner's token).
+
 ### 2026-12-15, night: an offline voice; recall by meaning measured
 
 - **Offline voice (Piper, optional):** with the network down the online voice failed and SYRAX was mute. When Piper

@@ -195,6 +195,14 @@ async def lifespan(_: FastAPI):
             logger.info(f"SYRAX phone page on http://{phone_server.config.host}:{phone_server.config.port}/ (python syrax.py --phone show)")
     except Exception as e:
         logger.warning(f"phone page did not start: {e}")
+    telegram_bridge = None
+    try:  # the owner's Telegram bot (telegram.py): only when its token is in the secrets folder
+        from syrax import telegram
+
+        if telegram.enabled():
+            telegram_bridge = asyncio.create_task(telegram.run(PORT, journal))
+    except Exception as e:
+        logger.warning(f"telegram bridge not started: {e}")
     yield
     if phone_server is not None:
         phone_server.should_exit = True
@@ -203,6 +211,8 @@ async def lifespan(_: FastAPI):
     watchdog.stop()
     if release_check is not None:  # a check cut by the shutdown runs again at the next boot (its attempt count)
         release_check.cancel()
+    if telegram_bridge is not None:
+        telegram_bridge.cancel()
     reminder_loop.cancel()
     alert_loop.cancel()
     checkin_loop.cancel()
