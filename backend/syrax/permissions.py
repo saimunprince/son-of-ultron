@@ -62,6 +62,7 @@ STATIC: Dict[str, str] = {
     "research": EXTERNAL_READ, "github_search": EXTERNAL_READ, "paper_search": EXTERNAL_READ, "browser_screenshot": EXTERNAL_READ, "browser_exec": EXTERNAL_READ,
     # connectors (2026-12-15): feeds and calendar read public or owner-given addresses; mail's ceiling is its send
     "feeds": EXTERNAL_READ, "calendar": EXTERNAL_READ, "mail": EXTERNAL_WRITE,
+    "guide": EXTERNAL_READ,  # imported how-to documents (guides.py); import, enable, hold and remove are the human's only
     # polymorphic tools: the static entry is their ceiling; classify() refines per call
     "str_replace_editor": WRITE, "skill_create": WRITE, "python_execute": SYSTEM, "desktop": SYSTEM,
 }
@@ -540,6 +541,16 @@ def _classify(name: str, args: Any) -> Decision:
     if name == "background_read":
         path = str(a.get("path") or "")
         return Decision(name, READ_ONLY, "reads a file in its own folder", [path] if path else [])
+    if name == "guide":
+        action = str(a.get("action") or "")
+        if action in ("list", "find", "read"):
+            return Decision(name, READ_ONLY, f"{action}s the imported guides" if action != "read" else "reads an imported guide", [])
+        if action == "import":
+            src = str(a.get("source") or "")
+            web = bool(re.match(r"^[a-z][a-z0-9+.-]*://", src, re.I))
+            # WRITE either way is the least it is: it adds a standing text later tasks read (the human's only, see decide)
+            return Decision(name, EXTERNAL_READ if web else WRITE, f"imports a guide from {src[:80] or '?'}", [])
+        return Decision(name, WRITE, f"guide {action or '?'} {str(a.get('name') or '')[:40]}".strip(), [])
     if name == "feeds":
         action = str(a.get("action") or "")
         if action == "list":
@@ -683,7 +694,7 @@ def out_of_reach(decision: "Decision") -> List[str]:
 # Taint re-asked only EXTERNAL_WRITE and DESTRUCTIVE calls. A conversation that had read a web page could still, with
 # no question: edit permissions.py (loaded at the next start), run a shell pipeline, create a skill, set an unattended
 # recurring task, write ~/.bashrc or a git hook. Those are how injected text becomes lasting code.
-PERSISTENT_TOOLS = ("skill_create", "skill_test", "release", "background")
+PERSISTENT_TOOLS = ("skill_create", "skill_test", "release", "background", "guide")  # guide: a standing text later tasks read
 
 
 def _dot_path(real: str) -> bool:
@@ -1052,6 +1063,9 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         if any(h not in (guard.WEAKENS_GUARD_WHY, guard.SELF_CONTROL_WHY) for h in decision.harm):
             why += "; SYRAX must not harm the host"
         return Verdict("refuse", None, why)
+    if kind in ("autonomous", "eval") and decision.tool == "guide" and decision.level != READ_ONLY:
+        # a guide is a stranger's advice that later tasks will read: only the human adds, enables or removes one
+        return Verdict("refuse", None, "only the human imports, enables or removes a guide; SYRAX's own work may list and read them")
     if kind in ("autonomous", "eval") and decision.tool == "background":
         # the lane is the human's: SYRAX's own work does not start a second agent beside itself
         return Verdict("refuse", None, "only the human starts background work; SYRAX's own work does it in its own task")

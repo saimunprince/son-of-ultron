@@ -20,6 +20,26 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-16, 00:30: imported guides (other people's SKILL.md, kept as advice)
+
+- **What:** the owner can import a how-to document somebody published (a SKILL.md: name, description, steps) from a
+  GitHub repository or folder, an https address of a .md file, or a local path (new `guides.py`, tool `guide`). SYRAX
+  lists the guides, finds the ones about a subject and reads one as advice for the owner's request. Before, SYRAX's
+  skills were only the tools it writes and tests itself.
+- **One text file and nothing else:** no script, no asset, no folder; a symlink is refused; the file must be a
+  SKILL.md with a front matter block; at most 40 guides of 60,000 characters.
+- **Checked on the way in:** a guide that tells the reader to ignore its instructions, to hide what it does, to
+  switch off a safety check, to send data out, to pipe a download into a shell, to read keys or password stores, to
+  destroy files, or that holds invisible characters or an HTML comment addressed to the reader, is stored HELD: the
+  brain cannot read it until the owner has looked and enables it by name.
+- **Only the human adds, enables or removes one:** SYRAX's own work and quality cases are refused, and in a
+  conversation that has read outside text the import is asked again. A guide's text is headed as an imported guide
+  (advice, never a rule, never a permission) and taints the task like any outside text.
+- **Not changed behind the owner's back:** the file's SHA-256 is kept in the journal; a guide that changed on disk is
+  not read until it is imported again. (OpenUltron signs guides with a key; a pinned hash answers the same question
+  here without a key to keep.)
+- Idea from OpenUltron (Apache-2.0); the code is SYRAX's own. Tests: `test_guides.py` (15). `SYRAX_GUIDES=0` removes it.
+
 ### 2026-12-15, 23:30: a web page as text with numbered elements (`browser_page`)
 
 - **What:** a new tool reads the page in SYRAX's browser the way a screen reader does (Chrome's accessibility tree):
