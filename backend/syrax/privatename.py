@@ -131,9 +131,9 @@ NOTE = ("`[OWNER-1]` (and `[OWNER-2]`, ...) stand for the owner's name, which is
 
 def install(router: Any, known: Optional[Callable[[], List[str]]] = None, local: Optional[Callable[[str], bool]] = None) -> bool:
     """Wrap `router._call` so a brain that is not on this computer never receives the owner's names. Idempotent."""
-    if getattr(router, "_private_name", False):
+    inner = getattr(router, "_call", None)
+    if getattr(router, "_private_name", False) or inner is None:  # None: not a brain router (a test's stand-in)
         return False
-    inner = router._call
     known = known or names
     if local is None:
         def local(pid: str) -> bool:
