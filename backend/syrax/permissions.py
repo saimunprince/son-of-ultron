@@ -1002,9 +1002,6 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         return Verdict("refuse", None, f"{', '.join(held[:3])}: the secrets folder holds SYRAX's keys, tokens and backups; "
                        + ("SYRAX's own work neither reads nor writes it" if kind in ("autonomous", "eval")
                           else "only a human changes it by hand"))
-    if kind in ("autonomous", "eval") and (far := out_of_reach(decision)):
-        return Verdict("refuse", None, f"{', '.join(far[:3])}: SYRAX's own work reaches only its repository, its workspace and "
-                       "the temp folder with this tool; the human's other files are the human's to open or change")
     if level != READ_ONLY and (sealed := dir_targets(decision.targets)):
         # Audit 2026-10-27: a snapshot rewritten together with its manifest verified; the backups are evidence
         return Verdict("refuse", None, f"{', '.join(sealed)}: the backups hold verified copies of SYRAX's evidence and keys; "
@@ -1028,6 +1025,9 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
     if kind in ("autonomous", "eval") and level != READ_ONLY and (judged := protected_targets(decision.targets)):
         # the protected set: own work may read the judges, never write them (the release would refuse it anyway)
         return Verdict("refuse", None, f"{', '.join(judged)}: this file judges SYRAX's own work; only a human changes it")
+    if kind in ("autonomous", "eval") and (far := out_of_reach(decision)):
+        return Verdict("refuse", None, f"{', '.join(far[:3])}: SYRAX's own work reaches only its repository, its workspace and "
+                       "the temp folder with this tool; the human's other files are the human's to open or change")
     if kind == "autonomous" and level == WRITE and decision.tool in EDIT_TOOLS and (bad := unreleasable(decision.targets)):
         # Phase 4, know before changing: the release's own rules (devloop.edit_problems), at the first edit, not after it
         return Verdict("refuse", None, "; ".join(bad) + ". A release would refuse this change, so it is refused before the "
