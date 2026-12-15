@@ -20,8 +20,10 @@ from typing import Dict, List, Optional
 
 MODEL = os.getenv("SYRAX_EMBED_MODEL", "nomic-embed-text")
 TIMEOUT_S = 8.0
-MIN_SIM = 0.5        # a fact below this is not about the query
-MAX_BELOW_BEST = 0.1  # ... nor one this far under the best hit
+# Measured live 2026-12-15 (nomic-embed-text, six facts, nine questions): unrelated pairs score 0.37-0.54, the fact
+# a question is about 0.57-0.75. The model separates them by little, so the bar is high and only the best counts.
+MIN_SIM = 0.55        # a fact below this is not about the query
+MAX_BELOW_BEST = 0.05  # ... nor one this far under the best hit
 MAX_CACHE = 5000
 _CACHE: Dict[str, List[float]] = {}
 

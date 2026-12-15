@@ -13,6 +13,7 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -94,12 +95,87 @@ def voice_for(text: str) -> str:
     return TTS_VOICE_BN if bengali(text) else (ACTIVE_VOICE or TTS_VOICE)
 
 
+# ——— offline voice (2026-12-15): Piper, a local neural voice ———
+# The neural voices above are Microsoft's, over the internet: with the network down SYRAX was mute. Piper speaks on
+# this machine. It is optional: `pip install piper-tts` (GPL-3.0, so it is not in requirements.txt) and one voice
+# file, `python -m piper.download_voices en_US-ryan-medium --data-dir backend/workspace/voices`.
+# SYRAX_TTS_ENGINE: auto (the online voice, Piper when it fails), piper (Piper first), edge (never Piper).
+# Piper has no Bengali voice here: Bengali script is always spoken by the online voice.
+TTS_ENGINE = os.getenv("SYRAX_TTS_ENGINE", "auto").strip().lower()
+PIPER_VOICE = os.getenv("SYRAX_PIPER_VOICE", "en_US-ryan-medium")
+PIPER_DIR = Path(os.getenv("SYRAX_PIPER_DIR", str(Path(__file__).resolve().parents[1] / "workspace" / "voices")))
+_piper = None
+_piper_lock = threading.Lock()
+
+
+def piper_model() -> Path:
+    return PIPER_DIR / f"{PIPER_VOICE}.onnx"
+
+
+def piper_ready() -> bool:
+    """Piper is installed and its voice file is there."""
+    import importlib.util
+
+    try:
+        found = importlib.util.find_spec("piper_tts") or importlib.util.find_spec("piper")
+    except (ImportError, ValueError):
+        found = None
+    return bool(found) and piper_model().is_file()
+
+
+def piper_wav(text: str) -> bytes:
+    """`text` spoken by the local voice, as a WAV file's bytes (blocking: run it in a worker thread)."""
+    import io
+    import wave
+
+    global _piper
+    with _piper_lock:
+        if _piper is None:
+            try:
+                from piper_tts import PiperVoice
+            except ImportError:
+                from piper import PiperVoice
+            _piper = PiperVoice.load(str(piper_model()))
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            _piper.synthesize_wav(text, w)
+        return buf.getvalue()
+
+
+def media_type(audio: bytes) -> str:
+    """What the bytes are: Piper gives WAV, the online voice MP3."""
+    return "audio/wav" if audio[:4] == b"RIFF" else "audio/mpeg"
+
+
 async def synthesize(text: str) -> bytes:
-    import edge_tts
+    import asyncio
+
+    from syrax.claims import bengali
 
     text = speakable(text)
     if not text:
         return b""
+    local = TTS_ENGINE != "edge" and not bengali(text) and piper_ready()
+    if local and TTS_ENGINE == "piper":
+        try:
+            return await asyncio.to_thread(piper_wav, text)
+        except Exception as e:
+            logger.warning(f"the local voice failed, trying the online one: {e}")
+    try:
+        audio = await _edge(text)
+        if audio or not local:
+            return audio
+        raise RuntimeError("the online voice returned no audio")
+    except Exception as e:
+        if not local or TTS_ENGINE == "piper":
+            raise
+        logger.warning(f"the online voice failed ({str(e)[:120]}); speaking with the local one")
+        return await asyncio.to_thread(piper_wav, text)
+
+
+async def _edge(text: str) -> bytes:
+    import edge_tts
+
     communicate = edge_tts.Communicate(text, voice_for(text), rate=TTS_RATE, pitch=TTS_PITCH)
     audio = bytearray()
     async for chunk in communicate.stream():

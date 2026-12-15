@@ -317,7 +317,7 @@ async def tts(request: Request):
         raise HTTPException(status_code=502, detail="tts unavailable")
     ms = int((asyncio.get_running_loop().time() - started) * 1000)
     logger.info(f"TTS {len(audio)} bytes in {ms}ms: {text[:60]!r}")
-    return Response(content=audio, media_type="audio/mpeg")
+    return Response(content=audio, media_type=voice.media_type(audio))
 
 
 @app.get("/voice")

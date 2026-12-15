@@ -17,6 +17,17 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-15, night: an offline voice; recall by meaning measured
+
+- **Offline voice (Piper, optional):** with the network down the online voice failed and SYRAX was mute. When Piper
+  and a voice file are present (`pip install piper-tts`, then `python -m piper.download_voices en_US-ryan-medium
+  --data-dir backend/workspace/voices`), SYRAX speaks with it when the online voice fails, or first with
+  `SYRAX_TTS_ENGINE=piper`. Measured here: voice loads in 0.9 s, a sentence in under 0.1 s. Piper is GPL-3.0, so it
+  is not in `requirements.txt`. Bengali is still spoken by the online voice only.
+- **Recall by meaning, measured live:** with the local model, unrelated facts score 0.37-0.54 and the right fact
+  0.57-0.75, so the bar is now 0.55 and only hits within 0.05 of the best count. 3 of 4 test questions found their
+  fact; "favourite editor" did not find "writes code in VS Code". It is a modest help, not a replacement for words.
+
 ### 2026-12-15, evening: the audit's last round, stress round 6, a licence
 
 - **Stress round 6 (live, after the fourth round):** 8 of 8 requests answered correctly (a CSV total, a date
