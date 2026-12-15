@@ -24,6 +24,10 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
   --data-dir backend/workspace/voices`), SYRAX speaks with it when the online voice fails, or first with
   `SYRAX_TTS_ENGINE=piper`. Measured here: voice loads in 0.9 s, a sentence in under 0.1 s. Piper is GPL-3.0, so it
   is not in `requirements.txt`. Bengali is still spoken by the online voice only.
+- **A stop ends a quality run:** it used to end only the case in hand, and the run went on to the next one. Found
+  live: the full 70-case run was started after a day's work, every free brain was out of quota, the local model
+  (`qwen3:4b-instruct`) had been removed from Ollama, and only a restart ended the run. Nothing was scored; the
+  run is repeated when the quotas are back.
 - **Recall by meaning, measured live:** with the local model, unrelated facts score 0.37-0.54 and the right fact
   0.57-0.75, so the bar is now 0.55 and only hits within 0.05 of the best count. 3 of 4 test questions found their
   fact; "favourite editor" did not find "writes code in VS Code". It is a modest help, not a replacement for words.

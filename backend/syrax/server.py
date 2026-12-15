@@ -384,6 +384,7 @@ async def health():
 # (quality runs, brain comparisons, a forced cycle). Closing a session must not
 # kill them: the UI observes, the core keeps working.
 DETACHED: set = set()
+QUALITY_RUNS: set = set()  # the running quality runs (a stop cancels them)
 
 
 # A human objective needs a machine-verifiable check (owner's decision,
@@ -611,6 +612,10 @@ class Session:
                     "session": self.id, "origin": self.ws.headers.get("origin"),
                     "client": self.ws.headers.get("user-agent", "")[:120], "reason": reason,
                 }, task_id=running.task_id)
+            # Live 2026-12-15: a stop during a quality run ended the case in hand and the run went on to the next
+            # one (60 more cases, every brain out of quota); only a restart ended it. A stop ends the run too.
+            for run in list(QUALITY_RUNS):
+                run.cancel()
             await self.core.cancel()
             if shutdown:  # the launcher kills the process once the task has ended, not before
                 await asyncio.shield(self.core.wait())
@@ -637,7 +642,10 @@ class Session:
                 await self.send({"type": "notice", "text": "Already executing. Stop it first."})
                 return
             only = msg.get("only") if isinstance(msg.get("only"), list) else None
-            self.spawn(self._quality(only, str(msg.get("brain") or "") or None), detached=True)
+            run = asyncio.create_task(self._quality(only, str(msg.get("brain") or "") or None))
+            for owner in (DETACHED, QUALITY_RUNS):  # detached: it outlives the session; a stop ends it (below)
+                owner.add(run)
+                run.add_done_callback(owner.discard)
         elif kind == "compare_brains":
             if self.core.busy:
                 await self.send({"type": "notice", "text": "Already executing. Stop it first."})
