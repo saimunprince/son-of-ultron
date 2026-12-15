@@ -39,7 +39,8 @@ syrax.py    one command for everything (Windows, Linux, macOS)
 syrax.sh    thin wrapper for bash · syrax.ps1  thin wrapper for PowerShell
 ```
 
-Runs on Linux (GNOME), Windows 11 and macOS. Platform differences live in
+Runs on Linux (GNOME) and Windows 11; both are tested on real machines (docs/hostchecks). The macOS code
+paths exist but have not been run on a Mac yet. Platform differences live in
 `backend/syrax/desktop.py`, `browser.py`, `sysinfo.py` and `verify.py`; the
 rest of the code is the same everywhere.
 
@@ -61,7 +62,7 @@ and a Chromium-based browser for the browser tool.
 python syrax.py --dev              # hot-reloading UI for development
 python syrax.py --setup            # install only, do not start
 python syrax.py --gate             # run the release gate
-python syrax.py --backup           # verified copy of journal.db, brains.json, journal.db.key, memory.json, config.toml into backend/config/backups (7 kept)
+python syrax.py --backup           # verified copy of journal.db, brains.json, journal.db.key, memory.json, config.toml into the secrets folder's backups/ (7 kept)
 python syrax.py --restore DIR      # put a backup folder back; refuses while SYRAX runs
 python syrax.py --stop             # stop the running SYRAX (--restart: stop, then start in the background)
 python syrax.py --token            # print the token a non-browser client needs for /ws, /live and the voice endpoints
@@ -185,7 +186,8 @@ decides.
 | Pollinations | free, **no key** | optional token raises limits |
 | Ollama | free, **local/offline** | install from https://ollama.com |
 
-- Keys are stored in `backend/config/brains.json` (gitignored, mode 600). The
+- Keys are stored in `brains.json` in the secrets folder, outside the repository (`~/.local/share/syrax-secrets`,
+  on Windows `%LOCALAPPDATA%\syrax-secrets`; mode 600). The
   UI only ever sees the last four characters.
 - **LOAD MODELS** fetches the live model list from the provider, so model
   names never go stale. **TEST** sends a tiny tool-call to prove it works.
@@ -344,7 +346,7 @@ before; the core serves no page of its own. A connection with no Origin
 (a script, curl, another process on this machine) needs the token for `/ws`,
 `/live` and the writing endpoints (`/stt`, `/tts`, `/upload`): pass it as
 `?token=…` on the socket URL or the `X-SYRAX-Token` header. The token is
-`backend/config/ws.token` (created on first use, owner-only, never committed);
+`ws.token` in the secrets folder (created on first use, owner-only, outside the repository);
 `python syrax.py --token` prints it. `/health` stays readable, as do the story
 sections of `/self` (`identity`, `behavior`, `capabilities`, `performance`,
 `weaknesses`, `proposals`, `brains`); `/voice` and the `/self` sections that describe
@@ -461,7 +463,7 @@ figures.
 | `SYRAX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` |
 | `OPENMANUS_DISABLE_BROWSER_USE` | unset (set `1` to skip the browser MCP) |
 | `SYRAX_OLLAMA_URL` | `http://127.0.0.1:11434/v1` |
-| `SYRAX_BRAINS_FILE` | `backend/config/brains.json` |
+| `SYRAX_BRAINS_FILE` | `brains.json` in the secrets folder |
 | `SYRAX_JOURNAL_FILE` | `backend/config/journal.db` |
 | `SYRAX_AUTO_RESUME` | `0` (set `1` to resume RESUMABLE tasks at boot) |
 | `SYRAX_AUTONOMY` | unset (overrides the stored AUTO flag with `1`/`0`) |

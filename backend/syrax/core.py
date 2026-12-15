@@ -156,6 +156,12 @@ OBSERVER_TIMEOUT_S = float(os.getenv("SYRAX_OBSERVER_TIMEOUT_S", "10"))
 ISOLATION_FAILED = "own work runs only in its own worktree, and the worktree could not be made"
 ESTOP_AT_START = "emergency stop: it was set while the task was starting, so the task never ran"
 QUALITY_TIMEOUT_REASON = "the quality case ran out of time"  # quality.py's runner cancels with this text
+# Audit 2026-12-15 (R11): a human who asked while SYRAX did work of its own waited behind it, up to the own-work
+# deadline (90 min). An autonomous attempt is now set aside when a human request queues behind it: the attempt is
+# cancelled with this reason (its edits are restored as after any cancel), the request starts, and the cycle leaves the
+# objective open without counting an attempt. A quality case is not set aside (it would be scored a failure).
+# SYRAX_PREEMPT=0 keeps the old waiting.
+PREEMPT_REASON = "set aside for a human request"
 
 
 async def _to_the_end(aw: Awaitable, what: str) -> bool:
@@ -181,7 +187,7 @@ def _span(seconds: float) -> str:
 
 
 def cancel_class(reason: str) -> str:
-    """Who or what stopped a task, from its journaled reason: deadline | human | quality_timeout | other."""
+    """Who or what stopped a task, from its journaled reason: deadline | human | quality_timeout | preempted | other."""
     text = reason or ""
     if text.startswith(DEADLINE_REASON.split("{")[0]):
         return "deadline"
@@ -189,6 +195,8 @@ def cancel_class(reason: str) -> str:
         return "human"
     if QUALITY_TIMEOUT_REASON in text:
         return "quality_timeout"
+    if text == PREEMPT_REASON:
+        return "preempted"
     return "other"
 
 
@@ -517,6 +525,9 @@ class Core:
                 self._queued_requests[task_id] = (goal, said)
                 self._queue_open = True
                 await self.broadcast({"type": "queue", "items": self.queued()})
+                if (self.current is not None and self.current.kind == "autonomous" and self._task_running()
+                        and os.getenv("SYRAX_PREEMPT", "1") != "0"):
+                    self._cancel_now(PREEMPT_REASON)
                 return task_id
             return await self._begin(goal, said, session_id, kind, max_steps, seed)
 

@@ -1572,6 +1572,12 @@ class Autonomy:
                                                 note="emergency stop: not an attempt")
             rep.outcome, rep.reason = "STOPPED", "emergency stop is on; the objective stays open"
             return await self._finish(rep)
+        if task.get("status") == "CANCELLED" and preempted(self.journal, task_id):
+            # audit 2026-12-15 (R11): a human asked meanwhile and the attempt was set aside for them
+            await self.journal.update_objective(objective["id"], status="OPEN", last_task_id=task_id,
+                                                note="set aside for a human request: not an attempt")
+            rep.outcome, rep.reason = "PREEMPTED", "set aside for a human request; the objective stays open"
+            return await self._finish(rep)
         if spec.get("kind") == "repro_proven":
             # what the hunt left in its worktree is judged by code: screened, bound to the evidence, proved, filed
             from syrax import repro
@@ -1771,6 +1777,14 @@ def no_brain_answered(journal: Journal, task_id: str) -> bool:
     for e in reversed(journal.events(task_id)):
         if e["type"] == "task.failed":
             return str(e["payload"].get("error") or "").startswith("All brains failed")
+    return False
+
+
+def preempted(journal: Journal, task_id: str) -> bool:
+    """The task was cancelled to let a human request run (core.PREEMPT_REASON): not an attempt."""
+    for e in reversed(journal.events(task_id)):
+        if e["type"] == "task.cancelled":
+            return str(e["payload"].get("error") or "") == "set aside for a human request"
     return False
 
 

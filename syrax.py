@@ -58,6 +58,23 @@ SERVICE_NAME = "syrax"
 LAUNCHD_LABEL = "com.syrax.agent"
 
 
+LOG_MAX_BYTES = 5 * 1024 * 1024
+
+
+def trim_log(path: Path = None, limit: int = LOG_MAX_BYTES) -> bool:
+    """Audit 2026-12-15: syrax.log was only ever appended to. Before a start opens it, a file over the limit becomes
+    syrax.log.1 (the one older copy kept); a failure to move it never stops the start."""
+    path = path or LOG
+    try:
+        if path.stat().st_size <= limit:
+            return False
+        os.replace(path, path.with_name(path.name + ".1"))
+        return True
+    except OSError:
+        return False
+
+
+trim_log()
 _OUTPUT_IS_LOG = sys.stdout is None or sys.stderr is None
 if _OUTPUT_IS_LOG:  # pythonw (the Windows login task) has no console
     _log = open(LOG, "a", encoding="utf-8", buffering=1)

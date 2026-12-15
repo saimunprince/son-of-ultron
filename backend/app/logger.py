@@ -15,6 +15,25 @@ def _testing() -> bool:
     return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
 
 
+KEEP_LOGS = 40
+
+
+def prune_logs(folder, keep: int = KEEP_LOGS) -> int:
+    """Remove all but the newest `keep` *.log files of a folder. Returns how many went; never raises."""
+    try:
+        files = sorted((p for p in folder.glob("*.log") if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return 0
+    gone = 0
+    for old in files[keep:]:
+        try:
+            old.unlink()
+            gone += 1
+        except OSError:
+            pass
+    return gone
+
+
 def define_log_level(print_level="INFO", logfile_level="DEBUG", name: str = None):
     """Adjust the log level to above level"""
     global _print_level
@@ -32,7 +51,12 @@ def define_log_level(print_level="INFO", logfile_level="DEBUG", name: str = None
     # files, most of them empty), and fake-brain tracebacks there read like production failures. The server's
     # file is created on its first line (delay), so a process that logs nothing leaves no empty file.
     if not _testing():
-        _logger.add(PROJECT_ROOT / f"logs/{log_name}.log", level=logfile_level, delay=True)
+        # Audit 2026-12-15: one file per start grew without a limit (DEBUG level, weeks of uptime) and no start
+        # ever removed an old one. A file is closed at 20 MB and at most 5 closed parts are kept; files of earlier
+        # starts beyond the newest KEEP_LOGS are removed here.
+        prune_logs(PROJECT_ROOT / "logs")
+        _logger.add(PROJECT_ROOT / f"logs/{log_name}.log", level=logfile_level, delay=True,
+                    rotation="20 MB", retention=5)
     return _logger
 
 
