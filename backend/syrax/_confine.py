@@ -197,11 +197,94 @@ def limits(cpu_s: Optional[int] = None, memory_mb: Optional[int] = None, file_mb
     return applied
 
 
+# ——— no connections to this machine's unix sockets (audit 2026-12-15) ———
+# Landlock limits files, TCP ports and abstract unix sockets; a socket with a path is none of those. From inside the
+# boundary, own code could connect to /run/user/<uid>/bus (the session bus: systemd's StartTransientUnit runs a
+# process outside every boundary; the keyring answers there too), whatever the environment says. A seccomp filter
+# refuses socket(AF_UNIX, ...) for the process and all it starts. socketpair() stays (asyncio, multiprocessing and
+# browsers talk to their own children with it; it reaches nobody else).
+_AUDIT_ARCH = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}  # machine: (audit arch, __NR_socket)
+_PR_SET_SECCOMP, _SECCOMP_MODE_FILTER = 22, 2
+_RET_ALLOW, _RET_EACCES = 0x7FFF0000, 0x00050000 | 13
+
+
+class _SockFilter(ctypes.Structure):
+    _fields_ = [("code", ctypes.c_uint16), ("jt", ctypes.c_uint8), ("jf", ctypes.c_uint8), ("k", ctypes.c_uint32)]
+
+
+class _SockFprog(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_uint16), ("filter", ctypes.POINTER(_SockFilter))]
+
+
+_MS_NOSUID, _MS_NODEV, _MS_REC, _MS_PRIVATE = 2, 4, 0x4000, 0x40000
+
+
+def private_run_dir() -> bool:
+    """Hide /run/user/<uid> (the session bus, systemd's user manager, the keyring, the ssh and gpg agents: every one
+    a socket there) behind an empty private folder, for this process and all it starts: a user and mount namespace
+    of its own, the user mapped to itself, a tmpfs mounted over the folder. True when hidden or when there is no such
+    folder; raises OSError when the kernel refuses (namespaces turned off, or the process already has threads).
+    A browser keeps working (it needs unix sockets of its own, which the seccomp filter below would refuse)."""
+    if not sys.platform.startswith("linux") or not hasattr(os, "unshare"):
+        raise OSError("no namespaces here")
+    uid, gid = os.getuid(), os.getgid()
+    run = f"/run/user/{uid}"
+    if not os.path.isdir(run):
+        return True
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+    with open("/proc/self/setgroups", "w") as f:
+        f.write("deny")
+    with open("/proc/self/uid_map", "w") as f:
+        f.write(f"{uid} {uid} 1")
+    with open("/proc/self/gid_map", "w") as f:
+        f.write(f"{gid} {gid} 1")
+    libc = _libc()
+    if libc.mount(b"none", b"/", None, ctypes.c_ulong(_MS_REC | _MS_PRIVATE), None) != 0:
+        raise OSError(ctypes.get_errno(), f"mount private: {os.strerror(ctypes.get_errno())}")
+    if libc.mount(b"tmpfs", run.encode(), b"tmpfs", ctypes.c_ulong(_MS_NOSUID | _MS_NODEV), b"mode=700,size=16m") != 0:
+        raise OSError(ctypes.get_errno(), f"mount over {run}: {os.strerror(ctypes.get_errno())}")
+    return True
+
+
+def no_unix_sockets() -> bool:
+    """Refuse socket(AF_UNIX) from here on, for this process and its children. True when the filter is installed;
+    False where it cannot be (not Linux, another machine type). Raises OSError when the kernel refuses it."""
+    import platform
+
+    if not sys.platform.startswith("linux") or platform.machine() not in _AUDIT_ARCH:
+        return False
+    arch, nr_socket = _AUDIT_ARCH[platform.machine()]
+    ld, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
+    prog = [
+        (ld, 0, 0, 4),                    # the call's architecture
+        (jeq, 1, 0, arch),
+        (ret, 0, 0, _RET_EACCES),         # another ABI on this machine (32-bit calls): refused, not guessed at
+        (ld, 0, 0, 0),                    # the system call number
+        (jge, 0, 1, 0x40000000),          # x32 numbers would slip past the comparison below
+        (ret, 0, 0, _RET_EACCES),
+        (jeq, 1, 0, nr_socket),
+        (ret, 0, 0, _RET_ALLOW),
+        (ld, 0, 0, 16),                   # socket()'s first argument: the family
+        (jeq, 0, 1, 1),                   # AF_UNIX
+        (ret, 0, 0, _RET_EACCES),
+        (ret, 0, 0, _RET_ALLOW),
+    ]
+    filt = (_SockFilter * len(prog))(*[_SockFilter(*p) for p in prog])
+    fprog = _SockFprog(len(prog), filt)
+    libc = _libc()
+    if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS)")
+    if libc.prctl(_PR_SET_SECCOMP, _SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), f"prctl(PR_SET_SECCOMP): {os.strerror(ctypes.get_errno())}")
+    return True
+
+
 def apply(spec: Optional[dict]) -> Optional[str]:
     """Apply a confinement spec in a worker, before it runs anything else. Returns None when the code may run, or the
     reason it must not (a required boundary could not be set: fail closed).
 
-    spec keys: cpu_s, memory_mb, file_mb (limits), writable (paths), require_landlock (bool), tmpdir (TMPDIR)."""
+    spec keys: cpu_s, memory_mb, file_mb (limits), writable (paths), require_landlock (bool), tmpdir (TMPDIR),
+    hide_session_sockets (bool: private_run_dir, else the seccomp filter)."""
     own_group()
     if not spec:
         return None
@@ -213,6 +296,17 @@ def apply(spec: Optional[dict]) -> Optional[str]:
         import tempfile
 
         tempfile.tempdir = None  # recomputed from TMPDIR on next use
+    if spec.get("hide_session_sockets"):
+        # first choice: the session's sockets are simply not there (private_run_dir); where the kernel refuses a
+        # namespace, the stricter filter (no unix socket at all; a browser then fails to start) rather than nothing
+        try:
+            private_run_dir()
+        except OSError as first:
+            try:
+                no_unix_sockets()
+            except OSError as e:
+                if spec.get("require_landlock"):
+                    return f"the socket boundary for this task could not be set ({first}; {e}); nothing ran"
     writable = spec.get("writable")
     if writable is None:
         return None

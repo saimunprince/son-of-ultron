@@ -349,6 +349,7 @@ def confinement(kind: Optional[str], out_path: str, tmpdir: str, timeout: int) -
         # TCP only to the web and DNS, no listening port: own code cannot drive the core (8765), the UI (3000), the
         # browser's debug port, the local model (11434) or ssh, at the kernel (2026-10-29; Landlock ABI 4+)
         spec["tcp_connect"] = list(OWN_TCP_PORTS)
+        spec["hide_session_sockets"] = True  # nor the session bus, systemd, the keyring by their socket paths (2026-12-15)
         spec["require_landlock"] = sys.platform.startswith("linux")  # fail closed where the kernel boundary exists
     elif sys.platform.startswith("linux"):
         # a human's request: its reach minus the secrets (HUMAN_SECRETS). Its environment stays whole: the human may
