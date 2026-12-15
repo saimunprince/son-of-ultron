@@ -12,6 +12,11 @@ from syrax import core as core_mod  # noqa: E402
 from syrax.test_queue_stall import make  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def budget_on(monkeypatch):
+    monkeypatch.setenv("SYRAX_COMPLEXITY", "1")  # off for the rest of the suite (conftest)
+
+
 @pytest.mark.parametrize("text", ["hi", "what is the capital of Japan?", "who wrote Hamlet", "explain what a monad is", "kemon acho",
                                   "is a tomato a fruit or a vegetable?", "tell me a joke"])
 def test_one_short_question_is_simple(text):
@@ -114,3 +119,26 @@ def test_own_work_and_a_set_step_limit_keep_their_limits(tmp_path, monkeypatch):
     assert c.agent.max_steps == 20 and router.max_tokens == 8192
     c, router, events = prepared(tmp_path, monkeypatch, "who wrote Hamlet", max_steps=30)
     assert c.agent.max_steps == 30 and router.max_tokens == complexity.SIMPLE_TOKENS
+
+
+def test_a_journal_that_refuses_the_budget_note_does_not_stop_the_task(tmp_path, monkeypatch):
+    from syrax.journal import JournalError
+
+    c, _ = make(tmp_path)
+    router = Router()
+    monkeypatch.setattr(core_mod, "get_router", lambda: router)
+    c.agent = Agent()
+    real = c.journal.record
+
+    async def record(type_, *a, **k):
+        if type_ == "task.budget":
+            raise JournalError("disk full")
+        return await real(type_, *a, **k)
+
+    async def go():
+        tid = await c.journal.start_task("who wrote Hamlet", kind="conversation")
+        monkeypatch.setattr(c.journal, "record", record)
+        await c._prepare(core_mod.Running(task_id=tid, goal="who wrote Hamlet", session_id=None, kind="conversation"), "who wrote Hamlet")
+
+    asyncio.run(go())
+    assert c.current is not None and c.agent.max_steps == complexity.SIMPLE_STEPS

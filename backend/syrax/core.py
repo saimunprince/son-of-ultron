@@ -857,8 +857,11 @@ class Core:
             router.full_max_tokens = router.max_tokens  # the router's own limit, kept once
         router.max_tokens = min(router.full_max_tokens, spend["max_tokens"] or router.full_max_tokens)  # per task: never leaks
         if spend["level"] != "normal":
-            await self.journal.record("task.budget", {"level": spend["level"], "why": spend["why"][:4], "max_steps": spend["max_steps"],
-                                                      "max_tokens": spend["max_tokens"]}, task_id=running.task_id)
+            try:
+                await self.journal.record("task.budget", {"level": spend["level"], "why": spend["why"][:4], "max_steps": spend["max_steps"],
+                                                          "max_tokens": spend["max_tokens"]}, task_id=running.task_id)
+            except Exception as e:  # a note about the budget: a journal that refuses it never stops the task from starting
+                logger.warning(f"the budget was not journaled: {e}")
         running.phase = "understand"
         self.current = running
         await self._record_phase({"phase": "understand", "from": None})
