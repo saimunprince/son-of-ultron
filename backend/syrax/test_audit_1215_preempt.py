@@ -11,7 +11,9 @@ from syrax.test_bridge import (  # noqa: F401
 
 
 def _run(script, first_kind, expect_set_aside=False):
-    script.queue = [call("slow", {}, cid="call_slow"), reply("The human's answer.")]
+    # a tool own work may use (the bridge's `slow` tool is refused in autonomous work) that runs long enough
+    busy = call("python_execute", {"code": "import time; time.sleep(20); print('slept')"}, cid="call_busy")
+    script.queue = [busy, reply("The human's answer.")]
     with TestClient(server.app).websocket_connect("/ws", headers=ORIGIN) as ws:
         boot(ws)
     core = core_mod.get_core()
@@ -20,9 +22,10 @@ def _run(script, first_kind, expect_set_aside=False):
         first = await core.submit("work", said="work" if first_kind == "conversation" else None, session_id=None, kind=first_kind)
         assert first
         for _ in range(200):  # the slow tool is running
-            if not script.queue or script.queue[0] != call("slow", {}, cid="call_slow"):
+            if len(script.queue) < 2:
                 break
             await asyncio.sleep(0.01)
+        await asyncio.sleep(0.3)  # the tool call has started
         human = await core.submit("my question", said="my question", session_id=None, kind="conversation", queue=True)
         assert human
         status = None
