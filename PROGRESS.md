@@ -7,7 +7,7 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 ## Now (2026-12-15, +0600)
 
 - **Stage:** a full audit ran on 12-15 (security, reliability, code and tests, and a comparison with current agent
-  systems). The first two rounds of fixes are gated GREEN and merged (see Done, 2026-12-15); the rest is listed in Open.
+  systems). Three rounds of fixes are gated GREEN and merged (see Done, 2026-12-15); the rest is listed in Open.
 - **Live SYRAX:** runs on `main` as a login service, browser UI only, autonomy level 5, emergency stop off. It restarts
   itself into new code through systemd. Ollama runs with a 16,384-token context. The generated documents now publish
   weekly.
@@ -16,6 +16,33 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-15, later: the audit's third round (lean requests, sandbox, logs, a human comes first)
+
+- **Lean requests (new `slim.py`, brains.py):** a request no longer carries every tool's full manual. Tools the
+  conversation does not point at keep their name and a one-line manual (none is removed, any can still be called);
+  old tool results beyond the last eight are cut to their head. Tool manuals: 6,815 tokens before, about 4,500-5,200
+  now. `SYRAX_SLIM=0` switches it off.
+- **One brain step has a deadline** (`SYRAX_STEP_DEADLINE_S`, 600 s): a step that hangs across failovers ends with an
+  error instead of holding the task. A pooled provider that keeps answering "rate limited" rests 15 s, 60 s, 5 min,
+  then 15 min, not 30 s each time.
+- **Sandbox and gate (the three hardening items of the first round's note):**
+  - SYRAX's own code ran with the desktop session's sockets in reach. It now runs in a private view where
+    `/run/user/<uid>` is empty; where that is not possible, it may not open a local socket at all.
+  - More of the human's logins and histories are kept from code SYRAX runs for itself (shell and REPL histories,
+    package-registry logins, snap browser profiles, mail and editor profiles).
+  - A test SYRAX wrote cannot reach into the test runner to switch other tests off: the release check refuses it.
+- **Web text fetched by code is untrusted:** what `python_execute` prints after contacting the network is marked like
+  a page read with the browser, so the ask-again rule applies to it.
+- **The server answers only to this machine's name:** a request with another Host header is refused (DNS rebinding).
+  `SYRAX_ALLOWED_HOSTS` lists more names when SYRAX is opened on a LAN address on purpose.
+- **Logs have a limit:** the core's log file closes at 20 MB (5 parts kept), start-up keeps the newest 40 files;
+  `syrax.log` is set aside at 5 MB.
+- **A human comes first:** a request made while SYRAX does work of its own no longer waits up to 90 minutes. The
+  autonomous attempt is set aside (its edits restored, the objective stays open, no attempt counted) and the request
+  starts. A quality case is not set aside. `SYRAX_PREEMPT=0` keeps the old waiting.
+- **README:** the four lines that named `backend/config` for keys now name the secrets folder; macOS is described as
+  untested.
 
 ### 2026-12-15: full audit (security, reliability, code, state of the art); the first fixes
 
@@ -40,10 +67,7 @@ Four read-only audits ran over the whole project. Fixed so far, each with tests:
   - A failed skill creation or revision is a failed tool call (26 of 28 were journaled as successes and repeated).
   - The generated documents publish weekly, not daily (`SYRAX_PUBLISH_EVERY_H`); two failed pushes in a row raise an
     alert.
-- **Still open from the audit** (see Open): three hardening items in the sandbox and the test gate (details stay out
-  of this public repository until they are fixed); every request carries all tool manuals (about 10,000 tokens
-  before any history); one brain step has no overall time limit; task status SUCCESS is not proof of done work; no
-  CI, no root licence, README names the old key location.
+- **Still open after this round:** see the entry above ("later") and Known limits.
 
 ### 2026-12-09: quality run #57 findings fixed; math_check learns number theory and dates
 
@@ -1405,11 +1429,11 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Offline Bengali speech:** `SYRAX_WHISPER_MODEL=small`, a 460 MB download.
   - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
-  - Audit 2026-12-15, not fixed yet: per-task tool selection and context compaction (every request carries all
-    tool manuals); an overall time limit for one brain step, and a rest for a pooled provider whose daily quota is
-    spent; SUCCESS as a task status says "answered", not "done"; human requests do not preempt SYRAX's own work;
-    memory recall is word overlap (no search by meaning, none over past conversations); quality runs count a
-    provider outage as a failed case; no injection regression suite; logs are not rotated; no CI and no root licence.
+  - Audit 2026-12-15, not fixed yet: SUCCESS as a task status says "answered", not "done"; after untrusted text,
+    a search query or a URL can still carry private text out (only writes are asked again); memory recall is word
+    overlap (no search by meaning, none over past conversations); quality runs count a provider outage as a failed
+    case; no injection regression suite; the weekly document publish runs beside a human task; no CI, no root
+    licence, no lockfile.
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
     a long text: a last resort, not a replacement.
   - Windows skill tests (S11): Low integrity limits writes and the keys, not other reads or the network.
