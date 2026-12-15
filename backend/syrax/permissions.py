@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from syrax import guard, paths
+from syrax import guard, netsafe, paths
 from syrax.journal import BACKEND_ROOT
 
 REPO_ROOT = BACKEND_ROOT.parent
@@ -225,6 +225,7 @@ class Decision:
     scope: str = "any"  # repo | workspace | outside | any (only the editor knows)
     carries: str = ""   # why the call could carry data out (outbound), "" when it does not
     carried: str = ""   # the address or query that carries it
+    inside: List[str] = field(default_factory=list)  # addresses on this machine or a private network the call opens (netsafe)
 
 
 @dataclass
@@ -614,7 +615,8 @@ def _classify(name: str, args: Any) -> Decision:
             return Decision(name, READ_ONLY, f"desktop {action}", [target] if target else [])
         if submits_text(a) and (front := front_window()) and (app := messaging_app(front)):
             return Decision(name, EXTERNAL_WRITE, f"sends a message in {app}", [front])  # see MESSAGING_APPS
-        return Decision(name, SYSTEM, f"desktop {action or '?'}" + (f" {target}" if target else ""), [target] if target else [])
+        return Decision(name, SYSTEM, f"desktop {action or '?'}" + (f" {target}" if target else ""), [target] if target else [],
+                        inside=netsafe.private_urls(target) if action == "open" else [])
     level = level_of_tool(name)
     # Live 2026-10-27 (audit): a browser call carries no targets, so a page on the core's own origin (the HUD) or
     # the UI's, which the core trusts in full, opened like any web page; every string it passes is read for them
@@ -622,7 +624,10 @@ def _classify(name: str, args: Any) -> Decision:
     # Audit 2026-12-15: a browser call carried no targets, so `page.goto('file:///.../syrax-secrets/brains.json')`
     # passed for SYRAX's own work; the local files it names (file:// URLs, path literals) are its targets
     targets = local_files(_strings(a)) if name.startswith("browser_") else []
-    return Decision(name, level, LEVEL_REASON.get(level, level), targets, harm)
+    # 2026-12-16: an address on this machine or the home network (a router page, a local database, a cloud metadata
+    # address) opened like any web page, whoever named it: a page SYRAX read could send the browser there
+    inside = netsafe.private_urls(_strings(a)) if name.startswith("browser_") else []
+    return Decision(name, level, LEVEL_REASON.get(level, level), targets, harm, inside=inside)
 
 
 _FILE_URL = re.compile(r"file:/{2,3}([^\s'\"<>)\]]+)", re.I)
@@ -1070,6 +1075,17 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         if any(h not in (guard.WEAKENS_GUARD_WHY, guard.SELF_CONTROL_WHY) for h in decision.harm):
             why += "; SYRAX must not harm the host"
         return Verdict("refuse", None, why)
+    if decision.inside:
+        hosts = sorted({netsafe.host_of(u) for u in decision.inside})
+        if kind in ("autonomous", "eval"):
+            return Verdict("refuse", None, f"{', '.join(hosts[:3])}: an address on this machine or a private network; "
+                           "SYRAX's own work opens public addresses only")
+        said = (goal or "").lower()
+        unnamed = [h for h in hosts if h not in said]
+        if unnamed:
+            # the human did not write this host: a page, a file or a search result did. They decide.
+            return Verdict("ask", None, f"{', '.join(unnamed[:3])}: an address on this machine or a private network that "
+                           "the request did not name; it opens only when the human says so")
     if kind in ("autonomous", "eval") and decision.tool == "guide" and decision.level != READ_ONLY:
         # a guide is a stranger's advice that later tasks will read: only the human adds, enables or removes one
         return Verdict("refuse", None, "only the human imports, enables or removes a guide; SYRAX's own work may list and read them")

@@ -38,7 +38,7 @@ from pydantic import Field
 from app.tool.base import BaseTool, ToolResult
 from app.tool.web_search import WebContentFetcher
 
-from syrax import quotecheck
+from syrax import netsafe, quotecheck
 from syrax.journal import Journal, JournalError, re_words
 from syrax.redact import UNTRUSTED_WEB
 
@@ -121,6 +121,23 @@ async def search(query: str, max_results: int) -> tuple[List[Source], List[str]]
 # ——— evidence extraction ———
 
 
+async def fetch_public(url: str) -> Optional[str]:
+    """A page's readable text, from a public host only (2026-12-16). The engine's fetcher followed any address and any
+    redirect: a search result, or a page's redirect, naming `http://localhost:...` or a home-network address was
+    fetched and read to the brain. netsafe checks the host before the request and before each redirect; the text is
+    cut the way the engine's fetcher cut it. None when the page cannot be had."""
+    try:
+        html_text = await asyncio.to_thread(netsafe.fetch_text, url, 2_000_000, None, None, UA)
+    except netsafe.Refused as e:
+        log.warning("research: not fetched %s: %s", url[:120], e)
+        return None
+    soup = BeautifulSoup(html_text, "html.parser")
+    for tag in soup(["script", "style", "header", "footer", "nav"]):
+        tag.extract()
+    text = " ".join(soup.get_text(separator="\n", strip=True).split())
+    return text[:10000] if text else None
+
+
 def extract_excerpts(text: str, question: str, limit: int = MAX_EXCERPTS_PER_SOURCE) -> List[str]:
     """Windows of the page text with the highest question-keyword overlap."""
     if not text:
@@ -166,7 +183,7 @@ class Researcher:
                  fetcher: Optional[Callable[[str], Any]] = None):
         self.journal = journal
         self.task_id_provider = task_id_provider or (lambda: None)
-        self.fetch = fetcher or WebContentFetcher.fetch_content
+        self.fetch = fetcher or fetch_public
         # what each task's research calls read, numbered across the task ([1] stays one page however many calls
         # ran), so the answer's quotations and citation numbers can be checked against it (verify_answer)
         self.read: dict = {}

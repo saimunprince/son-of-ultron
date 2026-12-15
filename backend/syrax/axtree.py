@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional
 from pydantic import Field
 
 from app.tool.base import BaseTool, ToolResult
+from syrax import netsafe
 
 MAX_LINES = 350
 MAX_CHARS = 14000
@@ -191,6 +192,15 @@ async def _connect(tab: str = ""):
     return await websockets.connect(page["webSocketDebuggerUrl"], max_size=None, open_timeout=10), page
 
 
+async def _where(cdp: Cdp) -> str:
+    """The address the page is at now, "" when it cannot be read."""
+    try:
+        got = await cdp.send("Runtime.evaluate", {"expression": "location.href", "returnByValue": True})
+        return str((got.get("result") or {}).get("value") or "")
+    except Exception:
+        return ""
+
+
 async def read_outline(cdp: Cdp, find: str = "", interactive_only: bool = False) -> str:
     await cdp.send("Accessibility.enable")
     tree = await cdp.send("Accessibility.getFullAXTree")
@@ -262,6 +272,7 @@ class BrowserPageTool(BaseTool):
         "required": ["action"],
     }
     connect: Optional[Callable[..., Any]] = Field(default=None, exclude=True)  # tests: a fake page
+    resolver: Optional[Callable[[str, int], List[str]]] = Field(default=None, exclude=True)  # tests: host -> addresses
 
     async def execute(self, action: str = "read", ref: Optional[int] = None, text: str = "", url: str = "", find: str = "",
                       only: str = "", tab: str = "") -> ToolResult:
@@ -271,6 +282,14 @@ class BrowserPageTool(BaseTool):
             return ToolResult(error=f"{action} needs `ref`, the element's number from action=read")
         if action == "open" and not str(url).strip().lower().startswith(("http://", "https://", "file://")):
             return ToolResult(error="open needs `url`, an http(s) or file address")
+        asked = str(url).strip() if action == "open" else ""
+        if asked.lower().startswith(("http://", "https://")) and not netsafe.local_host(netsafe.host_of(asked)):
+            # a private address by its spelling is the permission gate's to decide (the human named it or was asked);
+            # a public-looking name that resolves to a private address is a trick, refused here
+            try:
+                await asyncio.to_thread(netsafe.check_public, asked, self.resolver)
+            except netsafe.Refused as e:
+                return ToolResult(error=f"browser_page: not opened: {e}")
         try:
             if self.connect is None:
                 from syrax import browser
@@ -289,6 +308,16 @@ class BrowserPageTool(BaseTool):
                 if got.get("errorText"):
                     return ToolResult(error=f"browser_page: the address did not open ({got['errorText'][:120]})")
                 await cdp.wait_event("Page.loadEventFired", LOAD_TIMEOUT_S)
+                if asked.lower().startswith(("http://", "https://")) and not netsafe.local_host(netsafe.host_of(asked)):
+                    landed = await _where(cdp)
+                    if landed.lower().startswith(("http://", "https://")) and netsafe.host_of(landed) != netsafe.host_of(asked):
+                        try:  # the page sent the browser on: the place it landed is checked like the one asked for
+                            if netsafe.local_host(netsafe.host_of(landed)):
+                                raise netsafe.Refused(f"the host {netsafe.host_of(landed)} is on this machine or a private network")
+                            await asyncio.to_thread(netsafe.check_public, landed, self.resolver)
+                        except netsafe.Refused as e:
+                            await cdp.send("Page.navigate", {"url": "about:blank"})
+                            return ToolResult(error=f"browser_page: the page sent the browser to another address and it was closed: {e}")
             elif action == "click":
                 await click(cdp, ref)
                 await asyncio.sleep(0.6)  # what the click starts (a menu, a page) gets a moment before the page is read

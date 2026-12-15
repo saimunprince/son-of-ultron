@@ -20,6 +20,21 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-16, 05:30: research and the browser reach public addresses only
+
+- **Research fetches public pages only.** A search result, or a page's redirect, that names an address on this
+  machine or the home network (`localhost`, a router page, a cloud metadata address) is no longer fetched and read to
+  the brain; every redirect is checked too.
+- **`browser_page` refuses a name that resolves to a private address**, and when a public page sends the browser to
+  one, it leaves that page and says so.
+- **Only the human sends the browser inside.** A browser or desktop call that opens a private address is refused in
+  SYRAX's own work; in a conversation it runs when the human named that host in the request, and is asked about
+  otherwise (a page or a file named it, not the human). Addresses are recognised in every spelling a browser accepts
+  (`127.1`, `2130706433`, `0x7f000001`, IPv6, `.local`, one-word names).
+- **Known limits:** code run by `python_execute` is not covered by this check (it has its own confinement and network
+  marking); a DNS answer that changes between the check and the request is not caught.
+- Tests: `test_netguard.py` (9).
+
 ### 2026-12-16, 04:00: the wake word heard on this computer
 
 - **WAKE: ON now has LOCAL: ON.** Before, with the name required, every sentence said in the room still went to a
