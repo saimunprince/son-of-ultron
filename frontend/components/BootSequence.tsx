@@ -64,6 +64,11 @@ function bootAudio(): { stop: () => void } {
   return { stop: () => void ac.close().catch(() => {}) };
 }
 
+/** The theme's colour as "r g b". */
+function accent(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim() || "255 0 0";
+}
+
 /** Draws the line as it is `s` seconds into the boot. */
 function draw(canvas: HTMLCanvasElement, s: number, color: string) {
   const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -127,7 +132,6 @@ export default function BootSequence({ onDone, theme = "ultron" }: { onDone: () 
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const color = getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim() || "255 0 0";
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const timers: ReturnType<typeof setTimeout>[] = [];
     if (reduced) {
@@ -135,7 +139,6 @@ export default function BootSequence({ onDone, theme = "ultron" }: { onDone: () 
         setTimeout(() => {
           setStill(true);
           setNamed(true);
-          if (canvas) draw(canvas, BOOT_MS / 1000, color);
         }, 0),
       );
       timers.push(setTimeout(finish, 1200));
@@ -145,7 +148,7 @@ export default function BootSequence({ onDone, theme = "ultron" }: { onDone: () 
     const started = performance.now();
     let frame = 0;
     const step = () => {
-      if (canvas) draw(canvas, (performance.now() - started) / 1000, color);
+      if (canvas) draw(canvas, (performance.now() - started) / 1000, accent()); // the saved theme arrives after the first frame
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
@@ -157,6 +160,16 @@ export default function BootSequence({ onDone, theme = "ultron" }: { onDone: () 
       sound.stop();
     };
   }, [finish]);
+
+  // reduced motion: one still frame, drawn again when the saved theme arrives
+  useEffect(() => {
+    if (!still) return;
+    // on the next frame: the page takes the theme's colours in an effect that runs after this one
+    const frame = requestAnimationFrame(() => {
+      if (canvasRef.current) draw(canvasRef.current, BOOT_MS / 1000, accent());
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [still, theme]);
 
   useEffect(() => {
     const skip = () => finish();
