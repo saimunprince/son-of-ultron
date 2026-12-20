@@ -168,10 +168,10 @@ def test_a_missing_folder_is_said(j, vault, tmp_path):
     assert "not there now" in run(notes.NotesTool(journal_provider=lambda: j), action="search", query="x").error
 
 
-def test_permissions_the_notes_are_the_humans(vault):
+def test_permissions_the_notes_are_the_humans():
     read = permissions.classify("notes", {"action": "search", "query": "router"})
-    add = permissions.classify("notes", {"action": "add", "path": str(vault)})
-    assert read.level == permissions.READ_ONLY and add.level == permissions.WRITE and str(vault) in add.reason
+    add = permissions.classify("notes", {"action": "add", "path": "/home/someone/Notes"})  # a short path: the reason cuts at 80
+    assert read.level == permissions.READ_ONLY and add.level == permissions.WRITE and "/home/someone/Notes" in add.reason
     for d in (read, add, permissions.classify("notes", {"action": "list"})):
         assert permissions.decide(d, "conversation", "find my note").action == "allow"
         for kind in ("autonomous", "eval"):
