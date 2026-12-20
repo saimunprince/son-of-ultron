@@ -2,37 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// SYRAX wakes (2026-12-02, second design: the owner wanted something entirely different from the interface's orb).
-// About five seconds of line art, SYRAX's own sigil, nobody else's face:
-//   0.0  black; one scan line crosses the screen
-//   0.4  the sigil (an angular mask) draws itself, line by line
-//   2.4  the eye slits ignite: a flash and a low hit
-//   2.7  the whole sigil glitches (sliced, colour-split)
-//   3.0  the name decodes from scrambled glyphs, then the tagline
-//   4.5  a hard cut into the interface
-// Sound is synthesized (Web Audio, no files) and plays only when the browser allows it. Reduced motion: the sigil and
-// the name, still. Any key or click skips.
+import { BOOT_MS, NAME_AT, reach, wave } from "@/lib/bootWave";
 
-const LENGTH_MS = 5000;
+// SYRAX wakes (third design, 2026-12-20: the owner did not like the mask, it looked like a robot).
+// No face and no ring: a voice. About four seconds:
+//   0.0  black; a point of light in the centre
+//   0.1  the point opens into one thin line across the screen
+//   0.65 the line speaks: two syllables of a waveform
+//   2.0  it falls silent and draws in
+//   2.15 the name comes into focus above the line, then the tagline below it
+//   4.0  a soft fade into the interface
+// Sound is synthesized (Web Audio, no files) and plays only when the browser allows it. Reduced motion: the name
+// over the line, still. Any key or click skips.
+
 const NAME = "SYRAX";
-const GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&*+<>/";
-
-// the sigil, in a 200 x 240 box: outline, crown, brow, ridge, cheeks, jaw lines (drawn in this order)
-const LINES = [
-  "M100 10 L160 40 L178 110 L160 170 L128 222 L100 232 L72 222 L40 170 L22 110 L40 40 Z",
-  "M70 30 L100 50 L130 30",
-  "M100 50 L100 78",
-  "M48 96 L100 80 L152 96",
-  "M40 170 L80 158 L100 176 L120 158 L160 170",
-  "M100 176 L100 232",
-  "M76 194 L124 194",
-  "M84 207 L116 207",
-  "M22 110 L52 128",
-  "M178 110 L148 128",
+const LAYERS = [
+  { alpha: 0.22, gain: 1.25, width: 1 },
+  { alpha: 0.45, gain: 0.8, width: 1 },
+  { alpha: 1, gain: 1, width: 1.6 },
 ];
-const EYES = ["M56 110 L93 117 L90 127 L60 122 Z", "M144 110 L107 117 L110 127 L140 122 Z"];
 
-/** Sweep, ticks while it draws, the hit when the eyes ignite. Silent when audio is not allowed yet. */
+/** A low breath under the line, two soft voiced tones, a quiet chord when the name appears. */
 function bootAudio(): { stop: () => void } {
   const w = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
   const AC = w.AudioContext || w.webkitAudioContext;
@@ -47,7 +37,7 @@ function bootAudio(): { stop: () => void } {
     if (ac.state !== "running") return;
     const t0 = ac.currentTime + 0.02;
     const out = ac.createGain();
-    out.gain.value = 0.22;
+    out.gain.value = 0.18;
     out.connect(ac.destination);
     const tone = (type: OscillatorType, f0: number, f1: number, start: number, dur: number, peak: number) => {
       const o = ac.createOscillator();
@@ -56,65 +46,114 @@ function bootAudio(): { stop: () => void } {
       o.frequency.setValueAtTime(f0, t0 + start);
       o.frequency.exponentialRampToValueAtTime(f1, t0 + start + dur);
       g.gain.setValueAtTime(0.0001, t0 + start);
-      g.gain.exponentialRampToValueAtTime(peak, t0 + start + Math.min(0.2, dur / 3));
+      g.gain.exponentialRampToValueAtTime(peak, t0 + start + Math.min(0.25, dur / 3));
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
       o.connect(g);
       g.connect(out);
       o.start(t0 + start);
       o.stop(t0 + start + dur + 0.05);
     };
-    tone("sine", 900, 2400, 0, 0.35, 0.05); // the scan line
-    tone("sine", 38, 46, 0.3, 4.4, 0.4); // a drone under the drawing
-    LINES.forEach((_, i) => tone("square", 1800 - i * 60, 1700 - i * 60, 0.45 + i * 0.19, 0.04, 0.035)); // each line lands
-    tone("sine", 140, 34, 2.4, 1.3, 1.0); // the hit
-    tone("sawtooth", 220, 110, 2.4, 0.5, 0.07); // its edge
-    tone("square", 300, 60, 2.7, 0.25, 0.04); // the glitch
+    tone("sine", 52, 60, 0.1, 3.6, 0.35); // the breath
+    tone("triangle", 196, 174, 0.65, 0.55, 0.16); // "SY"
+    tone("triangle", 174, 130, 1.22, 0.85, 0.22); // "RAX"
+    tone("sine", 523, 523, NAME_AT, 1.5, 0.09); // the name: a fifth, held
+    tone("sine", 784, 784, NAME_AT + 0.05, 1.4, 0.05);
   };
   if (ac.state === "running") go();
   else ac.resume().then(go).catch(() => {});
   return { stop: () => void ac.close().catch(() => {}) };
 }
 
+/** Draws the line as it is `s` seconds into the boot. */
+function draw(canvas: HTMLCanvasElement, s: number, color: string) {
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  const g = canvas.getContext("2d");
+  if (!g) return;
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, width, height);
+  const half = (Math.min(width * 0.86, 1500) / 2) * reach(s);
+  const mid = height / 2;
+  const tall = height * 0.42;
+  if (half < 1) {
+    g.fillStyle = `rgb(${color})`;
+    g.beginPath();
+    g.arc(width / 2, mid, 1.6, 0, Math.PI * 2);
+    g.fill();
+    return;
+  }
+  g.lineJoin = "round";
+  g.shadowColor = `rgb(${color} / 0.8)`;
+  LAYERS.forEach((layer, i) => {
+    const fade = g.createLinearGradient(width / 2 - half, 0, width / 2 + half, 0);
+    fade.addColorStop(0, `rgb(${color} / 0)`);
+    fade.addColorStop(0.18, `rgb(${color} / ${layer.alpha})`);
+    fade.addColorStop(0.82, `rgb(${color} / ${layer.alpha})`);
+    fade.addColorStop(1, `rgb(${color} / 0)`);
+    g.strokeStyle = fade;
+    g.lineWidth = layer.width;
+    g.shadowBlur = i === LAYERS.length - 1 ? 14 : 0;
+    g.beginPath();
+    const steps = Math.max(48, Math.round(half / 2));
+    for (let n = 0; n <= steps; n++) {
+      const x = (n / steps) * 2 - 1;
+      const px = width / 2 + x * half;
+      const py = mid + wave(x, s, i) * layer.gain * tall;
+      if (n === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+    g.stroke();
+  });
+}
+
 export default function BootSequence({ onDone, theme = "ultron" }: { onDone: () => void; theme?: "ultron" | "jarvis" }) {
   const doneRef = useRef(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [name, setName] = useState("");
+  const [named, setNamed] = useState(false);
   const [still, setStill] = useState(false);
 
   const finish = useCallback(() => {
     if (doneRef.current) return;
     doneRef.current = true;
     setLeaving(true);
-    setTimeout(onDone, 350);
+    setTimeout(onDone, 450);
   }, [onDone]);
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    const color = getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim() || "255 0 0";
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const timers: ReturnType<typeof setTimeout>[] = [];
     if (reduced) {
-      timers.push(setTimeout(() => (setStill(true), setName(NAME)), 0));
+      timers.push(
+        setTimeout(() => {
+          setStill(true);
+          setNamed(true);
+          if (canvas) draw(canvas, BOOT_MS / 1000, color);
+        }, 0),
+      );
       timers.push(setTimeout(finish, 1200));
       return () => timers.forEach(clearTimeout);
     }
     const sound = bootAudio();
-    let tick: ReturnType<typeof setInterval> | null = null;
     const started = performance.now();
-    timers.push(
-      setTimeout(() => {
-        tick = setInterval(() => {
-          const s = (performance.now() - started) / 1000;
-          const out = NAME.split("")
-            .map((ch, i) => (s >= 3.2 + i * 0.13 ? ch : GLYPHS[Math.floor(Math.random() * GLYPHS.length)]))
-            .join("");
-          setName(out);
-          if (out === NAME && tick) clearInterval(tick);
-        }, 45);
-      }, 3000),
-    );
-    timers.push(setTimeout(finish, LENGTH_MS));
+    let frame = 0;
+    const step = () => {
+      if (canvas) draw(canvas, (performance.now() - started) / 1000, color);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    timers.push(setTimeout(() => setNamed(true), NAME_AT * 1000));
+    timers.push(setTimeout(finish, BOOT_MS));
     return () => {
       timers.forEach(clearTimeout);
-      if (tick) clearInterval(tick);
+      cancelAnimationFrame(frame);
       sound.stop();
     };
   }, [finish]);
@@ -128,25 +167,14 @@ export default function BootSequence({ onDone, theme = "ultron" }: { onDone: () 
   const tagline = theme === "jarvis" ? "AT YOUR SERVICE" : "AWAKE";
   return (
     <div className={`boot${leaving ? " leaving" : ""}${still ? " still" : ""}`} onClick={finish} role="presentation">
-      <div className="boot-scan" aria-hidden="true" />
-      <svg className="boot-sigil" viewBox="0 0 200 240" aria-hidden="true">
-        <g className="boot-sigil-lines">
-          {LINES.map((d, i) => (
-            <path key={d} d={d} pathLength={1} className="boot-stroke" style={{ animationDelay: `${0.4 + i * 0.19}s` }} />
-          ))}
-        </g>
-        <g className="boot-eyes-slits">
-          {EYES.map((d) => (
-            <path key={d} d={d} className="boot-eye" />
-          ))}
-        </g>
-      </svg>
-      <div className="boot-flash" aria-hidden="true" />
-      {name && (
-        <div className="boot-reveal" aria-label="SYRAX">
-          <div className="boot-name">{name}</div>
-          {name === NAME && <div className="boot-tagline">{tagline}</div>}
-        </div>
+      <canvas ref={canvasRef} className="boot-wave" aria-hidden="true" />
+      {named && (
+        <>
+          <div className="boot-name" aria-label="SYRAX">
+            {NAME}
+          </div>
+          <div className="boot-tagline">{tagline}</div>
+        </>
       )}
       <div className="boot-skip">click or press any key to skip</div>
     </div>

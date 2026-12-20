@@ -20,6 +20,14 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-20, afternoon: a third boot animation
+
+- **The boot no longer shows a face:** the owner did not like the angular mask (it looked like a robot). SYRAX now
+  wakes as a voice: a point of light opens into one thin line, the line speaks two syllables as a waveform, falls
+  silent, and comes to rest under the name. About four seconds (it was five), a soft fade instead of a hard cut, and
+  a quieter sound. Reduced motion shows the name over the line, still. The timing is plain numbers in
+  `frontend/lib/bootWave.ts` and has tests.
+
 ### 2026-12-20, afternoon: the owner's own notes, GitHub notifications, Bengali search
 
 - **SYRAX searches the owner's own notes** (new `notes.py`, tool `notes`): the owner names a folder once ("use
