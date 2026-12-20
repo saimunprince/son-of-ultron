@@ -64,6 +64,7 @@ STATIC: Dict[str, str] = {
     "feeds": EXTERNAL_READ, "calendar": EXTERNAL_READ, "mail": EXTERNAL_WRITE,
     "app_usage": WRITE,  # usage.py: reading the totals is READ_ONLY (classify); pause, resume and forget are the human's only
     "guide": EXTERNAL_READ,  # imported how-to documents (guides.py); import, enable, hold and remove are the human's only
+    "notes": WRITE,  # notes.py: search, read and list are READ_ONLY (classify); the tool is the human's only (decide)
     # polymorphic tools: the static entry is their ceiling; classify() refines per call
     "str_replace_editor": WRITE, "skill_create": WRITE, "python_execute": SYSTEM, "desktop": SYSTEM,
 }
@@ -559,6 +560,11 @@ def _classify(name: str, args: Any) -> Decision:
             return Decision(name, WRITE, {"pause": "pauses the app usage counting", "resume": "resumes the app usage counting",
                                           "forget": "erases all app usage totals"}[action], [])
         return Decision(name, READ_ONLY, "reads the app usage totals", [])
+    if name == "notes":
+        action = str(a.get("action") or "")
+        if action in ("add", "remove"):  # a standing choice of what later requests may read: no targets, notes.py checks the folder
+            return Decision(name, WRITE, f"{'adds' if action == 'add' else 'removes'} the notes folder {str(a.get('path') or '?')[:80]}", [])
+        return Decision(name, READ_ONLY, "lists the notes folders" if action == "list" else "reads the human's notes", [])
     if name == "feeds":
         action = str(a.get("action") or "")
         if action == "list":
@@ -1095,6 +1101,9 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
     if kind in ("autonomous", "eval") and decision.tool == "guide" and decision.level != READ_ONLY:
         # a guide is a stranger's advice that later tasks will read: only the human adds, enables or removes one
         return Verdict("refuse", None, "only the human imports, enables or removes a guide; SYRAX's own work may list and read them")
+    if kind in ("autonomous", "eval") and decision.tool == "notes":
+        # the notes are the human's private writing: read when the human asks, never for a task SYRAX gave itself
+        return Verdict("refuse", None, "the human's notes are read only for a request of the human; SYRAX's own work does not open them")
     if kind in ("autonomous", "eval") and decision.tool == "app_usage" and decision.level != READ_ONLY:
         return Verdict("refuse", None, "only the human pauses, resumes or erases the app usage totals; SYRAX's own work may read them")
     if kind in ("autonomous", "eval") and decision.tool == "background":
