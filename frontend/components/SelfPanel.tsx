@@ -28,6 +28,15 @@ export default function SelfPanel({ model, onRefresh, onClose }: Props) {
 
   const statuses = model ? Object.entries(model.tasks_by_status) : [];
   const mem = model?.runtime.memory_mb;
+  const memory = model?.memory;
+  const goals = model?.goals;
+  const net = model?.runtime.network;
+  const disk = model?.runtime.disk_gb;
+  const counted = (o: Record<string, number> | undefined) =>
+    Object.entries(o ?? {})
+      .filter(([, n]) => n > 0)
+      .map(([k, n]) => `${k} ${n}`)
+      .join(" · ");
 
   return (
     <div className="brain-backdrop" onClick={onClose}>
@@ -56,6 +65,51 @@ export default function SelfPanel({ model, onRefresh, onClose }: Props) {
                 {model.runtime.quiet_hours?.window ? ` · quiet ${model.runtime.quiet_hours.window[0]}:00-${model.runtime.quiet_hours.window[1]}:00${model.runtime.quiet_hours.active ? " (now)" : ""}` : ""}
                 {model.runtime.pressure ? ` · PAUSED: ${model.runtime.pressure}` : " · resources ok"}
               </p>
+            </section>
+            <section>
+              <h4>SYSTEM (measured)</h4>
+              <p>
+                network{" "}
+                {net == null ? "not reported" : net.online === true ? "online" : net.online === false ? "offline" : "unknown"}
+                {net?.checked ? ` (${ago(net.checked)})` : ""}
+                {" · "}disk {disk ? `${disk.free} GB free of ${disk.total} GB` : "?"}
+                {" · "}RAM {mem?.available_mb != null && mem.total_mb != null ? `${mem.available_mb} MB free of ${mem.total_mb} MB` : "?"}
+              </p>
+              {net && net.online !== true && <p className="self-dim">{net.how}</p>}
+              <p className={goals && goals.counts.BLOCKED > 0 ? "self-warn" : "self-dim"}>
+                objectives: {goals ? counted(goals.counts) || "none" : "not reported"}
+              </p>
+              {goals?.blocked.slice(0, 3).map((g) => (
+                <p key={g.id} className="self-dim">
+                  <span className="self-kind">BLOCKED</span> #{g.id} {g.goal.slice(0, 90)} · {g.blocked_by ?? "the journal gives no reason"}
+                </p>
+              ))}
+              {goals?.open.filter((g) => g.blocked_by).slice(0, 3).map((g) => (
+                <p key={g.id} className="self-dim">
+                  <span className="self-kind">{g.status}</span> #{g.id} {g.goal.slice(0, 90)} · {g.blocked_by}
+                </p>
+              ))}
+            </section>
+            <section>
+              <h4>MEMORY (counted from the journal)</h4>
+              {!memory ? (
+                <p className="self-dim">not reported</p>
+              ) : memory.total === 0 ? (
+                <p className="self-dim">nothing stored yet</p>
+              ) : (
+                <>
+                  <p>
+                    {memory.total} stored · {counted(memory.by_status) || "no status"}
+                  </p>
+                  <p className="self-dim">
+                    by type: {counted(memory.by_type) || "none"} · by source: {counted(memory.by_kind) || "none"}
+                  </p>
+                  <p className={memory.by_status.DISPUTED > 0 ? "self-warn" : "self-dim"}>
+                    {memory.never_used} never read back · {memory.unused.count} unused for {memory.unused.days} days
+                    {memory.by_status.DISPUTED > 0 ? ` · ${memory.by_status.DISPUTED} disputed, waiting to be settled` : ""}
+                  </p>
+                </>
+              )}
             </section>
             <section>
               <h4>TASKS</h4>

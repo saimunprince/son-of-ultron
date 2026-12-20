@@ -169,7 +169,32 @@ export interface SelfModelSummary {
     battery?: ResourceSnapshot["battery"];
     quiet_hours?: ResourceSnapshot["quiet_hours"];
     pressure?: string | null;
+    disk_gb?: { total: number; free: number };
+    /** measured: true, false, or null when it could not be measured */
+    network?: { online: boolean | null; checked: number | null; how: string };
   };
+  /** counted from the knowledge rows; no fact's text */
+  memory?: {
+    total: number;
+    by_status: Record<string, number>;
+    by_kind: Record<string, number>;
+    by_type: Record<string, number>;
+    never_used: number;
+    unused: { days: number; count: number };
+  };
+  goals?: { counts: Record<string, number>; open: SelfGoal[]; blocked: SelfGoal[] };
+}
+
+export interface SelfGoal {
+  id: number;
+  goal: string;
+  status: string;
+  priority: number;
+  attempts: number;
+  check: string | null;
+  /** what the journal says holds it; null when it gives no reason */
+  blocked_by: string | null;
+  updated: number;
 }
 
 export type ObjectiveStatus = "OPEN" | "ACTIVE" | "DONE" | "BLOCKED" | "DROPPED";

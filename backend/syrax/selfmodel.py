@@ -47,7 +47,10 @@ PRINCIPLES = [
     "The UI observes; the core is the brain.",
     "Don't announce your evolution. Demonstrate it. Don't claim power. Prove capability. Let the evidence speak.",
 ]
-SECTIONS = ("summary", "identity", "structure", "runtime", "behavior", "capabilities", "performance", "weaknesses", "proposals", "brains", "changes", "all")
+SECTIONS = ("summary", "identity", "structure", "runtime", "behavior", "capabilities", "performance", "weaknesses", "proposals", "brains", "changes",
+            "memory", "goals", "all")
+MEMORY_UNUSED_DAYS = 30.0
+GOALS_LISTED = 8
 CHANGES_DAYS = 7
 CHANGES_MAX = 80
 _PROCESS_STARTED = time.time()
@@ -212,7 +215,56 @@ class SelfModel:
             "pressure": resources.pressure(res),
             "gpu": _gpu(),
             "journal": {"path": str(self.journal.path), "bytes": journal_size},
+            "network": network(),
             "brains": brains,
+            "running_task": running,
+        }
+
+    # ——— memory and goals (journal; 2026-12-20) ———
+
+    def memory(self, unused_days: float = MEMORY_UNUSED_DAYS) -> dict:
+        """What SYRAX remembers, counted from the knowledge rows: how many by memory type and kind, how many ACTIVE,
+        DISPUTED and SUPERSEDED, how many never read back and how many unused for `unused_days`. No fact's text."""
+        return self.journal.knowledge_stats(unused_days)
+
+    def goals(self) -> dict:
+        """The objectives by status, the open and blocked ones with what holds each, and the running task. What blocks
+        one is what the journal says: an unmet dependency for an open objective; for a blocked one the lesson of its
+        last attempt, else its next action. None when the journal gives no reason."""
+        counts = self.journal.objective_counts()
+        by_id = {o["id"]: o for o in self.journal.objectives(limit=500, status=["OPEN", "ACTIVE", "BLOCKED"])}
+
+        def waits_on(o: dict) -> List[int]:
+            out = []
+            for d in o.get("dependencies") or []:
+                dep = by_id.get(d) or self.journal.objective(d)
+                if dep is not None and dep["status"] != "DONE":
+                    out.append(d)
+            return out
+
+        def row(o: dict) -> dict:
+            deps = waits_on(o)
+            lesson = str((o.get("progress") or {}).get("lesson") or "").strip()
+            if deps:
+                why: Optional[str] = "waits for objective " + ", ".join(f"#{d}" for d in deps)
+            elif o["status"] == "BLOCKED":
+                why = (lesson or str(o.get("next_action") or "").strip() or None)
+            else:
+                why = None
+            return {"id": o["id"], "goal": str(o["goal"])[:160], "status": o["status"], "priority": o["priority"], "attempts": o["attempts"],
+                    "check": (o.get("check_spec") or {}).get("kind"), "blocked_by": why[:240] if why else None, "updated": o["updated"]}
+
+        live = sorted(by_id.values(), key=lambda o: (o["priority"], -o["updated"]))
+        running = None
+        if self.running_provider is not None:
+            try:
+                running = self.running_provider()
+            except Exception:
+                running = None
+        return {
+            "counts": counts,
+            "open": [row(o) for o in live if o["status"] in ("OPEN", "ACTIVE")][:GOALS_LISTED],
+            "blocked": [row(o) for o in sorted((o for o in live if o["status"] == "BLOCKED"), key=lambda o: -o["updated"])][:GOALS_LISTED],
             "running_task": running,
         }
 
@@ -495,6 +547,10 @@ class SelfModel:
             return {"behavior": self.behavior()}
         if section == "capabilities":
             return {"capabilities": self.capabilities()}
+        if section == "memory":
+            return {"memory": self.memory()}
+        if section == "goals":
+            return {"goals": self.goals()}
         if section == "weaknesses":
             return {"weaknesses": self.weaknesses()}
         if section == "performance":
@@ -533,7 +589,11 @@ class SelfModel:
                 ],
                 "weaknesses": [w for w in weak if w["kind"] != "known_limitation"],
                 "known_limitations": len([w for w in weak if w["kind"] == "known_limitation"]),
-                "runtime": {"cpu": runtime["cpu"], "memory_mb": runtime["memory_mb"], "brains": runtime["brains"]},
+                "runtime": {"cpu": runtime["cpu"], "memory_mb": runtime["memory_mb"], "brains": runtime["brains"],
+                            "disk_gb": runtime["disk_gb"], "battery": runtime["battery"], "quiet_hours": runtime["quiet_hours"],
+                            "pressure": runtime["pressure"], "network": runtime["network"]},
+                "memory": self.memory(),
+                "goals": {k: v for k, v in self.goals().items() if k != "running_task"},
             }
         return {
             "generated": time.time(),
@@ -545,6 +605,61 @@ class SelfModel:
             "performance": self.performance(),
             "weaknesses": weak,
         }
+
+
+# ——— network (measured; 2026-12-20) ———
+# Whether this computer reaches the internet, measured: the name of a public host is resolved and checked by the same
+# rule every fetch of SYRAX's obeys (netsafe.check_public: public addresses only), then one TCP connection to it is
+# opened and closed. Nothing is sent. `online` is True, False (the name does not resolve, or no connection in time) or
+# None when it could not be measured (switched off with SYRAX_NET_CHECK=0, or the connection was not permitted, as in a
+# confined test run). The reading is kept NETWORK_TTL_S so a panel refresh does not open a connection each time.
+NETWORK_HOSTS = ("https://example.com/", "https://www.wikipedia.org/")
+NETWORK_TTL_S = 120.0
+NETWORK_TIMEOUT_S = 2.0
+_network: Dict[str, Any] = {}
+
+
+def _reach(url: str) -> Optional[bool]:
+    import socket
+    from urllib.parse import urlsplit
+
+    from syrax import netsafe
+
+    try:
+        netsafe.check_public(url)
+    except netsafe.Refused as e:
+        return False if "could not be resolved" in str(e) else None  # a private answer is no measurement of the internet
+    try:
+        with socket.create_connection((urlsplit(url).hostname, 443), timeout=NETWORK_TIMEOUT_S):
+            return True
+    except PermissionError:
+        return None
+    except OSError:
+        return False
+
+
+def network(now: Optional[float] = None, reach: Optional[Any] = None) -> dict:
+    """{"online": True | False | None, "checked": when, "how": what was tried}; `reach` (tests) answers for a URL."""
+    now = time.time() if now is None else now
+    if reach is None and os.getenv("SYRAX_NET_CHECK", "1") == "0":
+        return {"online": None, "checked": None, "how": "not measured (SYRAX_NET_CHECK=0)"}
+    if reach is None and _network and now - _network["checked"] < NETWORK_TTL_S:
+        return dict(_network)
+    seen = []
+    for url in NETWORK_HOSTS:
+        try:
+            seen.append((reach or _reach)(url))
+        except Exception:
+            seen.append(None)
+        if seen[-1]:
+            break
+    online = True if any(s is True for s in seen) else False if all(s is False for s in seen) else None
+    out = {"online": online, "checked": now,
+           "how": f"a connection to {len(seen)} public host(s): " + ("reached" if online else "none reached" if online is False else "could not be measured")}
+    if reach is None:
+        _network.clear()
+        _network.update(out)
+    return out
 
 
 def _implementation_of(tool: str) -> str:
@@ -609,6 +724,8 @@ class SelfInspectTool(BaseTool):
         "you can do, what failed, or what to improve. Never guess these; call this. "
         "section=changes lists what changed in you over the last 7 days (new abilities and fixes, by date): use it "
         "for 'what is new', 'what did you learn', 'what can you do now that you could not before'. "
+        "section=memory counts what you remember (by type, disputed, superseded, unused); section=goals lists your "
+        "objectives by status and what blocks each. "
         "Pass task_id to read one journaled task (goal, status, events, checkpoints, objective); "
         "never query the journal database directly."
     )

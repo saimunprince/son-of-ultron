@@ -299,6 +299,31 @@ def smooth_requests(c, t0, t1) -> Value:
     return v, f"{smooth} of {len(ends)} requests" + (f"; {costs}" if costs else "")
 
 
+def human_corrections(c, t0, t1) -> Value:
+    """2026-12-20: how often the human had to put SYRAX right. Two kinds, both from the journal: a memory the human
+    rewrote (knowledge.updated that keeps `previous`: memory.correct), and a request the human disputed or undid (the
+    next request was a dispute of it by claims.is_dispute, or called `undo` within UNDO_WITHIN_S; the same two signs
+    smooth_requests counts against a request). Stopping a task, answering a question and granting a permission are
+    human_interventions, not corrections."""
+    from syrax.claims import is_dispute
+
+    memory = _one(c, "SELECT COUNT(*) FROM events WHERE type='knowledge.updated' AND json_extract(payload,'$.previous') IS NOT NULL "
+                     "AND ts>=? AND ts<?", t0, t1)
+    rows = c.execute("SELECT task_id, goal, created, updated FROM tasks WHERE kind='conversation' "
+                     "AND status IN ('SUCCESS','PARTIAL','FAILED','CANCELLED','BLOCKED','INTERRUPTED') ORDER BY created").fetchall()
+    disputed = undone = 0
+    for i, r in enumerate(rows[:-1]):
+        if not t0 <= r[3] < t1:
+            continue
+        nxt = rows[i + 1]
+        if is_dispute(nxt[1]):
+            disputed += 1
+        elif nxt[2] - r[3] <= UNDO_WITHIN_S and c.execute(
+                "SELECT 1 FROM events WHERE task_id=? AND type='tool.started' AND json_extract(payload,'$.name')='undo' LIMIT 1", (nxt[0],)).fetchone():
+            undone += 1
+    return float(memory + disputed + undone), f"{memory} memories rewritten, {disputed} requests disputed, {undone} undone"
+
+
 def live_tree_edits(c, t0, t1) -> Value:
     """Edits SYRAX's own (autonomous) tasks made in the running tree instead of
     an isolated worktree (M1). code.changed of an isolated task says so."""
@@ -416,6 +441,7 @@ METRICS: List[Metric] = [
     Metric("review_rejections", "Evolution", "Changes a second brain rejected", "-", "count", "review.completed with approve false.", review_rejections),
     Metric("experiments", "Evolution", "Experiments run", "higher", "count", "Rows in the experiments table: baseline against candidate, verdict computed from numbers.", experiments_run),
     Metric("human_interventions", "Evolution", "Human interventions", "lower", "count", "Times a person had to step in: ask events (SYRAX asked a question), permission.authorized with authorized_by human, objective.* events whose note a human wrote (\"human: ...\", a dismissal), and task.cancelled by a human (aborted, removed from the queue or dismissed).", human_interventions),
+    Metric("human_corrections", "Evolution", "Times the human put SYRAX right", "lower", "count", "knowledge.updated events that keep `previous` (the human rewrote a memory), plus the human's requests that ended in the window and whose next request disputed them or called undo within 10 minutes.", human_corrections),
     Metric("smooth_requests", "Evolution", "The human's requests that cost them nothing more", "higher", "%", "Conversation tasks that ended in the window SUCCESS, with no question asked, no permission prompted or refused, and not disputed or undone by the next request (an undo within 10 minutes), out of all that ended: what SYRAX costs the human, not only whether its tasks pass (direction 298).", smooth_requests),
     Metric("human_commits", "Evolution", "Commits a person made", "-", "%", "Commits in the repository in the window by any author but SYRAX, out of all commits (git log): how much of the change still comes from people.", human_commit_share),
     Metric("knowledge_stored", "Memory", "Conclusions stored", "-", "count", "knowledge.stored events (verified conclusions with sources).", _count_events("knowledge.stored")),

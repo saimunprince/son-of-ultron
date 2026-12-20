@@ -1857,6 +1857,36 @@ class Journal:
             rows = self._db.execute(sql, params).fetchall()
         return [self._knowledge_dict(r) for r in rows]
 
+    def knowledge_stats(self, unused_days: float = 30.0, now: Optional[float] = None) -> dict:
+        """Counts over the knowledge rows for the self-model's memory section (2026-12-20): by status, and for the
+        rows in use (not SUPERSEDED) by kind and by memory type, how many were never read back, and how many were not
+        used for `unused_days` (last use, or creation for a row never used). Counted, never estimated."""
+        now = _now() if now is None else now
+        with self._lock:
+            rows = self._db.execute("SELECT kind, tags, status, created, last_used, uses FROM knowledge").fetchall()
+        by_status = {s: 0 for s in ("ACTIVE", "DISPUTED", "SUPERSEDED")}
+        by_kind: Dict[str, int] = {}
+        by_type: Dict[str, int] = {}
+        never = unused = 0
+        cut = now - unused_days * 86400
+        for r in rows:
+            by_status[r["status"]] = by_status.get(r["status"], 0) + 1
+            if r["status"] == "SUPERSEDED":
+                continue
+            by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
+            t = _memory_type(_loads(r["tags"], []))
+            by_type[t] = by_type.get(t, 0) + 1
+            never += not r["uses"]
+            unused += (r["last_used"] or r["created"]) < cut
+        return {"total": len(rows), "by_status": by_status, "by_kind": dict(sorted(by_kind.items())),
+                "by_type": dict(sorted(by_type.items())), "never_used": never,
+                "unused": {"days": unused_days, "count": unused}}
+
+    def objective_counts(self) -> Dict[str, int]:
+        with self._lock:
+            rows = self._db.execute("SELECT status, COUNT(*) FROM objectives GROUP BY status").fetchall()
+        return {**{s: 0 for s in OBJECTIVE_STATUSES}, **{r[0]: int(r[1]) for r in rows}}
+
     def knowledge_of_kind(self, kinds, limit: int = 2000) -> List[dict]:
         """Rows of the given kinds (e.g. ("conclusion", "web")), oldest first, with their sources and status, SUPERSEDED
         ones included: the memory export (the record) and consolidate (which skips them itself)."""

@@ -20,6 +20,22 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-20: the self-model says what it remembers, what it is after, and whether it is online
+
+No new engine: five gaps in what already exists (`selfmodel.py`, `rise.py`, the SELF panel), each checked first.
+
+- **`memory` section.** Counted from the knowledge rows: how many by type and source, ACTIVE / DISPUTED /
+  SUPERSEDED, never read back, unused for 30 days. Counts only, no fact's text. Before: one total.
+- **`goals` section.** Objectives by status, the open and blocked ones with what holds each (an unmet dependency, or
+  the lesson of the last attempt), and the running task. When the journal gives no reason, none is shown.
+- **`runtime.network`, measured.** A public host's name is checked by the rule every fetch obeys (public addresses
+  only) and one connection is opened and closed; online yes / no, or null when it could not be measured. Kept 2
+  minutes. `SYRAX_NET_CHECK=0` turns it off.
+- **Ledger: times the human put SYRAX right.** Memories the human rewrote, and requests they disputed or undid.
+- **SELF panel: SYSTEM and MEMORY blocks** drawn from those sections; a missing value shows as "not reported" or "?".
+- Tests: `test_self_gaps.py` (9). The full snapshot (`all`) keeps its shape; `guard.py`, `permissions.py`, the gate
+  and the existing tests are unchanged.
+
 ### 2026-12-16, 07:00: the owner's name stays on this computer
 
 - **A cloud brain no longer receives the owner's name.** The owner lists their names (first name, full name, an email
