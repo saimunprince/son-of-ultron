@@ -4,11 +4,11 @@ The short, current page: where SYRAX stands now, what was done, what is next. Up
 Detail lives in [docs/AUDIT_2026-10-28.md](docs/AUDIT_2026-10-28.md) (findings and the open list), the commit
 messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
-## Now (2026-12-15, +0600)
+## Now (2026-12-20, +0600)
 
 - **Quality:** run #63, 88.6 % of 70 cases (2026-12-15).
-- **Connectors (12-15):** news feeds work now; the calendar and mail are built and wait for the owner's files in the
-  secrets folder (see Done).
+- **Connectors:** news feeds and the notes search work now; the calendar, mail and GitHub notifications are built
+  and wait for the owner's files in the secrets folder (see Done).
 - **Stage:** a full audit ran on 12-15 (security, reliability, code and tests, and a comparison with current agent
   systems). Its fixes are gated GREEN and merged in five rounds (see Done, 2026-12-15); what is left is in Known limits.
 - **Live SYRAX:** runs on `main` as a login service, browser UI only, autonomy level 5, emergency stop off. It restarts
@@ -19,6 +19,26 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-20, afternoon: the owner's own notes, GitHub notifications, Bengali search
+
+- **SYRAX searches the owner's own notes** (new `notes.py`, tool `notes`): the owner names a folder once ("use
+  ~/Documents/Notes as my notes"); a question such as "what did I write about the router setup?" is answered from the
+  Markdown and text files below it, with the file and the line. Passages are ranked by words and, with the local
+  model, by meaning: "tax id of my customer" found the note that says "VAT number" (seen live on a test folder).
+  The index stays in memory, nothing is copied or written; only a request of the owner reads the notes, SYRAX's own
+  work never does. Hidden folders, links, files named after passwords and the secrets folder are never read.
+  `SYRAX_NOTES=0` switches it off.
+- **GitHub notifications, read-only** (new `ghinbox.py`, tool `github_inbox`): review requests, mentions and
+  assignments first, and one line in the daily briefing. The token goes to api.github.com only and nothing is marked
+  as read. **To switch it on (owner):** a classic token with the `notifications` scope, alone in `github.token` in
+  the secrets folder, then restart. Proven with tests; not yet against GitHub (it needs the owner's token).
+- **A Bengali query finds things now:** the search over past conversations cut a Bengali word at every vowel sign
+  and then found nothing. A word now keeps its vowel signs, in the notes search too.
+- **"Follow hacker news"** adds its feed by name.
+- **Looked at and not built** (from the OpenUltron comparison): a remembered "always allow" (SYRAX asks only before
+  what cannot be undone, and that should be asked every time), a journal hash chain and skills proposed from repeated
+  work (both already exist), Drive/Notion sync, WhatsApp (needs a new unofficial dependency: the owner's decision).
 
 ### 2026-12-20: the self-model says what it remembers, what it is after, and whether it is online
 
@@ -1729,6 +1749,8 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Step limit:** 20 steps (30 for SYRAX's own code); raise it for long projects if the owner agrees.
   - **Review the protected files:** `agent.py` and `brains.py` were changed on 10-30 and 10-31 under "sob koro",
     before the mission named them protected (later changes were approved).
+  - **Notes:** tell SYRAX which folder holds your notes ("use <folder> as my notes").
+  - **GitHub notifications:** a classic token with the `notifications` scope in `github.token` (secrets folder).
   - **Offline Bengali speech:** `SYRAX_WHISPER_MODEL=small`, a 460 MB download.
   - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
