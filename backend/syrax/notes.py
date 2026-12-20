@@ -247,8 +247,17 @@ def forget_index() -> None:
 
 # ——— search ———
 
+# Live 2026-12-20: "tax id of my customer" also brought back a note that only shared the word "my". Words that say
+# nothing about the subject are left out of the word search (unless the query has no other word).
+COMMON = frozenset("a an and are as at be by did do does for from had has have how in is it its me my of on or our that the their "
+                   "them there these this to was we were what when where which who why with you your about any can find get "
+                   "note notes write wrote written saved".split())
+
+
 def _match(query: str) -> str:
-    return " OR ".join('"' + w + '"' for w in words(query))
+    found = words(query, 24)
+    telling = [w for w in found if w.lower() not in COMMON][:12]
+    return " OR ".join('"' + w + '"' for w in (telling or found[:12]))
 
 
 def _snippet(body: str, query: str) -> str:

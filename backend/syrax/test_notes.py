@@ -93,6 +93,9 @@ def test_search_names_file_line_and_heading(vault):
     assert notes.search([str(vault)], "hunter2")["hits"] == []  # passwords.md is never indexed
     assert notes.search([str(vault)], 'router" OR body:x NEAR(')["hits"]  # no operator reaches FTS5
     assert notes.search([str(vault)], "!!!")["hits"] == []
+    # words that say nothing about the subject do not pull a note in; alone, they are still searched
+    assert [h["file"] for h in notes.search([str(vault)], "what is the VAT number of the client")["hits"]] == ["Vault/work.txt"]
+    assert notes._match("the of") == '"the" OR "of"' and notes.search([str(vault)], "the")["hits"]
 
 
 def test_the_index_follows_the_files(vault):
