@@ -59,6 +59,12 @@ def compose(journal: Journal, since: Optional[float] = None, now: Optional[float
     except Exception:
         pass
     try:
+        from syrax import ghinbox
+
+        lines.extend(ghinbox.briefing_lines(journal, now))
+    except Exception:
+        pass
+    try:
         from syrax import usage
 
         lines.extend(usage.briefing_lines(journal, now))

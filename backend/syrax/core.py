@@ -366,9 +366,10 @@ class Core:
         # connectors (2026-12-15): feeds always; calendar and mail are tools only once the owner has put their
         # files in the secrets folder, so a brain is never offered a tool that can only answer "not set up"
         # browser_page (2026-12-15): a web page as text with numbered elements, on SYRAX's own browser (axtree.py)
-        from syrax import axtree, calendar_ics, feeds, guides, mail, notes, usage
+        from syrax import axtree, calendar_ics, feeds, ghinbox, guides, mail, notes, usage
 
         for present, make in ((True, feeds.FeedsTool), (calendar_ics.enabled(), calendar_ics.CalendarTool), (mail.enabled(), mail.MailTool),
+                              (ghinbox.enabled(), ghinbox.GithubInboxTool),
                               (os.getenv("SYRAX_BROWSER_PAGE", "1") != "0", axtree.BrowserPageTool),
                               (os.getenv("SYRAX_GUIDES", "1") != "0", guides.GuideTool),
                               (usage.enabled(), usage.AppUsageTool),

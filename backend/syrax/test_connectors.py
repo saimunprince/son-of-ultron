@@ -89,6 +89,15 @@ def test_a_feed_is_followed_read_once_and_only_new_stories_are_reported(tmp_path
     assert feeds.unfollow(j, "daily news") and not feeds.followed(j) and not feeds.unfollow(j, "daily news")
 
 
+def test_a_known_source_is_followed_by_its_name(tmp_path):
+    j = Journal(tmp_path / "j.db")
+    asked = []
+    f = feeds.follow(j, " Hacker  News ", fetch=lambda u: asked.append(u) or RSS)
+    assert asked == ["https://news.ycombinator.com/rss"] and (f["name"], f["url"]) == ("Hacker News", asked[0])
+    with pytest.raises(ValueError):
+        feeds.follow(j, "hn", fetch=lambda u: RSS)  # already followed
+
+
 def test_the_feeds_tool_marks_what_it_reads_and_a_broken_feed_does_not_stop_the_rest(tmp_path):
     j = Journal(tmp_path / "j.db")
     pages = {"https://a.example/rss": RSS, "https://b.example/rss": ATOM}

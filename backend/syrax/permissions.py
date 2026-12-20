@@ -62,6 +62,7 @@ STATIC: Dict[str, str] = {
     "research": EXTERNAL_READ, "github_search": EXTERNAL_READ, "paper_search": EXTERNAL_READ, "browser_screenshot": EXTERNAL_READ, "browser_exec": EXTERNAL_READ,
     # connectors (2026-12-15): feeds and calendar read public or owner-given addresses; mail's ceiling is its send
     "feeds": EXTERNAL_READ, "calendar": EXTERNAL_READ, "mail": EXTERNAL_WRITE,
+    "github_inbox": EXTERNAL_READ,  # ghinbox.py: GET requests to api.github.com only, with the owner's token
     "app_usage": WRITE,  # usage.py: reading the totals is READ_ONLY (classify); pause, resume and forget are the human's only
     "guide": EXTERNAL_READ,  # imported how-to documents (guides.py); import, enable, hold and remove are the human's only
     "notes": WRITE,  # notes.py: search, read and list are READ_ONLY (classify); the tool is the human's only (decide)

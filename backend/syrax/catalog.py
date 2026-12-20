@@ -233,6 +233,10 @@ CATALOG: List[Feature] = [
     Feature("app_usage", "App usage (screen time per program)", "Computer control", HAVE, "'How long was I in the editor today?'",
             "usage.py: the program in front every 30 s while the human is active; seconds per program per day, no titles",
             risk="READ_ONLY", seen_in="OpenUltron"),
+    Feature("github_inbox", "GitHub notifications", "Communication", HAVE, "'Anything on GitHub for me?': review requests, mentions, one briefing line.",
+            "ghinbox.py: read-only (GET to api.github.com only, no redirect); a tool once the owner's token is in the secrets folder",
+            risk="EXTERNAL_READ", needs="the owner's file in the secrets folder (github.token, a classic token with the notifications scope)",
+            seen_in="OpenUltron"),
     Feature("notes_search", "Search the human's own notes", "Memory", HAVE, "'What did I write about the router setup?'",
             "notes.py: folders of Markdown or text files the human chose; passages ranked by words (FTS5) and by meaning (local model); "
             "file and line in every answer; the index stays in memory",

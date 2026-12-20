@@ -36,6 +36,8 @@ MAX_ITEMS = 5
 _TAG = re.compile(r"<[^>]+>")
 _NAME = re.compile(r"[^\w .&'-]+", re.UNICODE)
 Fetch = Callable[[str], str]
+# 2026-12-20: sources people ask for by name; their feed address is public and needs no key
+KNOWN = {"hacker news": "https://news.ycombinator.com/rss", "hackernews": "https://news.ycombinator.com/rss", "hn": "https://news.ycombinator.com/rss"}
 
 
 def _plain(text: Any, limit: int = 160) -> str:
@@ -87,6 +89,9 @@ def followed(journal: Journal) -> List[Dict[str, str]]:
 
 def follow(journal: Journal, url: str, name: str = "", fetch: Optional[Fetch] = None) -> Dict[str, Any]:
     """Add a feed after reading it once (so a wrong address is refused now, not at night)."""
+    known = KNOWN.get(" ".join((url or "").lower().split()))
+    if known:
+        url, name = known, name or "Hacker News"
     url = netsafe.check_public(url) if fetch is None else url.strip()
     items = parse((fetch or netsafe.fetch_text)(url))
     rows = followed(journal)
@@ -148,7 +153,7 @@ async def check(journal: Journal, fetch: Optional[Fetch] = None, now: Optional[f
 class FeedsTool(BaseTool):
     name: str = "feeds"
     description: str = (
-        "News feeds (RSS/Atom) the human follows. action=add with `url` (and a short `name`), action=list, "
+        "News feeds (RSS/Atom) the human follows. action=add with `url` (and a short `name`; `url` may be just \"hacker news\"), action=list, "
         "action=remove with `name`, action=read (the newest headlines of one feed by `name`, or of all). "
         "Twice a day SYRAX reads each feed and reports only new stories (a notice and the daily briefing). "
         "Only for feed addresses; to search the news for a subject use `watch_topic` or `research`."

@@ -1482,6 +1482,12 @@ class Autonomy:
                     await calendar_ics.refresh(self.journal)  # today's agenda for the briefing, once a day
                 except Exception as e:
                     logger.warning(f"calendar refresh failed: {e}")
+                try:
+                    from syrax import ghinbox
+
+                    await ghinbox.refresh(self.journal)  # the unread GitHub notifications for the briefing, once a day
+                except Exception as e:
+                    logger.warning(f"github inbox refresh failed: {e}")
             try:
                 # the evidence copies itself once a day (verified; backup.KEEP kept), before maintenance prunes anything
                 if await asyncio.to_thread(backup.due, self.journal):
