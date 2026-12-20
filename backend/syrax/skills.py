@@ -472,7 +472,7 @@ async def _run_skill_call(tool: BaseTool, kwargs: dict, name: Optional[str], con
     import multiprocessing
 
     from syrax import _skill_child
-    from syrax.tools import _kill_quietly, _poll, ensure_spawn, start_without_main
+    from syrax.tools import _kill_quietly, _poll, ensure_spawn, start_watched
 
     name = name or getattr(tool, "name", "skill")
     timeout = float(SKILL_CALL_TIMEOUT_S)
@@ -487,8 +487,8 @@ async def _run_skill_call(tool: BaseTool, kwargs: dict, name: Optional[str], con
     recv, send = multiprocessing.Pipe(duplex=False)
     proc = multiprocessing.Process(target=_skill_child.run, args=(module, file, qualname, dict(kwargs), send, guard.protected_paths(), extra, confine),
                                    daemon=True, name=f"syrax-skill-{name}")
-    abandoned = threading.Event()  # set when nobody waits for the start any more (tools.start_without_main)
-    starter = asyncio.ensure_future(asyncio.to_thread(start_without_main, proc, abandoned))
+    abandoned = threading.Event()  # set when nobody waits for the start any more (tools.start_watched)
+    starter = asyncio.ensure_future(asyncio.to_thread(start_watched, proc, abandoned))
     try:
         done, _ = await asyncio.wait({starter}, timeout=max(0.05, min(SKILL_START_TIMEOUT_S, timeout)))
     except asyncio.CancelledError:

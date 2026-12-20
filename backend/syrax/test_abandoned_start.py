@@ -19,7 +19,7 @@ def test_an_abandoned_start_kills_the_worker_it_brings_up():
     proc = multiprocessing.Process(target=_sleep, daemon=True)
     abandoned = threading.Event()
     abandoned.set()  # nobody waits any more, and the start has not happened yet
-    tools.start_without_main(proc, abandoned)
+    tools.start_watched(proc, abandoned)
     assert proc.pid is not None
     proc.join(5)
     assert not proc.is_alive()
@@ -28,13 +28,13 @@ def test_an_abandoned_start_kills_the_worker_it_brings_up():
 def test_a_start_somebody_waits_for_is_left_running():
     tools.ensure_spawn()
     proc = multiprocessing.Process(target=_sleep, daemon=True)
-    tools.start_without_main(proc, threading.Event())
+    tools.start_watched(proc, threading.Event())
     try:
         assert proc.is_alive()
     finally:
         tools._kill_quietly(proc)
     plain = multiprocessing.Process(target=_sleep, daemon=True)
-    tools.start_without_main(plain)  # the old call shape still works
+    tools.start_without_main(plain)  # the plain start is unchanged
     try:
         assert plain.is_alive()
     finally:
