@@ -46,3 +46,19 @@ def test_recall_adds_past_conversations_only_when_asked_and_never_for_a_quality_
     assert pastsearch.NOTE in asked and "PostgreSQL" in asked
     case = RecallTool(store=m, origin_provider=lambda: ("eval", "t1"))
     assert "PostgreSQL" not in asyncio.run(case.execute("database", past=True))
+
+
+def test_a_bengali_word_stays_whole(tmp_path):
+    # 2026-12-20: \w and FTS5's default cut a Bengali word at every vowel sign; "পেঁয়াজ" became three one-letter
+    # pieces, all dropped, and the search found nothing
+    assert pastsearch.words("পেঁয়াজ আর চাল কিনতে হবে, ok? a_b x") == ["পেঁয়াজ", "আর", "চাল", "কিনতে", "হবে", "ok", "a_b"]
+    assert pastsearch.words("…  ্্ !!") == [] and len(pastsearch.words("word " * 40)) == 12
+    j = Journal(tmp_path / "bn.db")
+    for goal, result in (("বাজার থেকে কী কিনতে হবে", "চাল, ডাল আর পেঁয়াজ।"), ("পেয়ারা গাছের যত্ন", "সপ্তাহে দুবার পানি।")):
+        t = j.start_task_sync(goal, kind="conversation")
+        j._db.execute("UPDATE tasks SET status = 'SUCCESS', result = ? WHERE task_id = ?", (result, t))
+    j._db.commit()
+    hits = pastsearch.search("পেঁয়াজ", path=j.path)
+    assert len(hits) == 1 and hits[0]["asked"].startswith("বাজার")
+    assert pastsearch.search("পেয়ারা", path=j.path)[0]["asked"].startswith("পেয়ারা")
+    assert pastsearch.search("প", path=j.path) == []

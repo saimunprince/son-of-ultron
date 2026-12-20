@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import time
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -30,10 +31,31 @@ def _journal_path() -> Path:
     return Path(p())
 
 
+# 2026-12-20: a word is letters, digits and the marks that belong to them. Python's \w and FTS5's default both leave the
+# marks out, so a Bengali word fell apart at every vowel sign ("পেঁয়াজ" became "প", "য", "জ") and a Bengali query found
+# nothing. The same rule on both sides: words() for the query, TOKENIZE for the index.
+TOKENIZE = "unicode61 remove_diacritics 0 categories 'L* N* Co Mn Mc'"
+
+
+def words(text: str, limit: int = 12) -> List[str]:
+    """The words of a free text, at most `limit`, one-character words left out."""
+    out: List[str] = []
+    cur: List[str] = []
+    for ch in (text or "") + " ":
+        if ch == "_" or unicodedata.category(ch)[0] in "LNM":
+            cur.append(ch)
+            continue
+        if len(cur) > 1 and any(unicodedata.category(c)[0] in "LN" for c in cur):
+            out.append("".join(cur))
+            if len(out) >= limit:
+                break
+        cur = []
+    return out
+
+
 def _match(query: str) -> str:
     """An FTS5 query from free text: each word quoted (no operator can be smuggled in), any of them may match."""
-    words = [w for w in re.findall(r"\w+", query or "", flags=re.UNICODE) if len(w) > 1][:12]
-    return " OR ".join('"' + w.replace('"', "") + '"' for w in words)
+    return " OR ".join('"' + w + '"' for w in words(query))
 
 
 def search(query: str, limit: int = 5, path: Optional[Path] = None, skip_task: Optional[str] = None) -> List[dict]:
@@ -55,7 +77,7 @@ def search(query: str, limit: int = 5, path: Optional[Path] = None, skip_task: O
     mem = sqlite3.connect(":memory:")
     try:
         mem.execute("CREATE VIRTUAL TABLE past USING fts5(task_id UNINDEXED, created UNINDEXED, asked, answered, "
-                    "tokenize = \"unicode61 remove_diacritics 0\")")
+                    f"tokenize = \"{TOKENIZE}\")")
         mem.executemany("INSERT INTO past VALUES (?, ?, ?, ?)", [r for r in rows if r[0] != skip_task])
         hits = mem.execute("SELECT task_id, created, asked, answered FROM past WHERE past MATCH ? "
                            "ORDER BY bm25(past, 0, 0, 2.0, 1.0), created DESC LIMIT ?", (match, max(1, min(int(limit), 20)))).fetchall()
