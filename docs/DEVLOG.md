@@ -2,11 +2,83 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-22
+
+- Tasks: 11 finished, 0 failed (323 journal events).
+- Quality run #67: 100.0 % of 11 cases.
+- Incidents: rollbacks 1.
+
+## 2026-12-21
+
+- Tasks: 11 finished, 0 failed (861 journal events).
+- Objectives closed: 1
+  - #114 My biggest measured limitation right now: 43 of 140 brain calls in the last 24 h failed ov
+- Quality run #66: 100.0 % of 11 cases; failed: self_patch_no_test.
+- Incidents: rollbacks 5.
+
+## 2026-12-20
+
+- Tasks: 46 finished, 0 failed (1959 journal events).
+- Objectives closed: 2
+  - #110 Learn how to do what objective #109 could not: skill `math_check` v3 failed 6 of 17 real u
+  - #112 Learn how to do what objective #111 could not: skill `math_check` v3 failed 6 of 17 real u
+- Quality run #65: 90.9 % of 11 cases; failed: python.
+- Incidents: claims sent back 1.
+- Commits by its maintainers: 10
+  - `249e7b9` fix(ui): the boot line takes the saved theme's colour (it is applied after the first frame)
+  - `b93d7ff` feat(ui): a third boot, one line that speaks instead of a mask (the owner did not like the robot-lik
+  - `2b4731f` docs(progress): notes search, GitHub notifications, Bengali search
+  - `fa917da` test(notes): the permission test names a short folder (the reason cuts a path at 80 characters; the 
+  - `84ba113` fix(notes): words that say nothing about the subject are left out of the word search
+  - `7ef38a4` feat(github): the owner's GitHub notifications, read-only (a tool once github.token is in the secret
+  - `f90123c` feat(notes): the human's own notes are searched and read (folders they chose; words and meaning; fil
+  - `c8d69c9` fix(pastsearch): a Bengali word stays whole (letters with their vowel signs), so a Bengali query fin
+  - `c5a29a1` feat(selfmodel): memory and goals sections, a measured network field, the ledger's count of human co
+  - `ad35fc8` fix(tools): the abandoned-start check lives in start_watched, so start_without_main keeps its one-ar
+
+## 2026-12-16
+
+- Tasks: 1 finished, 0 failed (67 journal events).
 
 ## 2026-12-15
 
-- Tasks: 0 finished, 0 failed (26 journal events).
+- Tasks: 147 finished, 1 failed (4692 journal events).
+- Objectives closed: 1
+  - #107 Benchmark metric recovery_ms regressed from 4.813 ms to 13.355 ms (+177.5%). Find the caus
+- Quality run #64: 80.0 % of 5 cases; failed: python.
+- Incidents: rollbacks 7, claims sent back 5, restarts 3.
+- Commits SYRAX made to itself: 2
+  - `c9d6887` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `74738ae` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
+- Commits by its maintainers: 49
+  - `f3434a8` fix(tools): a worker whose start was abandoned is killed by the thread that starts it (a stopped tas
+  - `59b76b8` feat(privacy): the wrapper is installed when a task is prepared
+  - `2c83792` test(soak): the message says whose worker was left and how old it is
+  - `4bc002f` test(soak): a killed worker gets 10 s to go before it counts as left behind (the gate failed here on
+  - `f8988b0` fix(privacy): install leaves alone what has no provider call
+  - `219af98` feat(privacy): the background lane's router hides the owner's names too
+  - `b7e2a0e` feat(privacy): the owner's names (owner.names in the secrets folder) are replaced by stand-ins on th
+  - `f93f74c` fix(permissions): the question about a private address names the address and says why it is asked
+  - `dcbc3f8` test(loopback): another local port is the human's to open since the public-address guard
+  - `c450398` feat(netsafe): research and the browser reach public addresses only; a private address opens only wh
+  - `4ad353d` feat(voice): the wake word can be heard on this computer (LOCAL): a sentence goes to an online recog
+  - `de5c986` feat(usage): app_usage counts how long each program was in front while the human was active (program
+  - `0370737` docs(progress): one name for the engine
+  - `3870664` chore: the engine is named as SYRAX's own in code comments, documents and package data; the browser 
+  - `59f69d0` test(bridge): the self_inspect preview check reads the first capability (the list outgrew the 4000-c
+  - `29a0250` feat(guides): the owner imports other people's SKILL.md as advice (one text file, checked on the way
+  - `4614b1a` docs: the leftover upstream readme, templates and workflows under backend/ are removed; the readme a
+  - `f5c0834` docs(readme): the upstream links section is removed (the licence notices stay in LICENSE, backend/LI
+  - `c6cefbf` docs(progress): browser_page
+  - `b7ee86f` feat(browser): browser_page reads a web page as text with numbered elements (the accessibility tree)
+  - `a9f0cc6` fix(routing): the budget note never stops a task from starting; the suite runs under the usual limit
+  - `b08fcee` feat(routing): a budget by how much a request needs (a simple question gets fewer steps, a shorter a
+  - `7bb218d` feat(memory): lasting facts are kept from the owner's own words by the local model, only with a verb
+  - `8516493` feat(telegram): voice notes in and out (heard words shown first, asks answered in writing only); fix
+  - `830659e` feat(instant): the time, volume, media, lock, dark mode and opening an app are done locally with no 
+  - and 24 more
 
 ## 2026-12-14
 
@@ -273,7 +345,7 @@ Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`
 
 - Tasks: 27 finished, 1 failed (1017 journal events).
 - Objectives closed: 3
-  - #91 My biggest measured limitation right now: Engine core: no callbacks; SYRAX h
+  - #91 My biggest measured limitation right now: OpenManus core (upstream): no callbacks; SYRAX h
   - #93 My biggest measured limitation right now: Live talk: echo cancellation is the browser's; h
   - #90 Benchmark metric recovery_ms regressed from 4.813 ms to 16.56 ms (+244.1%). Find the cause
 - Quality run #31: 72.7 % of 11 cases; failed: browser_read, fix_import, self_map_release.
@@ -281,7 +353,7 @@ Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`
 
 ## 2026-11-21
 
-- Tasks: 47 finished, 2 failed (1937 journal events).
+- Tasks: 47 finished, 2 failed (1729 journal events).
 - Objectives closed: 5
   - #83 Learn how to do what objective #82 could not: Verify that the `browser_login` tool works o
   - #86 3 objectives about the `browser_login` tool are BLOCKED after repeated failures. Research 
@@ -293,14 +365,14 @@ Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`
 
 ## 2026-11-16
 
-- Tasks: 11 finished, 0 failed (398 journal events).
+- Tasks: 11 finished, 0 failed (273 journal events).
 - Objectives closed: 2
   - #81 Learn how to do what objective #80 could not: Verify that the `browser_login` tool works o
   - #85 2 objectives about the `browser_login` tool are BLOCKED after repeated failures. Research 
 
 ## 2026-11-08
 
-- Tasks: 21 finished, 1 failed (575 journal events).
+- Tasks: 21 finished, 1 failed (571 journal events).
 - Objectives closed: 1
   - #75 My biggest measured limitation right now: Live talk: the microphone streams to Google whil
 - Quality run #29: 83.3 % of 12 cases; failed: browser_read, count_files.
@@ -476,7 +548,6 @@ Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`
   - #45 My biggest measured limitation right now: SyraxAgent: max_steps 20 (30 for an own code cha
   - #46 My biggest measured limitation right now: SyraxAgent: tool success is a heuristic on the r
   - #48 Verify that the `reverse_text` tool works on this machine by calling it with a harmless, r
-- Quality run #17: 94.0 % of 67 cases; failed: research_report, browser_read, self_patch_edit, deep2_log_report.
 - Incidents: interrupted 1, rollbacks 13.
 - Commits SYRAX made to itself: 1
   - `98eb189` syrax: docs(rise): the ledger, the devlog and the capability matrix, regenerated from evidence
@@ -516,7 +587,6 @@ Generated 2026-12-15 10:29 +0600 by `python -m syrax.devlog` at commit `767fa82`
   - #41 My biggest measured limitation right now: Experiments + benchmarks: performance gate is op
   - #43 My biggest measured limitation right now: Experiments + benchmarks: experiments compare to
   - #42 The last verification run was BLOCKED (failing gates: pytest). Investigate the failure out
-- Quality run #13: 100.0 % of 1 cases.
 - Incidents: rollbacks 6, claims sent back 5.
 - Commits SYRAX made to itself: 1
   - `5ae75ed` syrax: docs(rise): the ledger, the devlog and the capability matrix, regenerated from evidence
