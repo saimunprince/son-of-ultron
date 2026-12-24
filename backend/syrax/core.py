@@ -76,7 +76,8 @@ def _journal_type(event: dict) -> Optional[str]:
         return "tool.started"
     if t == "tool_result":
         return "tool.completed" if event.get("ok") else "tool.failed"
-    if t == "brain" and event.get("event") in ("failover", "answered", "waiting"):  # waiting: a pause for a stronger brain
+    # waiting: a pause for a stronger brain; circuit (audit 2026-12-24): a brain's circuit breaker changed state
+    if t == "brain" and event.get("event") in ("failover", "answered", "waiting", "circuit"):
         return f"brain.{event['event']}"
     if t == "permission" and event.get("event") in ("authorized", "refused"):
         return f"permission.{event['event']}"

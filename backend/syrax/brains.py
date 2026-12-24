@@ -264,6 +264,86 @@ STEP_DEADLINE_S = float(os.getenv("SYRAX_STEP_DEADLINE_S", "600"))  # one step, 
 # A pooled provider (one quota per model) that keeps answering "rate limited" after trying its other models rests
 # longer each time: audit 2026-12-15, Gemini's spent pool was asked again every 15 s, 400 failovers in four hours.
 POOL_BACKOFF_S = (15.0, 60.0, 300.0, 900.0)
+# Audit 2026-12-24: the rounds of one step were bounded only by the clock (STEP_DEADLINE_S) and the pause budget. A
+# brain that came back every fraction of a second and failed again could be waited for hundreds of times inside
+# BRAIN_PAUSE_S. One step now makes at most ATTEMPTS_MAX attempts over the brain list and waits for a stronger brain
+# at most PAUSE_ROUNDS_MAX times: ATTEMPTS_MAX + PAUSE_ROUNDS_MAX rounds in all, whatever the cooldowns are. In a
+# round a brain is called once, plus at most one retry of its own (an empty reply, a 5xx), POOL_TRIES other models of
+# its pool, or its smaller local models; one call sends at most two requests.
+ATTEMPTS_MAX = 4
+PAUSE_ROUNDS_MAX = int(os.getenv("SYRAX_BRAIN_PAUSE_ROUNDS", "8"))
+# One call, whole (audit 2026-12-24). The client's time-out (Provider.timeout) is per phase: connecting, and the
+# longest silence between two bytes. A server that trickles bytes can hold a call past it, and callers outside a step
+# (review.review, the BRAIN panel's test) have no step deadline around them. A call sends at most two requests, so it
+# is given up after twice its provider's time-out and this margin, wherever it was made from.
+CALL_MARGIN_S = 60.0
+
+# The circuit breaker (audit 2026-12-24). A cooldown rests a brain after ONE failure and forgets it at the next
+# answer: a brain that fails again every time it comes back was asked again at the same pace all day. The circuit
+# counts over calls. closed: calls go through. It opens after CIRCUIT_FAILS failures in a row, or when at least
+# CIRCUIT_SHARE of the last CIRCUIT_WINDOW calls failed (and at least CIRCUIT_MIN_CALLS were made); the open time is
+# the cooldown the failure earned anyway (15 s for a rate limit, an hour for a 401/402/403: never shorter). When it
+# ends the circuit is half-open: one trial call goes through. An answer closes it; a failure opens it again for
+# longer, the cooldown doubled per reopening and capped at CIRCUIT_MAX_OPEN_S (a cooldown that is longer already, a
+# daily quota, stays as long as it is). A failure that is the request's own fault (too large, a bad request) is not
+# counted. Every change of state is journaled (`brain.circuit`). SYRAX_CIRCUIT=0 leaves only the cooldowns.
+CIRCUIT_FAILS = int(os.getenv("SYRAX_CIRCUIT_FAILS", "3"))
+CIRCUIT_WINDOW = 10
+CIRCUIT_MIN_CALLS = 6
+CIRCUIT_SHARE = 0.5
+CIRCUIT_MAX_OPEN_S = 3600.0
+CIRCUIT_NOT_COUNTED = ("too_large", "bad_request")
+# Health that survives a restart (audit 2026-12-24): cooldowns lived in memory, so after a restart a brain that
+# answers 402 every time was tried first again. The cooldowns in force, the pool models resting and the circuits not
+# closed are kept in this file beside brains.json (the secrets folder, 0600) and read back at start; an entry whose
+# time has passed, or whose model the owner has changed since, is dropped. SYRAX_BRAIN_HEALTH=0 keeps it in memory.
+HEALTH_FILE_NAME = "brain_health.json"
+FAILURE_CLASSES = ("rate_limit", "auth_payment", "server", "timeout", "unreachable", "not_found", "bad_output", "too_large",
+                   "bad_request", "other")
+
+
+def health_file() -> Path:
+    return BRAINS_FILE.with_name(HEALTH_FILE_NAME)
+
+
+def failure_class(e: Optional[BaseException] = None, reason: str = "") -> str:
+    """Why one brain call failed, as one of FAILURE_CLASSES: from the exception, or, for a failover journaled before
+    the class was (only its `reason` text is left), from the words _reason and this module write."""
+    if isinstance(e, (AuthenticationError, PermissionDeniedError)) or (isinstance(e, APIStatusError) and e.status_code == 402):
+        return "auth_payment"
+    if isinstance(e, RateLimitError):
+        return "rate_limit"
+    if isinstance(e, NotFoundError):
+        return "not_found"
+    if isinstance(e, APITimeoutError):
+        return "timeout"
+    if isinstance(e, APIConnectionError):
+        return "unreachable"
+    if isinstance(e, APIStatusError):
+        if e.status_code == 413:
+            return "too_large"
+        if e.status_code >= 500:
+            return "server"
+        if isinstance(e, BadRequestError):
+            return "bad_output" if _malformed_generation(e) else "bad_request"
+        return "other"
+    text = (reason or str(e or "")).lower()
+    for cls, words in (
+        ("auth_payment", ("invalid api key", "key not allowed", "payment required", "http 401", "http 402", "http 403")),
+        ("rate_limit", ("rate limited", "http 429")),
+        ("not_found", ("model not found", "http 404")),
+        ("timeout", ("timed out",)),
+        ("unreachable", ("unreachable",)),
+        ("too_large", ("request too large", "http 413")),
+        ("bad_output", ("empty response", "repeats itself", "parsing failed", "failed_generation", "tool_use_failed")),
+    ):
+        if any(w in text for w in words):
+            return cls
+    if re.search(r"http 5\d\d", text):
+        return "server"
+    if re.search(r"http 4\d\d", text):
+        return "bad_request"
+    return "other"
 
 ESSENTIAL_TOOLS = frozenset({"terminate", "ask_human", "python_execute", "desktop", "recall", "remember", "research",
                              "know", "undo", "present"})
@@ -704,6 +784,19 @@ class Health:
     # the cool-down is a rate limit, quota, 5xx or time-out (_penalize): the brain comes back by itself, so a request
     # may wait for it (BRAIN_PAUSE_S); an auth, not-found or bad-request failure never earns a wait
     transient: bool = False
+    failure: str = ""  # failure_class of what earned the cooldown (kept with it across a restart)
+
+
+@dataclass
+class Circuit:
+    """One provider's circuit (the comment at CIRCUIT_FAILS)."""
+
+    state: str = "closed"  # closed | open | half_open
+    recent: List[bool] = field(default_factory=list)  # the last CIRCUIT_WINDOW counted calls, newest last; True: answered
+    streak: int = 0  # failures in a row
+    reopens: int = 0  # trial calls that failed since it last closed
+    until: float = 0.0  # open until then
+    trial: float = 0.0  # when the half-open trial call started; 0: none in flight
 
 
 @dataclass
@@ -764,12 +857,32 @@ class BrainStore:
             return p.keyed_default_model
         return p.default_model
 
+    def price(self, pid: str) -> Optional[Dict[str, Any]]:
+        """What the owner wrote down as this brain's price, or None: {"input_per_mtok", "output_per_mtok", "currency"}
+        under `price` in the provider's settings. Audit 2026-12-24: SYRAX keeps no price list of its own (one written
+        from memory would be wrong the day a provider changes it); a cost is computed only from a price the owner put
+        here and the tokens the provider reported, and is "not known" otherwise."""
+        return clean_price(self.get(pid).get("price"))
+
     def enabled(self, pid: str) -> bool:
         p = PROVIDERS[pid]
         s = self.get(pid)
         if "enabled" in s:
             return bool(s["enabled"]) and (bool(self.key(pid)) or not p.key_required)
         return bool(self.key(pid)) or not p.key_required
+
+
+def clean_price(raw: Any) -> Optional[Dict[str, Any]]:
+    """A price the owner configured, with both numbers present and not negative, or None."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        price_in, price_out = float(raw["input_per_mtok"]), float(raw["output_per_mtok"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if price_in < 0 or price_out < 0:
+        return None
+    return {"input_per_mtok": price_in, "output_per_mtok": price_out, "currency": str(raw.get("currency") or "USD")[:8]}
 
 
 def _mask(key: str) -> str:
@@ -871,9 +984,15 @@ class BrainRouter(LLM):
     def __new__(cls, *args, **kwargs):  # bypass LLM's per-config singleton
         return object.__new__(cls)
 
-    def __init__(self, store: Optional[BrainStore] = None):
+    def __init__(self, store: Optional[BrainStore] = None, persist: bool = False):
         self.store = store or BrainStore.load()
         self.health: Dict[str, Health] = {pid: Health() for pid in PROVIDERS}
+        self.circuits: Dict[str, Circuit] = {pid: Circuit() for pid in PROVIDERS}
+        self._circuit_log: List[dict] = []  # changes of state not yet told to the listeners (the journal)
+        # only the process's own router (get_router) keeps its health on disk: one built by hand, a test's or a
+        # comparison's, starts clean and leaves no file
+        self.persist = persist and os.getenv("SYRAX_BRAIN_HEALTH", "1") != "0"
+        self._health_saved: Optional[str] = None
         # free model pool: per-model cooldowns, the pool listing, and the model that answered last
         self.model_cooldown: Dict[tuple, float] = {}
         self.rate_streak: Dict[str, int] = {}  # consecutive pool-wide rate limits per provider (POOL_BACKOFF_S)
@@ -894,6 +1013,8 @@ class BrainRouter(LLM):
         self.active: Optional[str] = None
         self.preferred: Optional[str] = None  # set temporarily (e.g. brain comparison) to try this provider first
         self.routed: Optional[str] = None  # per task: the brain measured best at this kind of work (routing.py)
+        if self.persist:
+            self.restore_health()
 
     # ——— introspection for the UI ———
     def describe(self) -> dict:
@@ -924,6 +1045,7 @@ class BrainRouter(LLM):
                     "status": status,
                     "reason": h.reason if status == "cooldown" or h.reason else "",
                     "cooldown_s": max(0, int(h.until - now)),
+                    "circuit": self.circuit_state(pid),
                 }
             )
         return {"order": list(self.store.order), "providers": out, "active": self.active,
@@ -955,6 +1077,7 @@ class BrainRouter(LLM):
                 else:
                     s.pop("api_key", None)
                 self.health[pid] = Health()  # new key: forget old failures
+                self._circuit_reset(pid)
             if "model" in ch:
                 model = str(ch["model"] or "").strip()
                 if model:
@@ -962,8 +1085,15 @@ class BrainRouter(LLM):
                 else:
                     s.pop("model", None)
                 self.health[pid] = Health()
+                self._circuit_reset(pid)
             if "enabled" in ch:
                 s["enabled"] = bool(ch["enabled"])
+            if "price" in ch:  # the owner's own figure (BrainStore.price); anything that is not one clears it
+                price = clean_price(ch["price"])
+                if price:
+                    s["price"] = price
+                else:
+                    s.pop("price", None)
         if order:
             valid = [p for p in order if p in PROVIDERS]
             self.store.order = valid + [p for p in DEFAULT_ORDER if p not in valid]
@@ -972,6 +1102,7 @@ class BrainRouter(LLM):
             if sc is None or sc in PROVIDERS:
                 self.store.self_change_brain = sc
         self.store.save()
+        self.save_health()
 
     def _client(self, pid: str, key: Optional[str] = None) -> AsyncOpenAI:
         p = PROVIDERS[pid]
@@ -1099,11 +1230,15 @@ class BrainRouter(LLM):
         wait_rounds = 0
         local_tried = False
         pause_left = BRAIN_PAUSE_S
+        pauses = 0
         attempt = 0
-        while attempt < 4:
+        while attempt < ATTEMPTS_MAX:
             failures = []
             soonest = None
             held = False
+            # a pause is not an attempt, so it has a bound of its own: after PAUSE_ROUNDS_MAX there is nothing left
+            # to wait with, and the round goes on to the last resort as it does when the budget is spent
+            budget = pause_left if pauses < PAUSE_ROUNDS_MAX else 0.0
             for pid in chain:
                 h = self.health[pid]
                 wait = h.until - time.time()
@@ -1111,9 +1246,13 @@ class BrainRouter(LLM):
                     failures.append(f"{PROVIDERS[pid].label}: cooling down ({h.reason})")
                     soonest = wait if soonest is None else min(soonest, wait)
                     continue
-                if self._last_resort(pid) and self._pause_for(chain, pause_left):
+                if self._last_resort(pid) and self._pause_for(chain, budget):
                     held = True  # a stronger brain is back soon: wait for it below rather than ask this one
                     break
+                if not self._circuit_enter(pid):
+                    failures.append(f"{PROVIDERS[pid].label}: its one trial call after a run of failures is under way")
+                    continue
+                await self._circuit_flush()
                 formatted = self._format(messages, system_msgs, PROVIDERS[pid].vision)
                 spent.clear()
                 try:
@@ -1152,17 +1291,27 @@ class BrainRouter(LLM):
                             msg = await self._call(pid, formatted, tools, tool_choice, images=True, model=self._model_for(pid))
                         else:
                             raise
+                except asyncio.CancelledError:
+                    if pid in self.circuits:
+                        self.circuits[pid].trial = 0.0  # a cancelled trial call proved nothing: the next call is the trial
+                    raise
                 except Exception as e:
                     reason = self._reason(e)
                     self._penalize(pid, e, reason)
+                    self.save_health()
                     failures.append(f"{PROVIDERS[pid].label}: {reason}")
                     logger.warning(f"brain {pid} failed: {reason}")
-                    await self._emit({"type": "brain", "event": "failover", "provider": pid, "reason": reason, **discarded(spent)})
+                    await self._emit({"type": "brain", "event": "failover", "provider": pid, "reason": reason,
+                                      "class": failure_class(e, reason), **discarded(spent)})
+                    await self._circuit_flush()
                     continue
                 self.health[pid] = Health(last_ok=time.time(), last_model=self.last_model.get(pid) or self.store.model(pid))
                 if self.active != pid:
                     self.active = pid
                 self.rate_streak.pop(pid, None)
+                self._circuit_ok(pid)
+                self.save_health()
+                await self._circuit_flush()
                 await self._emit(
                     {
                         "type": "brain",
@@ -1177,8 +1326,9 @@ class BrainRouter(LLM):
                 return msg
             # Every stronger brain only briefly out: wait for the soonest (bounded per request by BRAIN_PAUSE_S); a
             # wait does not count as an attempt, the budget bounds it
-            hold = self._pause_for(chain, pause_left)
+            hold = self._pause_for(chain, budget)
             if hold:
+                pauses += 1
                 pause_left -= await self._pause(*hold)
                 continue
             attempt += 1
@@ -1209,8 +1359,175 @@ class BrainRouter(LLM):
     def _last_resort(self, pid: str) -> bool:
         """A brain asked only when nothing stronger answers: the local one (slow, weak) and a key-less tier (anonymous
         Pollinations: plain chat only, no tools). With a key Pollinations is a full brain."""
-        p = PROVIDERS[pid]
-        return p.tier == "local" or (p.tier == "no-key" and not self.store.key(pid))
+        return PROVIDERS[pid].tier == "local" or self.plain_chat_only(pid)
+
+    def plain_chat_only(self, pid: str) -> bool:
+        """A key-less tier used without a key: it answers, and refuses every tool (HTTP 402, handled in _call)."""
+        return PROVIDERS[pid].tier == "no-key" and not self.store.key(pid)
+
+    def tool_capable(self, pid: str) -> bool:
+        """Whether this brain can be given tools, from what this module already knows (no list of its own): not a
+        plain-chat tier, and its model is not of a kind that never chats with tools (POOL_DENY)."""
+        return not self.plain_chat_only(pid) and not POOL_DENY.search(self.store.model(pid) or "")
+
+    # ——— the circuit breaker (the comment at CIRCUIT_FAILS) ———
+    def circuit_state(self, pid: str) -> str:
+        """closed, open (calls are not let through until its time ends) or half_open (the next call is the trial)."""
+        c = getattr(self, "circuits", {}).get(pid)  # {}: a router made without __init__ (a test's stand-in)
+        if c is None or c.state == "closed":
+            return "closed"
+        return "open" if c.state == "open" and c.until > time.time() else "half_open"
+
+    def _circuit_reset(self, pid: str) -> None:
+        if hasattr(self, "circuits"):
+            self.circuits[pid] = Circuit()
+
+    def _circuit_move(self, pid: str, to: str, why: str) -> None:
+        c = self.circuits[pid]
+        event = {"type": "brain", "event": "circuit", "provider": pid, "label": PROVIDERS[pid].label, "from": c.state, "to": to,
+                 "why": why, "reopens": c.reopens}
+        if to == "open":
+            event["open_s"] = round(max(0.0, c.until - time.time()))
+        c.state = to
+        self._circuit_log.append(event)
+        logger.info(f"brain {pid}: circuit {event['from']} -> {to} ({why})")
+
+    async def _circuit_flush(self) -> None:
+        while self._circuit_log:
+            await self._emit(self._circuit_log.pop(0))
+
+    def _circuit_enter(self, pid: str) -> bool:
+        """Before a call whose cooldown has ended: False when the call may not be made now (the circuit is half-open
+        and its one trial call is under way, from another task). An open circuit whose time has ended becomes
+        half-open here, and this call is its trial."""
+        c = self.circuits.get(pid)
+        if c is None or c.state == "closed" or os.getenv("SYRAX_CIRCUIT", "1") == "0":
+            return True
+        now = time.time()
+        if c.state == "half_open" and c.trial and now - c.trial < 2 * PROVIDERS[pid].timeout + CALL_MARGIN_S:
+            return False
+        if c.state == "open":
+            self._circuit_move(pid, "half_open", "its open time ended: one trial call")
+        c.trial = now
+        return True
+
+    def _circuit_ok(self, pid: str) -> None:
+        c = self.circuits.get(pid)
+        if c is None:
+            return
+        c.recent = (c.recent + [True])[-CIRCUIT_WINDOW:]
+        c.streak, c.trial = 0, 0.0
+        if c.state != "closed":
+            c.reopens, c.until = 0, 0.0
+            c.recent = []  # a closed circuit starts its count again: the failures that opened it are settled
+            self._circuit_move(pid, "closed", "the trial call answered")
+
+    def _circuit_fail(self, pid: str, cls: str, cooldown: float) -> float:
+        """Count one failure and return how long the brain rests: `cooldown` (what _penalize gave this failure), or
+        longer when a trial call failed."""
+        c = self.circuits.get(pid)
+        if c is None or os.getenv("SYRAX_CIRCUIT", "1") == "0" or cls in CIRCUIT_NOT_COUNTED:
+            if c is not None:
+                c.trial = 0.0
+            return cooldown
+        c.recent = (c.recent + [False])[-CIRCUIT_WINDOW:]
+        c.streak += 1
+        c.trial = 0.0
+        now = time.time()
+        if c.state != "closed":  # the trial call failed
+            c.reopens += 1
+            rest = max(cooldown, min(CIRCUIT_MAX_OPEN_S, cooldown * 2 ** c.reopens))
+            c.until = now + rest
+            self._circuit_move(pid, "open", f"the trial call failed ({cls})")
+            return rest
+        failed = c.recent.count(False)
+        why = None
+        if c.streak >= CIRCUIT_FAILS:
+            why = f"{c.streak} failures in a row (the last: {cls})"
+        elif len(c.recent) >= CIRCUIT_MIN_CALLS and failed >= CIRCUIT_SHARE * len(c.recent):
+            why = f"{failed} of its last {len(c.recent)} calls failed (the last: {cls})"
+        if why:
+            c.until = now + cooldown
+            self._circuit_move(pid, "open", why)
+        return cooldown
+
+    # ——— health that survives a restart (the comment at HEALTH_FILE_NAME) ———
+    def _health_snapshot(self) -> dict:
+        from syrax import redact
+
+        now = time.time()
+        return {
+            "providers": {pid: {"until": round(h.until, 1), "reason": redact.mask(h.reason)[:200], "class": h.failure,
+                                "transient": h.transient, "model": self.store.model(pid)}
+                          for pid, h in self.health.items() if h.until > now and pid in PROVIDERS},
+            "models": [[pid, model, round(until, 1)] for (pid, model), until in self.model_cooldown.items() if until > now],
+            "pool_used": {pid: m for pid, m in self.pool_used.items() if pid in PROVIDERS},
+            "rate_streak": dict(self.rate_streak),
+            "circuits": {pid: {"state": "open", "until": round(c.until, 1), "reopens": c.reopens}
+                         for pid, c in self.circuits.items() if c.state != "closed"},
+        }
+
+    def save_health(self) -> None:
+        """Write the health in force beside brains.json when it changed (a few hundred bytes, atomically). Never
+        raises: a disk that refuses it costs the memory across a restart, not the answer in hand."""
+        if not getattr(self, "persist", False):  # also a router made without __init__ (a test's stand-in)
+            return
+        try:
+            snap = self._health_snapshot()
+            text = json.dumps(snap, sort_keys=True)
+            if text == self._health_saved:
+                return
+            path = health_file()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"saved": round(time.time(), 1), **snap}, indent=1), encoding="utf-8")
+            os.chmod(tmp, 0o600)
+            tmp.replace(path)
+            self._health_saved = text
+        except Exception as e:
+            logger.warning(f"brain health not saved: {e}")
+
+    def restore_health(self) -> int:
+        """Read back what save_health kept: cooldowns, resting pool models and open circuits whose time has not
+        passed. An entry for a brain that is gone, or whose model the owner has changed since, is dropped (a new
+        model is a new chance, as in update). Returns how many entries were restored; never raises."""
+        try:
+            data = json.loads(health_file().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return 0
+        except Exception as e:
+            logger.warning(f"brain health unreadable, starting clean: {e}")
+            return 0
+        now, n = time.time(), 0
+        try:
+            for pid, h in (data.get("providers") or {}).items():
+                until = float(h.get("until") or 0)
+                if pid in PROVIDERS and until > now and h.get("model") == self.store.model(pid):
+                    self.health[pid] = Health(until=until, reason=str(h.get("reason") or "recent failure"),
+                                              transient=bool(h.get("transient")), failure=str(h.get("class") or ""))
+                    n += 1
+            for pid, model, until in data.get("models") or []:
+                if pid in PROVIDERS and float(until) > now:
+                    self.model_cooldown[(pid, str(model))] = float(until)
+                    n += 1
+            for pid, model in (data.get("pool_used") or {}).items():
+                if pid in PROVIDERS:
+                    self.pool_used[pid] = str(model)
+            for pid, streak in (data.get("rate_streak") or {}).items():
+                if pid in PROVIDERS and self.health[pid].until > now:
+                    self.rate_streak[pid] = int(streak)
+            for pid, c in (data.get("circuits") or {}).items():
+                # a circuit is restored with its cooldown or not at all; one that was half-open is open until its
+                # time, and the first call after it is the trial again
+                if pid in PROVIDERS and self.health[pid].until > now:
+                    self.circuits[pid] = Circuit(state="open", until=float(c.get("until") or 0) or self.health[pid].until,
+                                                 reopens=int(c.get("reopens") or 0), streak=CIRCUIT_FAILS)
+                    n += 1
+        except Exception as e:  # a file of another shape: what was read so far stands
+            logger.warning(f"brain health only partly restored: {e}")
+        if n:
+            logger.info(f"brain health: {n} cooldown(s) restored from before the restart")
+        return n
 
     def _pause_for(self, chain: List[str], budget: float) -> Optional[Tuple[str, float]]:
         """The stronger brain worth waiting for, and how long: every brain of the chain that is not a last resort is
@@ -1268,6 +1585,18 @@ class BrainRouter(LLM):
         return _normalize_messages(LLM.format_messages(msgs, supports_images=vision))
 
     async def _call(
+        self, pid: str, messages: List[dict], tools, tool_choice, images: bool,
+        model: Optional[str] = None, extra: Optional[Dict[str, Any]] = None,
+    ):
+        """One call to one brain, given up as a whole after twice the provider's time-out and CALL_MARGIN_S (the
+        comment there): every caller is bounded here, a step's and a review's alike."""
+        limit = 2 * PROVIDERS[pid].timeout + CALL_MARGIN_S
+        try:
+            return await asyncio.wait_for(self._request(pid, messages, tools, tool_choice, images, model, extra), limit)
+        except asyncio.TimeoutError:
+            raise BrainError(f"timed out: no complete answer within {limit:g} s") from None
+
+    async def _request(
         self, pid: str, messages: List[dict], tools, tool_choice, images: bool,
         model: Optional[str] = None, extra: Optional[Dict[str, Any]] = None,
     ):
@@ -1546,7 +1875,13 @@ class BrainRouter(LLM):
             cooldown = 15.0 if _malformed_generation(e) else 120.0  # a bad sample is not a broken provider
         elif isinstance(e, APIStatusError) and e.status_code >= 500:
             cooldown = 15.0  # short, so "all busy, wait and retry" can kick in
-        self.health[pid] = Health(until=time.time() + cooldown, reason=reason, transient=transient)
+        cls = failure_class(e, reason)
+        rested = self._circuit_fail(pid, cls, cooldown)
+        if rested > cooldown:
+            reason = f"{reason} (it failed again when tried: resting {_span_s(rested)})"
+            if rested >= 300.0:
+                transient = False  # as a pool's long rest: not worth a request's wait
+        self.health[pid] = Health(until=time.time() + rested, reason=reason, transient=transient, failure=cls)
 
     @staticmethod
     def _reason(e: Exception) -> str:
@@ -1574,6 +1909,10 @@ class BrainRouter(LLM):
                 await listener(event)
             except Exception:
                 pass
+
+
+def _span_s(seconds: float) -> str:
+    return f"{int(seconds // 60)} min" if seconds >= 120 else f"{int(round(seconds))} s"
 
 
 def _out_of_memory(e: Exception) -> bool:
@@ -1633,5 +1972,5 @@ _router: Optional[BrainRouter] = None
 def get_router() -> BrainRouter:
     global _router
     if _router is None:
-        _router = BrainRouter()
+        _router = BrainRouter(persist=True)
     return _router
