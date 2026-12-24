@@ -885,6 +885,7 @@ export default function Syrax() {
             setUnpaired(why ?? "missing");
             setPairChecking(false);
           }
+          if (s === "offline") setPairChecking(false); // the core did not answer: nothing is being checked
         },
       },
       { token: storedToken },
@@ -2202,6 +2203,7 @@ export default function Syrax() {
         <Pairing
           reason={unpaired}
           checking={pairChecking}
+          offline={link === "offline"}
           onToken={(token) => {
             storeToken(token);
             setPairChecking(true);

@@ -12,10 +12,12 @@ interface Props {
   reason: UnpairedReason;
   /** a token was just sent and the core has not answered yet */
   checking: boolean;
+  /** the core does not answer at all: the token could not be checked, which is not a refusal */
+  offline: boolean;
   onToken: (token: string) => void;
 }
 
-export default function Pairing({ reason, checking, onToken }: Props) {
+export default function Pairing({ reason, checking, offline, onToken }: Props) {
   const [pasted, setPasted] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -67,6 +69,9 @@ export default function Pairing({ reason, checking, onToken }: Props) {
           </div>
         </form>
         {problem && <div className="hud-error" role="alert">{problem}</div>}
+        {offline && !problem && (
+          <div className="hud-error" role="status">SYRAX is not answering. Start it (python syrax.py); the token is kept and tried again.</div>
+        )}
       </div>
     </div>
   );

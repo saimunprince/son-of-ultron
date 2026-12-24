@@ -15,8 +15,8 @@ address. The threats it is built against:
 4. **Secrets leaving the computer**: brain keys, tokens, the owner's names.
 5. **Another page or device on the network reaching the core.**
 
-Not defended against: another program running as the same user (see Open, S-1), and someone with the owner's
-login.
+Not defended against: another program that can read the owner's files (it can read the core's token; see
+section 7), and someone with the owner's login.
 
 ## 2. One gate for every tool call
 
@@ -83,12 +83,24 @@ the owner's approval.
 ## 7. Who may talk to the core
 
 - The core listens on `127.0.0.1` only. The `Host` header must be on an allow-list.
-- A browser page from the UI's origin is trusted. Anything else needs the token (`ws.token` in the secrets
-  folder).
+- The token (`ws.token` in the secrets folder, owner-readable only) is the only credential. `/ws`, `/live` and
+  every HTTP route except `/health` and `/ready` need it: `?token=` on a websocket URL, the `X-SYRAX-Token` header
+  on an HTTP request, compared in constant time.
+- The `Origin` header is a filter, never a credential. A page from any origin other than the UI's is refused even
+  with a valid token: that keeps another website in the owner's browser out. The UI's Origin alone admits nobody,
+  because any local program can write that header. A request with no Origin and a valid token (a script, the
+  launcher, the Telegram bridge) is allowed.
+- Nothing serves the token. `GET /token` answers 410 for everyone. The launcher, which may read the token's file,
+  gives it to the owner's browser in a URL fragment (`python syrax.py --open`); the page keeps it in that browser's
+  storage and removes it from the address bar. A browser without it shows a pairing screen.
+- A refusal is told apart: HTTP 401 and websocket close code 4401 for a missing or wrong token, HTTP 403 and a
+  refused handshake for a foreign Origin. A refused websocket is closed before any message is read or sent.
+- Behind the door, every websocket message type except `ping` is refused on a session that is not authenticated.
+- FastAPI's generated pages (`/docs`, `/redoc`, `/openapi.json`) are off.
 - The phone page is a separate, smaller app with its own token: watch and emergency stop only.
 - Telegram, when the owner configures it, answers one allow-listed chat.
-- Open without the token: `/health`, `/ready` (booleans, counts and reason codes only) and the story sections of
-  `/self`.
+- Open without the token: `/health` and `/ready` only (booleans, counts, reason codes, the active brain's name
+  and the last attention state). Every section of `/self` needs the token.
 
 ## 8. Stopping it
 
@@ -105,8 +117,9 @@ restored once aside to prove it would come back.
 
 | # | What | Why it is open |
 |---|---|---|
-| S-1 | A program running as the owner can send the UI's `Origin` header, read the token from `/token` and drive the core. | Known since 2026-11-01. SYRAX's own code is kept from doing this at the kernel; other programs of the same user are not. Closing it changes how the UI signs in. |
-| S-2 | `/self?section=goals` answers without the token and returns objective text and lessons. | An earlier decision, pinned by two tests. The owner's call. |
+| S-1 | Closed 2026-12-24: the UI's `Origin` header no longer admits anyone and `/token` serves nothing (section 7). What remains: a program that can read the owner's files can read `ws.token`, and so can one that can read the browser's storage for `http://localhost:3000`. `python syrax.py --open` passes the link to the browser as a command-line argument, which other users of the same computer can see in the process list while the browser starts. | The token is a file of the owner's. A program with the owner's rights is not defended against (section 1). On a computer with other users, paste the token (`python syrax.py --token`) instead of using `--open`. |
+| S-2 | Closed 2026-12-24: every section of `/self` needs the token. | |
+| S-9 | `/health` answers without the token and includes `attention` (whether the owner seemed to be at the computer when last observed) and the active brain's name. | A test of the same audit pins both keys. No text of the owner's; the owner's call whether presence belongs there. |
 | S-3 | The static check of Python code can be evaded by building a module name at run time. | The kernel confinement is the real barrier; the static check is a first filter. |
 | S-4 | Code the owner asks to run (`python_execute` in a conversation) can read files in the owner's home. | It runs for the owner; narrowing it breaks ordinary requests. |
 | S-5 | A DNS answer that changes between the check and the request is not caught. | Needs a pinned connection. |

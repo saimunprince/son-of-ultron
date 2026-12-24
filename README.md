@@ -54,7 +54,9 @@ python syrax.py            # Linux / macOS / Windows — installs what is missin
 
 The first run creates `backend/.venv` (uv if present, else venv), installs
 the Python requirements and `frontend/node_modules`, and copies
-`config.syrax.example.toml` to `config.toml`. No key is needed: SYRAX boots on
+`config.syrax.example.toml` to `config.toml`. On Linux x86_64 with Python 3.12 the
+requirements are the exact versions in `backend/requirements.lock`; on any other system the
+launcher says so and installs from the version ranges in `requirements-syrax.txt`. No key is needed: SYRAX boots on
 a free no-key brain. Prerequisites: Python 3.12 (or `uv`), Node 22+, git,
 and a Chromium-based browser for the browser tool.
 
@@ -65,12 +67,17 @@ python syrax.py --gate             # run the release gate
 python syrax.py --backup           # verified copy of journal.db, brains.json, journal.db.key, memory.json, config.toml into the secrets folder's backups/ (7 kept)
 python syrax.py --restore DIR      # put a backup folder back; refuses while SYRAX runs
 python syrax.py --stop             # stop the running SYRAX (--restart: stop, then start in the background)
-python syrax.py --token            # print the token a non-browser client needs for /ws, /live and the voice endpoints
+python syrax.py --open             # open the UI in your browser, paired with this SYRAX
+python syrax.py --token            # print the token a script needs for /ws, /live and the HTTP endpoints
+python syrax.py --lock             # rewrite backend/requirements.lock from the venv (after a passing test run)
 ```
 
-Open http://localhost:3000. Ctrl+C stops everything, including SYRAX's browser.
+Run `python syrax.py --open` once SYRAX is up: it opens http://localhost:3000 with the core's token in the
+link, and the page keeps it in that browser. After that the plain address works in the same browser. A browser
+that was never paired shows a pairing screen with this command and a field to paste the token
+(`python syrax.py --token`). Ctrl+C stops everything, including SYRAX's browser.
 Both servers listen on 127.0.0.1 only. `SYRAX_PORT` / `SYRAX_UI_PORT` move
-the ports; `SYRAX_OPEN_UI=1` opens the browser once both answer. A login start opens the UI on Linux and macOS
+the ports; `SYRAX_OPEN_UI=1` opens the browser, paired, once both answer. A login start opens the UI on Linux and macOS
 but not on Windows, where SYRAX starts in the background (`SYRAX_OPEN_UI=1` / `0` overrides both).
 When you move the UI with `SYRAX_UI_PORT`, set `SYRAX_ALLOWED_ORIGINS` to the same port too (for example `http://localhost:3001,http://127.0.0.1:3001`), otherwise the core refuses the UI (HTTP 403); and if another program holds the UI port, the service launcher now refuses to start and names the port in syrax.log.
 
@@ -344,17 +351,25 @@ truncates its WAL. Details: `docs/AUTONOMY.md`, `docs/OPERATIONS.md`.
 
 ## Who may talk to the core
 
-A page SYRAX expects (the UI on its port) is trusted by its Origin, as
-before; the core serves no page of its own. A connection with no Origin
-(a script, curl, another process on this machine) needs the token for `/ws`,
-`/live` and the writing endpoints (`/stt`, `/tts`, `/upload`): pass it as
-`?token=…` on the socket URL or the `X-SYRAX-Token` header. The token is
-`ws.token` in the secrets folder (created on first use, owner-only, outside the repository);
-`python syrax.py --token` prints it. `/health` and `/ready` (booleans, counts and reason codes only) stay readable, as do the story
-sections of `/self` (`identity`, `behavior`, `capabilities`, `performance`,
-`weaknesses`, `proposals`, `brains`); `/voice` and the `/self` sections that describe
-this machine and checkout (`summary`, `structure`, `runtime`, `all`) follow the same
-rule as `/stt`, so a local script passes `?token=…` or `X-SYRAX-Token` with them too.
+Whoever presents the core's token, and nobody else (since 2026-12-24). The token is
+needed on `/ws`, `/live` and every HTTP endpoint (`/stt`, `/tts`, `/upload`, `/voice`,
+every section of `/self`): `?token=…` on a websocket URL, the `X-SYRAX-Token` header on
+an HTTP request. Only `/health` and `/ready` answer without it (booleans, counts and
+reason codes).
+
+The `Origin` header is a filter, not a way in. A browser page from any origin other than
+the UI's is refused even with the token, which keeps another website in your browser
+out. The UI's own Origin proves nothing, because any program on the computer can write
+that header: until 2026-12-24 it was enough, and `GET /token` handed the token to it.
+`GET /token` now answers 410 for everyone.
+
+The token is `ws.token` in the secrets folder (created on first use, owner-only, outside
+the repository). The launcher reads it: `python syrax.py --open` gives it to your browser
+in the link's fragment, which no server receives, and `python syrax.py --token` prints it
+for a script. A script sends no `Origin` at all, or the UI's. A refused request gets
+HTTP 401 (no token or a wrong one) or 403 (a foreign Origin); a refused websocket is
+closed with code 4401 (token) or refused at the handshake (Origin). What this does not
+stop: a program that can read your files can read `ws.token`.
 
 Secrets stay out of the record: every log line and every journaled tool output has
 credential-shaped strings (OpenAI, Groq, Gemini, GitHub, Slack and AWS key shapes)
@@ -450,7 +465,7 @@ history and failures from the journal, a capability registry (each tool with
 uses, failures, confidence, derived status VERIFIED / FAILING / NOT_TESTED),
 runtime resources, and derived weaknesses with evidence pointers. Ask it
 ("what can you do?", "what failed?") and it calls `self_inspect`; press `S`
-for the SELF panel; `GET /self?section=summary` for scripts. Anything that
+for the SELF panel; `GET /self?section=summary` with the `X-SYRAX-Token` header for scripts. Anything that
 cannot be measured is `null`, never invented. An answer that boasts about
 SYRAX's own abilities ("I have no limits", "everything bends to my command")
 while nothing in the task read `self_inspect` is sent back once to read it; a
@@ -478,8 +493,8 @@ figures.
 | `SYRAX_MEANING_STORE` | `1` (set `0` to keep fact vectors in memory only) |
 | `NEXT_PUBLIC_SYRAX_WS` | `ws://127.0.0.1:8765/ws` |
 
-The agent executes code on this machine. The server binds to localhost only and
-rejects WebSocket connections from other origins. Keep it that way.
+The agent executes code on this machine. The server binds to localhost only, wants its
+token on every connection and rejects pages from other origins. Keep it that way.
 
 ## Tests and the release gate
 

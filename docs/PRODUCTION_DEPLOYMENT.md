@@ -31,8 +31,9 @@ cd son-of-ultron
 python3 syrax.py --setup
 ```
 
-`--setup` creates `backend/.venv`, installs the Python requirements from `backend/requirements-syrax.txt`,
-installs the UI's packages, and copies the example configuration to `backend/config/config.toml`. No key is
+`--setup` creates `backend/.venv`, installs the Python requirements (from `backend/requirements.lock` where it
+applies, see below), installs the UI's packages with `npm ci`, and copies the example configuration to
+`backend/config/config.toml`. No key is
 needed to start. It is safe to run again.
 
 Start it:
@@ -42,17 +43,52 @@ python3 syrax.py                      # the core on :8765, the UI on :3000
 python3 syrax.py --install-service    # or: start at every login (systemd user service)
 ```
 
-The journal database is created on the first start. Then open the UI, press BRAIN and paste the keys of the
-brains you use. Keys are stored only in the secrets folder (`~/.local/share/syrax-secrets`), never in the
+The journal database is created on the first start.
+
+**Pair your browser.** The core answers only to its token (`ws.token` in the secrets folder), so the browser
+has to be given it once:
+
+```bash
+python3 syrax.py --open     # opens http://localhost:3000 with the token in the link, in your browser
+```
+
+The page keeps the token in that browser and removes it from the address bar; from then on the plain address
+works there. A start that opens the UI by itself (a login start on Linux and macOS, or `SYRAX_OPEN_UI=1`) pairs
+the browser the same way. A browser that was never paired shows a pairing screen with that command and a field
+to paste the token, which `python3 syrax.py --token` prints. With no browser to open, `--open` prints the link.
+The link is never written to `syrax.log`. Use `localhost`, not `127.0.0.1`: a browser keeps storage per address.
+
+Then press BRAIN and paste the keys of the brains you use. Keys are stored only in the secrets folder (`~/.local/share/syrax-secrets`), never in the
 repository.
 
 **Verified on 2026-12-24** in a fresh clone of this branch: setup completed; 188 tests of a sample of seven test
 files passed with the new environment; the UI built; the core started with an empty secrets folder and a new
 journal; `/ready` answered 200; it stopped cleanly on SIGTERM; the new journal passed its integrity check.
 
-**Not reproducible to the byte.** The launcher installs from version ranges, not from
-`backend/requirements.lock`. The lock file lists every package and a test keeps it complete, but nothing installs
-from it yet.
+**Reproducible on one platform, not everywhere.** `backend/requirements.lock` holds the exact versions the suite
+last passed with. Its header carries a marker, `# syrax-lock: platform=linux machine=x86_64 python=3.12`, and the
+launcher installs from the lock only when all three match the computer and the venv, and the lock pins every
+package the requirements files declare. Anywhere else (Windows, macOS, another processor or Python, a lock with
+no marker) it prints the reason and installs from the version ranges in `requirements-syrax.txt`, as it always
+did; it does the same if a locked version can no longer be installed. The lock was taken from one working
+environment: it pins versions, not file hashes, so it is not reproducible to the byte, and it says nothing for
+other platforms. The UI's packages come from `frontend/package-lock.json` through `npm ci` on a fresh install.
+
+A changed lock reinstalls at the next start. An install made before 2026-12-24 is not reinstalled by the upgrade
+alone: it is the environment the lock was written from.
+
+To write the lock again, from an environment in which the full suite has just passed:
+
+```bash
+python3 syrax.py --lock     # backend/requirements.lock from what backend/.venv holds; downloads nothing
+```
+
+It refuses when a package is not an exact version from the package index (an editable or local install).
+
+**Verified on 2026-12-24:** the rule and `--lock` by tests of the decision (`test_audit_1224_launcher.py`), and the
+lock itself by a dry run in an empty Python 3.12 venv on Linux x86_64
+(`uv pip install --dry-run -r backend/requirements.lock`): all 145 pinned versions resolved together and nothing
+else was asked for. A real install from the lock into an empty venv was not run.
 
 ## 4. Is it working?
 
@@ -100,6 +136,10 @@ python3 syrax.py --restart
 - **Going back.** An older SYRAX refuses to open a journal a newer one has written to, before changing anything.
   At present the schema version is unchanged (1), so today's code and yesterday's open the same file. To go back
   after a future schema change, restore the backup taken before the upgrade.
+- **The browser must be paired once after the upgrade of 2026-12-24.** The core no longer trusts the UI's address
+  alone, so an open UI tab shows the pairing screen. Run `python3 syrax.py --open` (or paste what
+  `python3 syrax.py --token` prints). Scripts that sent only an `Origin` header must send the token too:
+  `?token=` on `/ws` and `/live`, the `X-SYRAX-Token` header on HTTP.
 - **If the new code cannot start**, the launcher falls back to the last commit that ran well (the known-good
   commit) by itself.
 

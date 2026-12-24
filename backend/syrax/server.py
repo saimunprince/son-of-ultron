@@ -378,14 +378,18 @@ async def voice_status(request: Request):
 
 
 # /self needs the token for every section (audit 2026-12-24). Until then ten "story" sections were open to anyone on
-# the machine. What they return, read against selfmodel.py: `goals` the text of the owner's objectives, lessons and
-# the running task; `memory` what is remembered about the owner (kinds, counts, the newest topics); `identity` the
-# persona and principles the owner wrote; `behavior`, `performance`, `weaknesses` and `proposals` are derived from the
-# owner's tasks and quote them; `capabilities` and `brains` say which tools, skills and providers this installation
-# has. `changes` is commit subjects, public for a pushed commit, but it also names commits that exist only in this
-# checkout, and nothing reads it without a token, so it follows the one rule too: a section list with exceptions is
-# how `goals` came to be open. SELF_OPEN_SECTIONS stays, empty, so a test can pin that it is.
-# The UI reads the self-model over the websocket (`self_model`); probe.py and a local script send the token.
+# the machine. What they return, read against selfmodel.py:
+#   goals        the text of the owner's objectives, the lessons and the running task
+#   behavior     the recent, failed and interrupted tasks with the goal the owner typed
+#   weaknesses   sentences that quote a task's goal
+#   proposals    what SYRAX proposed after the owner's tasks
+#   identity     the absolute paths of this checkout and of the journal (the owner's user name is in them)
+#   memory       counts only (by status, kind and type), but of what is remembered about the owner
+#   performance, capabilities, brains   measures of this installation: timings, which tools and skills, which providers
+#   changes      commit subjects: public for a pushed commit, but commits that exist only in this checkout are named too
+# Only the last four hold no text of the owner's, and nothing reads them without a token (the UI reads the self-model
+# over the websocket, `self_model`; probe.py and a local script send the token). So there is one rule and no list of
+# exceptions: a list is how `goals` came to be open. SELF_OPEN_SECTIONS stays, empty, so a test can pin that it is.
 SELF_OPEN_SECTIONS: frozenset = frozenset()
 
 
