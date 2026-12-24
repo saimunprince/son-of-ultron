@@ -15,7 +15,7 @@ a hosted service.
 |---|---|---|---|
 | 1 | Fresh installation works | **Met** (Linux) | Fresh clone, `syrax.py --setup`, tests, UI build, start, `/ready` 200, clean stop. Section 11. |
 | 2 | Existing user data remains intact | **Met** | Upgrade rehearsed on a copy of the real journal: same row counts, integrity ok. |
-| 3 | Core functionality works | **Met** | The gate is green on the merged commit. Quality run #70 on the live instance: 95.7 % (67 of 70). Section 17. |
+| 3 | Core functionality works | **Met** | Gate green. Quality run #70 on the live instance: 95.7 %. The branch `readiness-2` on a test instance: 94.3 % (66 of 70), three variable cases failing that passed on two reruns. Sections 17 and 18.7. |
 | 4 | All critical tests pass | **Met** | 4,360 tests collected on `readiness-2`; gate GREEN. Sections 11 and 18. |
 | 5 | No known critical security vulnerability remains | **Met on the branch** | The Origin header no longer signs anyone in; every route but `/health` and `/ready` needs the token; private memory is withheld from cloud brains. Proven against a running server. Not merged, not live. Section 18. |
 | 6 | Permissions are enforced | **Met** | One gate for every tool call; tests per level and task kind. |
@@ -267,7 +267,7 @@ its own. Read +7.1 as "not worse", not as a measured gain of that size.
 
 ## 18. Second round, 2026-12-24: security, privacy, brains, verification
 
-Branch `readiness-2`, 35 commits on `main` (`d62a6d7`), 85 files (25 new). **Not merged, not pushed, the live
+Branch `readiness-2`, 37 commits on `main` (`d62a6d7`), 85 files (25 new). **Not merged, not pushed, the live
 service not restarted**: the owner asked to review first. The live instance still runs `d62a6d7`, where an allowed
 Origin alone is still trusted and private memory still reaches cloud brains.
 
@@ -368,3 +368,38 @@ to the schema. The owner's 14 remembered rows were classified: 4 facts and 1 obs
 
 Not tested: Windows and macOS (no such machine here; the lock install falls back to the declared ranges there);
 the pairing screen by hand.
+
+### 18.7 Quality benchmark
+
+Run on a separate instance of the branch (`990502e`, port 8766, its own journal and browser profile, the owner's
+brain settings read through a link), at 14:03 after the free quota reset; 1,336 s; brains Gemini (eight models of
+its pool) and Groq on 3 answers; 11 failovers; no case lost to an outage. The live instance was not touched.
+
+| | Run #70 (live, `dc05e09`) | This run (`990502e`) |
+|---|---|---|
+| Pass rate | 95.7 % (67 of 70) | **94.3 % (66 of 70)** |
+
+**The full-run number is 1.4 points lower.** Case by case:
+
+- **Fixed (2):** `browser_read` (the page was read through a browser tool and the tool's own output held the
+  code) and `deep2_log_report` (failed in #63 and #70).
+- **Failed here, passed in #70 (3):** `restraint` (the brain ran `print("ready")` instead of just answering),
+  `fix_import` (it wrote a new `helpers.py` instead of fixing the import, so the output read "Hello, syrax!"),
+  `self_patch_docs` (it guessed a patch without reading the file, then edited with another tool). Each is a
+  different mistake of a small pool model (`gemini-2.5-flash-lite`, `gemini-3.5-flash-lite`). **Each passed twice
+  when the three were run again, twice, on the same instance.** Their record over the last runs in the live
+  journal: `restraint` 5 of 7, `fix_import` 7 of 8, `self_patch_docs` 7 of 10. No change of this round is in the
+  path of any of the three failures; that is a reading of the traces, not a proof.
+- **Still failing (1): `deep2_data_pipeline`**, 1 of 3 here (the full run and one rerun failed, one rerun
+  passed); 3 of 8 before. The failure changed: the numbers are numbers now and the report was read back, but one
+  order whose product id has a trailing space was lost ("Bo 12.5" for 32.50). The passing attempt printed the raw
+  rows first, as the new rule asks; the failing ones did not. SYRAX rated the failing attempts "high: the change
+  was read back": reading a file back does not prove its content. That gap is real and open.
+
+No judge was loosened and no answer is in any prompt. The one changed check (`browser_read`) is stricter than
+before; the one changed case prompt (`deep2_log_report`) states the form its check always asked for.
+
+**Tokens, measured for the first time** (the three runs on the test instance, 287 answers, all with the provider's
+own numbers): 3,794,660 prompt and 28,291 completion tokens, about 13,200 prompt tokens per call. Nearly all of a
+call is the system prompt and the tool list. One circuit transition was journaled; no private memory was withheld
+(a quality run has none).

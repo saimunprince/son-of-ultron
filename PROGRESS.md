@@ -6,20 +6,46 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Now (2026-12-24, +0600)
 
-- **Stage:** the production mission of 12-24 is merged (`main` = `dc05e09`), live and pushed. Its audit, what was
-  fixed and the verdict: [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md),
-  [docs/CHANGELOG.md](docs/CHANGELOG.md), [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
-- **Quality:** run #70, 95.7 % of 70 cases (2026-12-24, on the mission's code); #63 was 88.6 %. One case that
-  passed before fails now (`browser_read`: right answer, the case's check names an older tool); two still fail
-  (`deep2_data_pipeline`, `deep2_log_report`).
-- **Memory retrieval, measured for the first time:** MRR 0.561 before, 0.723 now, 0.845 with the local embedding
-  model (`python -m syrax.membench`).
+- **Stage:** two rounds on 12-24. The first (the production mission) is merged, live and pushed: `main` =
+  `d62a6d7`. **The second is on the branch `readiness-2` and waits for the owner's review: not merged, not
+  pushed, not live.** What it holds and what proves it: [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md)
+  section 18, [docs/CHANGELOG.md](docs/CHANGELOG.md).
+- **Quality:** live run #70, 95.7 % of 70 cases. The branch on a test instance: 94.3 % (66 of 70): two cases
+  fixed (`browser_read`, `deep2_log_report`), three variable cases failed and passed on two reruns,
+  `deep2_data_pipeline` still fails most of the time.
+- **Memory retrieval:** MRR 0.561 before the first round, 0.723 after, 0.845 with the local embedding model
+  (`python -m syrax.membench`).
 - **Connectors:** news feeds and the notes search work; the calendar, mail and GitHub notifications are built and
   wait for the owner's files in the secrets folder.
-- **Live SYRAX:** runs on `main` (`dc05e09`) as a login service, autonomy level 5, emergency stop off; `/ready` 200.
+- **Live SYRAX:** runs on `main` (`d62a6d7`) as a login service, autonomy level 5, emergency stop off; `/ready`
+  200. On it an allowed Origin still signs in without a token and private memory still reaches cloud brains: both
+  are fixed only on the branch.
+- **Next:** the owner reviews `readiness-2`; after the merge the browser must be paired once
+  (`python syrax.py --open`).
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-24, second round (branch `readiness-2`, not merged)
+
+- **Security:** the Origin header no longer signs anyone in; every route but `/health` and `/ready` needs the
+  token; `/self` needs it for every section; the browser is paired by the launcher. Proven against a running
+  server.
+- **Memory privacy:** private memory is withheld at the provider call from every brain that is not on this
+  computer, also after a failover; tested on the request bodies. A question about private memory goes to the local
+  brain first.
+- **Brains:** provider-reported tokens on every answer; a circuit per brain that survives restarts; measured
+  capability profiles with sample sizes; routing by what the request needs; one escalation to a stronger brain
+  for an unsure answer that changed nothing.
+- **Verification:** steps and acceptance criteria from the request's own words; a verdict per finished request
+  from the journal; a write by code is no longer counted as a reading.
+- **Execution:** a time limit on every tool call; the same send recognised across spacing; an opt-in watchdog for
+  a hung core.
+- **Quality cases:** `browser_read` accepts either browser tool when its output held the page's code; one
+  general prompt rule about reading files before and after computing.
+- **Installs and documents:** installs from the lock; the WebSocket protocol document with a drift test.
+- **Checked:** gate GREEN (4,360 tests), fresh clone, upgrade on a copy of the real journal, benchmark 94.3 %.
+- **Not checked:** Windows, macOS, the pairing screen by hand.
 
 ### 2026-12-24: production mission
 
