@@ -594,6 +594,14 @@ CREATE TABLE IF NOT EXISTS knowledge_links (
 );
 CREATE INDEX IF NOT EXISTS knowledge_links_subject ON knowledge_links(subject);
 CREATE INDEX IF NOT EXISTS knowledge_links_object ON knowledge_links(object);
+CREATE TABLE IF NOT EXISTS knowledge_vectors (
+  text_hash    TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  dim          INTEGER NOT NULL,
+  vec          BLOB NOT NULL,
+  created      REAL NOT NULL,
+  PRIMARY KEY (text_hash, model)
+);
 CREATE TABLE IF NOT EXISTS skills (
   name              TEXT PRIMARY KEY,
   version           INTEGER NOT NULL DEFAULT 1,
@@ -1668,8 +1676,9 @@ class Journal:
 
     def human_facts(self, limit: int = 300) -> List[dict]:
         """Facts the human told SYRAX (kind human), oldest first; earlier versions a correction replaced
-        (SUPERSEDED) are not facts any more and are left out."""
-        limit = max(1, min(int(limit), 1000))
+        (SUPERSEDED) are not facts any more and are left out. Up to 5000 (audit 2026-12-24: the cap of 1000 was
+        under what memory must load so that no fact drops out of recall and dedupe; the rows are short)."""
+        limit = max(1, min(int(limit), 5000))
         with self._lock:
             rows = self._db.execute(
                 f"SELECT * FROM knowledge WHERE kind='human' AND {self._live()} ORDER BY created DESC LIMIT ?", (limit,)
@@ -1714,7 +1723,8 @@ class Journal:
     def forget_knowledge_sync(self, ids: List[int], reason: str = "human asked", task_id: Optional[str] = None) -> List[dict]:
         """Delete knowledge rows (the human's right to be forgotten); the deletion itself is journaled. The earlier
         versions of a forgotten human fact (SUPERSEDED rows a correction left, superseded_by it) go with it, named in
-        the event's `versions`: forgetting a fact forgets what it used to say."""
+        the event's `versions`: forgetting a fact forgets what it used to say. So do the stored vectors of those
+        texts (knowledge_vectors, audit 2026-12-24): a vector of a forgotten fact would still describe it."""
         gone = []
         ts = _now()
         with self._txn() as cur:
@@ -1728,9 +1738,16 @@ class Journal:
                         f"SELECT id FROM knowledge WHERE kind='human' AND superseded_by IN ({','.join('?' * len(todo))})", todo)]
                     versions += nxt
                     todo = nxt
+                claims = [row["claim"]]
+                if versions:
+                    claims += [r[0] for r in cur.execute(
+                        f"SELECT claim FROM knowledge WHERE id IN ({','.join('?' * len(versions))})", versions)]
                 cur.execute("DELETE FROM knowledge WHERE id=?", (int(kid),))
                 if versions:
                     cur.execute(f"DELETE FROM knowledge WHERE id IN ({','.join('?' * len(versions))})", versions)
+                for claim in claims:  # unless another row still says the same words
+                    if cur.execute("SELECT 1 FROM knowledge WHERE claim=? LIMIT 1", (claim,)).fetchone() is None:
+                        cur.execute("DELETE FROM knowledge_vectors WHERE text_hash=?", (self._vector_hash(claim),))
                 gone.append(self._knowledge_dict(row))
                 self._insert_event(cur, ts, task_id, "knowledge.forgotten", {"knowledge_id": int(kid), "kind": row["kind"], "claim": row["claim"][:160], "reason": reason,
                                                                              **({"versions": versions} if versions else {})})
@@ -1947,27 +1964,103 @@ class Journal:
         rows = [self.knowledge(i) for i in ids]
         return [k for k in rows if k and k.get("status") == "ACTIVE"][:limit]
 
-    def knowledge_search(self, query: str, limit: int = 8) -> List[dict]:
-        """Keyword-overlap ranking over claim, excerpt, tags and question; SUPERSEDED rows are not retrieved."""
+    def knowledge_search(self, query: str, limit: int = 8, exclude_origins: Iterable[str] = (),
+                         count_use: bool = True) -> List[dict]:
+        """Keyword-overlap ranking over claim, excerpt, tags and question; SUPERSEDED rows are not retrieved.
+        Audit 2026-12-24: rows tagged "origin:<kind>" for a kind in `exclude_origins` are left out (the `know` tool
+        showed the owner the fixtures of quality runs, memory.HIDDEN_ORIGINS); and `count_use=False` is for a reader
+        that only looks (the knowledge panel): a look is not a use, and counting it inflated the "knowledge used"
+        figure."""
         words = {w for w in re_words(query) if len(w) > 2}
         if not words:
             return []
+        hidden = {f"origin:{o}" for o in exclude_origins or () if o}
         with self._lock:
             rows = self._db.execute(f"SELECT * FROM knowledge WHERE {self._live()} ORDER BY created DESC LIMIT 2000").fetchall()
         scored = []
         for r in rows:
+            if hidden and hidden & set(_loads(r["tags"], [])):
+                continue
             hay = " ".join(str(r[k] or "") for k in ("claim", "excerpt", "tags", "question")).lower()
             hits = sum(1 for w in words if w in hay)
             if hits:
                 scored.append((hits / len(words), r["confidence"], r["created"], r))
         scored.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
         out = [self._knowledge_dict(r) for _, _, _, r in scored[:limit]]
-        if out:
+        if out and count_use:
             with self._txn() as cur:
                 cur.executemany(
                     "UPDATE knowledge SET uses=uses+1, last_used=? WHERE id=?", [(_now(), k["id"]) for k in out]
                 )
         return out
+
+    def touch_knowledge_sync(self, ids: List[int]) -> int:
+        """Count one use for each of these rows (uses + 1, last_used = now), as `knowledge_search` does for its hits
+        (audit 2026-12-24: memory's `recall` read facts back without it, so they all counted as never read). Returns
+        how many rows it touched; 0 on a read-only journal, where only the owning process counts."""
+        ids = sorted({int(i) for i in ids or []})
+        if not ids or self.read_only:
+            return 0
+        ts = _now()
+        with self._txn() as cur:
+            cur.executemany("UPDATE knowledge SET uses=uses+1, last_used=? WHERE id=?", [(ts, i) for i in ids])
+        return len(ids)
+
+    # Vectors of remembered facts (audit 2026-12-24, meaning.py): kept here so a restart does not embed the whole
+    # memory again. Keyed by the sha256 of the fact's text and the embedding model's name; float32, packed.
+
+    @staticmethod
+    def _vector_hash(text: str) -> str:
+        """The key of a claim's vector: the same as meaning.doc_hash (this module imports nothing from the engine)."""
+        return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()
+
+    def knowledge_vectors_get(self, hashes: List[str], model: str) -> Dict[str, List[float]]:
+        """{text_hash: vector} for the hashes stored under `model`. A file from before the table (a read-only handle
+        on an owner that has not restarted yet) simply has none."""
+        from array import array
+
+        out: Dict[str, List[float]] = {}
+        hashes = list(dict.fromkeys(hashes or []))
+        try:
+            with self._lock:
+                for i in range(0, len(hashes), 500):  # under SQLite's limit of bound values
+                    part = hashes[i:i + 500]
+                    for r in self._db.execute(
+                            f"SELECT text_hash, dim, vec FROM knowledge_vectors WHERE model=? AND text_hash IN ({','.join('?' * len(part))})",
+                            (model, *part)):
+                        vec = array("f")
+                        vec.frombytes(r["vec"])
+                        if len(vec) == r["dim"]:  # a row cut short is not a vector
+                            out[r["text_hash"]] = vec.tolist()
+        except (sqlite3.OperationalError, ValueError):
+            return {}
+        return out
+
+    def knowledge_vectors_put(self, rows: List[tuple], model: str) -> int:
+        """Store (text_hash, vector) pairs under `model`, replacing what was there. Returns how many were written;
+        0 on a read-only journal (a second process reads the owner's vectors and writes none)."""
+        from array import array
+
+        rows = [(h, array("f", v)) for h, v in rows or [] if h and v]
+        if not rows or self.read_only:
+            return 0
+        ts = _now()
+        with self._txn() as cur:
+            cur.executemany("INSERT OR REPLACE INTO knowledge_vectors(text_hash, model, dim, vec, created) VALUES (?,?,?,?,?)",
+                            [(h, model, len(v), v.tobytes(), ts) for h, v in rows])
+        return len(rows)
+
+    def prune_knowledge_vectors(self, keep_model: Optional[str] = None) -> int:
+        """Delete the vectors whose text is no longer a retrievable claim (rewritten, superseded or forgotten), and,
+        with `keep_model`, those of any other embedding model. Returns how many went; for the maintenance run."""
+        if self.read_only:
+            return 0
+        with self._txn() as cur:
+            live = {self._vector_hash(r[0]) for r in cur.execute(f"SELECT claim FROM knowledge WHERE {self._live()}")}
+            dead = [(r[0], r[1]) for r in cur.execute("SELECT text_hash, model FROM knowledge_vectors")
+                    if r[0] not in live or (keep_model is not None and r[1] != keep_model)]
+            cur.executemany("DELETE FROM knowledge_vectors WHERE text_hash=? AND model=?", dead)
+        return len(dead)
 
     # ——— benchmarks + experiments (performance is measured, never asserted) ———
 

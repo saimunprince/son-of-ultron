@@ -11,11 +11,20 @@ Inspection, correction and export (2026-10-25): `MemoryStore.facts()` carries ea
 basis, created, last_used, uses) for the memory panel; `correct` lets the human rewrite one fact in place (journaled
 as `knowledge.updated` with `previous`); `export` writes config/exports/memory-<stamp>.json (gitignored), also reachable
 as `python -m syrax.memory --export [path]`.
+
+Retrieval (audit 2026-12-24). Recall ranked a fact by the raw count of words it shares with the query, so "the",
+"owner" and "human" matched every fact, and the facts near in meaning were appended after every word hit. Now the
+word score weighs each shared word by how rare it is among the facts (`ranked`), function words of English and
+Banglish do not count, and the word ranking and the meaning ranking are fused in one place (`hybrid`, reciprocal
+rank fusion). `syrax.membench` measures it. The prompt block always carries the owner's rules and preferences
+(`prompt_block`), and two statements of the human about the same single-valued thing ("lives in Dhaka", then
+"lives in Chittagong") no longer both stay ACTIVE (`_slot`).
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -32,8 +41,21 @@ from app.tool.base import BaseTool
 
 MEMORY_FILE = Path(os.getenv("SYRAX_MEMORY_FILE", PROJECT_ROOT / "config" / "memory.json"))
 HISTORY_FILE = Path(os.getenv("SYRAX_HISTORY_FILE", PROJECT_ROOT / "config" / "history.jsonl"))
-MAX_FACTS = 300
+# Audit 2026-12-24: MAX_FACTS was 300 and was the LOAD limit of `facts()`, so the 301st-oldest fact left recall, the
+# dedupe of `remember` and the rule check without a word. Every fact is loaded now (a few thousand short rows is one
+# indexed read of a few milliseconds; journal.human_facts allows this many); the prompt keeps its own, smaller caps.
+MAX_FACTS = 5000
+# The prompt block (audit 2026-12-24). It took the newest PROMPT_FACTS rows BEFORE grouping by type, and autofacts
+# can add 25 rows a day: a rule the owner set months ago silently left every prompt. Rules and preferences are how the
+# owner wants SYRAX to behave, so all of them are in the block (the newest PROMPT_RULES / PROMPT_PREFERENCES when
+# there are more); PROMPT_FACTS is the room for facts, then observations. PROMPT_MEMORY_CHARS bounds the whole
+# section: 140 rows of the usual 60-80 characters fit in it, and a memory of 400-character rows cannot balloon the
+# prompt (about 3,000 tokens at most). Under the cap, rules are written first, then preferences, facts, observations.
 PROMPT_FACTS = 60
+PROMPT_RULES = 40
+PROMPT_PREFERENCES = 40
+PROMPT_MEMORY_CHARS = 12000
+OBSERVATION_DAYS = 30  # an observation not confirmed or used for this long leaves the prompt (it is still recalled)
 PROMPT_EXCHANGES = 6
 MAX_HISTORY = 200
 
@@ -159,6 +181,21 @@ _STOP = {"the", "and", "that", "this", "with", "for", "from", "are", "was", "wer
 _EXPLICIT = re.compile(r"\b(remember|memori[sz]e|note that|keep in mind|don'?t forget|do not forget|mone rakh\w*|"
                        r"mone rekh\w*|mone thake\w*|yaad rakh\w*|bhule (?:jeo|jaio|jabe) na|bhulo na)\b"
                        r"|মনে রাখ|মনে রেখ|ভুলে যেও না|ভুলো না", re.I)
+# Audit 2026-12-24: the explicit phrase vouched for ANY text when it stood anywhere in what the human said:
+# remember("The human is diabetic", said="remember to buy sugar") became the human's own fact at 1.0. The phrase
+# vouches only for what it introduces: the text must be grounded in the words that FOLLOW it (`vouched`). The bar is
+# EXPLICIT_GROUNDING, a little under GROUNDING, with the subject set aside: "remember that I am vegetarian" is
+# stored as "The human is vegetarian", and "I like dark themes" as "Prince prefers dark themes".
+# The Banglish and Bengali phrases still vouch as before: the stored sentence is English and shares no word with
+# "amar priyo rong sobuj", so there is nothing to measure it against (a known limit, see `vouched`).
+EXPLICIT_GROUNDING = 0.5
+_EXPLICIT_ENGLISH = re.compile(r"remember|memori[sz]e|note that|keep in mind|don'?t forget|do not forget", re.I)
+_SUBJECT_FILLER = {"human", "owner", "user", "person"}
+_POINTS_BACK = {"please", "thanks", "thank", "okay"}  # "..., remember that please": the phrase points at what came before
+# A row taken automatically from the human's words (autofacts, `via`) is theirs, but nobody asked for it to be kept and
+# a small model chose the sentence: it weighs less than an explicit `remember`, so the explicit statement wins.
+AUTO_CONFIDENCE = 0.8
+AUTO_BASIS = "human's own words, not an explicit remember"
 INFERRED_BASIS = "SYRAX inferred from the conversation (remember tool): the human never said this"
 OBSERVED_BASIS = "SYRAX observed (remember tool, type observation): an inference, not the human's words"
 # `forget` by words: the needle must be a whole word or phrase of at least FORGET_MIN_CHARS (test_memory.test_tools
@@ -220,6 +257,161 @@ def grounded(text: str, said: str) -> bool:
         return True
     mine = content_words(text)
     return bool(mine) and len(mine & _words(said)) / len(mine) >= GROUNDING
+
+
+def _stem_set(text: str) -> set:
+    """The words of `text` in one form: no possessive 's, one spelling, no plural s (so "editors" is "editor")."""
+    out = set()
+    for w in _words(text):
+        w = w[:-2] if w.endswith("'s") else w.strip("'")
+        w = _SPELLING.get(w, w)
+        out.add(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    return out
+
+
+def vouched(text: str, said: str) -> bool:
+    """True when an explicit "remember ..." of the human covers `text` (audit 2026-12-24): at least
+    EXPLICIT_GROUNDING of the text's content words, its subject set aside, stand in the words that follow the phrase.
+    A phrase with nothing after it ("I am allergic to peanuts. Remember that.") points back, and the text is measured
+    against everything the human said. A Banglish or Bengali phrase vouches by itself: the stored English sentence
+    cannot be measured against those words. That limit is known: there, the model's sentence is taken at its word."""
+    mine = {w for w in _stem_set(text) if w not in _STOP} - _SUBJECT_FILLER
+    for m in _EXPLICIT.finditer(said or ""):
+        if not _EXPLICIT_ENGLISH.fullmatch(m.group(0)):
+            return True
+        tail = said[m.end():]
+        if not content_words(tail) - _POINTS_BACK:
+            tail = said
+        if grounded(text, tail) or (mine and len(mine & _stem_set(tail)) / len(mine) >= EXPLICIT_GROUNDING):
+            return True
+    return False
+
+
+# Retrieval by words (audit 2026-12-24). The old score was len(query words & fact words): no word was worth more than
+# another, so a query's "the", "owner" or "what" pulled in every fact. Function words of English and Banglish are
+# set aside (`_words` already drops everything of one or two letters: a, is, of, to, my, er, ki, ta), and each
+# remaining shared word counts by its rarity among the facts searched (the BM25 form of IDF: a word in one fact of
+# forty weighs about 3.3, a word in half of them 0.7).
+_RECALL_STOP = _STOP | {
+    "human", "owner", "user", "what", "which", "who", "whom", "whose", "where", "when", "why", "how", "does", "did",
+    "tell", "know", "there", "here", "some", "any", "can", "could", "would", "will", "shall", "our", "she", "him",
+    "ami", "amar", "amake", "amader", "amra", "tumi", "tomar", "tomra", "apni", "apnar", "kon", "koto", "kothay",
+    "keno", "kivabe", "ache", "hoy", "holo", "kore", "bolo", "jano", "eta", "ota", "ebong", "theke", "jonno"}
+RRF_K = 60  # reciprocal rank fusion's constant (Cormack, Clarke and Buettcher 2009): score = sum of 1 / (60 + rank)
+
+
+def _terms(text: str) -> set:
+    """The words a fact or a query is searched by: `_stem_set` of what is not a function word."""
+    return _stem_set(" ".join(w for w in re.findall(r"[\w']+", str(text or "").lower())
+                              if w not in _RECALL_STOP and (w[:-2] if w.endswith("'s") else w) not in _RECALL_STOP))
+
+
+def word_scores(query: str, facts: List[dict]) -> List[float]:
+    """One score per fact: the sum of the IDF weights of the words it shares with `query`, 0.0 for none. A query made
+    of function words only ("who am I") is searched by its plain words, so it still finds what the old count found."""
+    q, docs = _terms(query), [_terms(f.get("text", "")) for f in facts]
+    if not q:
+        q, docs = _words(query), [_words(f.get("text", "")) for f in facts]
+    n = len(docs)
+    idf = {}
+    for w in q:
+        df = sum(1 for d in docs if w in d)
+        idf[w] = math.log(1.0 + (n - df + 0.5) / (df + 0.5))
+    return [sum(idf[w] for w in sorted(q & d)) for d in docs]  # sorted: one order of summing, so equal sets tie exactly
+
+
+def ranked(query: str, facts: List[dict]) -> List[dict]:
+    """The facts that share a counted word with `query`, best first by `word_scores`; equal scores go to the newer
+    fact, then to the surer one. `facts` is oldest first (`MemoryStore.facts`)."""
+    scored = [(s, f.get("created") or 0.0, f.get("confidence") or 0.0, i, f)
+              for i, (s, f) in enumerate(zip(word_scores(query, facts), facts)) if s > 0]
+    return [x[4] for x in sorted(scored, key=lambda x: (-x[0], -x[1], -x[2], -x[3]))]
+
+
+def hybrid(query: str, facts: List[dict], near_ids: Optional[List[str]] = None, limit: int = 15) -> List[dict]:
+    """Word ranking and meaning ranking fused by reciprocal rank fusion (audit 2026-12-24). `near_ids` are the ids
+    of the facts the embedding model holds near the query, best first (`meaning.near` over `meaning.scores`); a fact
+    scores 1 / (RRF_K + rank) in each ranking it is in. So a fact both rankings name comes first, and the fact
+    nearest in meaning stands beside the best word hit instead of after the last one. Equal scores go to the fact
+    the meaning ranking names: its bar is high (meaning.MIN_SIM), while one shared word is enough for a word hit.
+    Without `near_ids` (no model) the result is exactly the word ranking."""
+    words = ranked(query, facts)
+    by_id = {str(f["id"]): f for f in facts}
+    near = [str(i) for i in (near_ids or []) if str(i) in by_id]
+    if not near:
+        return words[:limit]
+    score: dict = {}
+    word_rank = {str(f["id"]): r for r, f in enumerate(words, 1)}
+    near_rank = {i: r for r, i in reversed(list(enumerate(near, 1)))}  # the first place of an id named twice
+    for i, r in word_rank.items():
+        score[i] = 1.0 / (RRF_K + r)
+    for i, r in near_rank.items():
+        score[i] = score.get(i, 0.0) + 1.0 / (RRF_K + r)
+    far = len(facts) + 1
+    order = sorted(score, key=lambda i: (-score[i], near_rank.get(i, far), word_rank.get(i, far)))
+    return [by_id[i] for i in order][:limit]
+
+
+# Same slot (audit 2026-12-24). "The owner lives in Dhaka" and, later, "The owner lives in Chittagong" share no
+# `_subject` and only 0.6 of their words, so both stayed ACTIVE and the prompt stated both. A statement of one of the
+# forms below names ONE value for its subject: the newer statement of the human replaces the older (which stays as a
+# SUPERSEDED row). Deliberately narrow: only verbs that take one value. "likes tea" / "likes coffee", "has a brother
+# named A" / "has a sister named B", "knows Python" / "knows Go" can all be true together and are never merged.
+# "X's <attribute> is ..." (favourite editor, birthday, age) is already one subject for `_subject`.
+_SLOT_FORMS = (
+    # (relation, pattern, the value must be a name: "lives in a flat" and "works at night" are not places)
+    ("lives in", re.compile(r"(?P<s>.+?)\s+(?:now\s+|currently\s+)?(?:lives?|is living|resides?|is based)\s+in\s+(?P<o>.+)", re.I), True),
+    ("works at", re.compile(r"(?P<s>.+?)\s+(?:now\s+|currently\s+)?(?:works?|is working|is employed)\s+(?:at|for)\s+(?P<o>.+)", re.I), True),
+    ("is called", re.compile(r"(?P<s>.+?)\s+(?:is|are)\s+(?:called|named)\s+(?P<o>.+)", re.I), False),
+    ("was born in", re.compile(r"(?P<s>.+?)\s+(?:was|were)\s+born\s+in\s+(?P<o>.+)", re.I), False),
+    ("was born on", re.compile(r"(?P<s>.+?)\s+(?:was|were)\s+born\s+on\s+(?P<o>.+)", re.I), False),
+    ("age", re.compile(r"(?P<s>.+?)\s+(?:is|are)\s+(?P<o>\d{1,3})\s+years?\s+old", re.I), False),
+    # Banglish: "ami Dhaka te thaki", "Prince thake Dhaka te"
+    ("lives in", re.compile(r"(?P<s>.+?)\s+thak\w*\s+(?P<o>.+?)\s*(?:\s(?:te|e))?", re.I), False),
+    ("lives in", re.compile(r"(?P<s>.+?)\s+(?P<o>\S+(?:\s\S+)?)\s+(?:te|e)\s+thak\w*", re.I), False),
+)
+_PREFERS_OVER = re.compile(r"(?P<s>.+?)\s+prefers?\s+(?P<a>.+?)\s+(?:over|to|rather than)\s+(?P<b>.+)", re.I)
+_SAID_WRAP = re.compile(r'the (?:owner|human|user) said:\s*"(?P<q>.+)"', re.I)  # autofacts keeps Banglish as the quote
+_SELF = {"human", "owner", "user", "ami", "i"}
+SLOT_SUBJECT_WORDS = 4  # a longer "subject" is a sentence ("my friend who moved last year lives in ..."), not a name
+
+
+def _slot_subject(words: str) -> Optional[tuple]:
+    out = []
+    for w in re.findall(r"[\w']+", words.lower()):
+        w = w[:-2] if w.endswith("'s") else w
+        if w not in ("the", "a", "an"):
+            out.append("owner" if w in _SELF else w)
+    return tuple(out) if 0 < len(out) <= SLOT_SUBJECT_WORDS else None
+
+
+def _slot(text: str) -> Optional[tuple]:
+    """(subject, relation, value) when `text` states the one value of a single-valued thing about its subject, else
+    None. Two texts with the same subject and relation and different values contradict each other."""
+    t = str(text or "").strip().rstrip(".!। ").strip()
+    wrap = _SAID_WRAP.fullmatch(t)
+    if wrap:
+        t = wrap.group("q").strip().rstrip(".!। ").strip()
+    m = _PREFERS_OVER.fullmatch(t)
+    if m and _slot_subject(m.group("s")):
+        a, b = _normal(m.group("a")), _normal(m.group("b"))
+        if a and b:  # the pair is the slot: "tea over coffee" answers "coffee over tea", not "dark over light themes"
+            return _slot_subject(m.group("s")), "prefers " + " / ".join(sorted((a, b))), a
+    for relation, pattern, named in _SLOT_FORMS:
+        m = pattern.fullmatch(t)
+        if not m:
+            continue
+        subject, value = _slot_subject(m.group("s")), m.group("o").strip()
+        if subject is None or not _normal(value) or (named and not (value[0].isupper() or value[0].isdigit())):
+            continue
+        return subject, relation, _normal(value)
+    return None
+
+
+def same_slot(new: str, old: str) -> bool:
+    """True when `new` and `old` name different values for the same single-valued thing (`_slot`)."""
+    a, b = _slot(new), _slot(old)
+    return a is not None and b is not None and a[:2] == b[:2] and a[2] != b[2]
 
 
 def names(needle: str, said: str) -> bool:
@@ -302,10 +494,14 @@ class MemoryStore:
                  origin: Optional[str] = None, task_id: Optional[str] = None, via: Optional[str] = None) -> str:
         """Store `text`. `said` is what the human said this task (None: unknown, the caller vouches for the text):
         a fact, preference or rule that is not grounded in it is stored as an observation (confidence 0.5, basis
-        INFERRED_BASIS), never as the human's own word; "remember that ..." from the human keeps it a fact.
+        INFERRED_BASIS), never as the human's own word; "remember that ..." from the human keeps what follows it a
+        fact (`vouched`). Two statements of the human about one single-valued thing (`same_slot`: "lives in Dhaka",
+        then "lives in Chittagong") are one row: the newer text replaces the older, which stays as a SUPERSEDED row.
         `origin` is the kind of the task that calls (None or "conversation": the owner), `task_id` its id; a row from
         any other kind is tagged "origin:<kind>", and a HIDDEN_ORIGINS row only ever updates rows of its own origin.
-        `via` names who called when it was not the remember tool (autofacts): it is added to the row's basis."""
+        `via` names who called when it was not the remember tool (autofacts): the row is the human's own words taken
+        automatically, so its basis says so (AUTO_BASIS and `via`) and it weighs AUTO_CONFIDENCE, under an explicit
+        `remember`; it never rewrites a row that already says the same at a higher confidence."""
         text = " ".join(str(text or "").split())[:400]
         if not text:
             return "Nothing to remember."
@@ -313,7 +509,7 @@ class MemoryStore:
             return "Refused: that looks like a secret (password/key/token). Secrets are never stored."
         kind = kind if kind in TYPES else infer_type(text)
         inferred = False
-        if said is not None and kind != "observation" and not (_EXPLICIT.search(said) or grounded(text, said)):
+        if said is not None and kind != "observation" and not (vouched(text, said) or grounded(text, said)):
             kind, inferred = "observation", True
         new = _words(text)
         origin = origin if origin and origin != OWNER_ORIGIN else None
@@ -321,6 +517,8 @@ class MemoryStore:
         tags = ["memory", f"type:{kind}"] + sorted(new)[:6] + ([f"origin:{origin}"] if origin else [])
         if kind == "observation":  # SYRAX's own inference: half the weight of the human's word, and labelled so
             conf, basis = 0.5, (INFERRED_BASIS if inferred else OBSERVED_BASIS)
+        elif via:
+            conf, basis = AUTO_CONFIDENCE, AUTO_BASIS
         else:
             conf, basis = 1.0, "human said (remember tool)"
         if via:
@@ -338,11 +536,13 @@ class MemoryStore:
                 old = _words(f["text"])
                 subj_new = _subject(text)
                 subj_old = _subject(f["text"])
-                same_subject = subj_new is not None and subj_new == subj_old and text != f["text"]
+                same_subject = (subj_new is not None and subj_new == subj_old and text != f["text"]) or same_slot(text, f["text"])
                 if not same_subject and not (old and new and _overlap(old, new) > 0.8):
                     continue
                 if f.get("type") != "observation" and kind == "observation":
                     return f"Kept what the human said: {f['text']} (an observation never overwrites it)"
+                if via and _normal(text) == _normal(f["text"]) and (f.get("confidence") or 0.0) > conf:
+                    return f"Already remembered: {f['text']} (the human's explicit word stays as it is)"
                 # the new row takes the new type and confidence: a human fact over an observation is a fact at 1.0
                 j.update_knowledge_claim_sync(int(f["id"]), text, task_id=task_id, confidence=conf, tags=tags, basis=basis)
                 was = f" (was an observation, now a {kind} at {conf:.1f})" if f.get("type") == "observation" and kind != "observation" else ""
@@ -355,12 +555,20 @@ class MemoryStore:
         return f"Remembered ({kind}): {text}{aside}"
 
     def recall(self, query: str = "", limit: int = 15, origin: Optional[str] = None) -> List[dict]:
+        """The facts that share a counted word with `query`, best first (`ranked`: rare words weigh more, function
+        words nothing); the latest facts for an empty query."""
         facts = self.facts(origin)
-        q = _words(query)
-        if not q:
+        if not _words(query):
             return facts[-limit:]
-        scored = [(len(q & _words(f["text"])), i, f) for i, f in enumerate(facts)]
-        return [f for s, _, f in sorted(scored, key=lambda x: (-x[0], -x[1])) if s > 0][:limit]
+        return ranked(query, facts)[:limit]
+
+    def used(self, facts: List[dict]) -> int:
+        """Count a use for facts that were read back (audit 2026-12-24: `know` counted its hits, `recall` did not, so
+        the self-model's "never read back" was wrong for memory). Never fails the recall that calls it."""
+        try:
+            return self._journal().touch_knowledge_sync([int(f["id"]) for f in facts if str(f.get("id")).isdigit()])
+        except Exception:
+            return 0
 
     def forget(self, query: str, said: Optional[str] = None, origin: Optional[str] = None) -> List[str]:
         """Delete the memories `query` names (a fact id, 'everything', or words matched as whole words). Raises
@@ -432,7 +640,7 @@ class MemoryStore:
             j = self._journal()
             self._migrate()
             facts = []
-            for k in j.human_facts(1000):
+            for k in j.human_facts(MAX_FACTS):
                 f = self._as_fact(k)
                 if k.get("source_url"):
                     f["source_url"] = k["source_url"]
@@ -509,18 +717,47 @@ class MemoryStore:
             _atomic_write(self.history_file, "")
 
     # ——— prompt block ———
-    def prompt_block(self) -> str:
-        facts = self.facts()[-PROMPT_FACTS:]
-        now = time.time()
-        thirty_days_ago = now - 30 * 86400
-        filtered_facts = []
+    def _prompt_facts(self, query: Optional[str] = None) -> List[dict]:
+        """The facts the prompt block shows, oldest first (audit 2026-12-24). Every rule and preference (the newest
+        PROMPT_RULES / PROMPT_PREFERENCES when there are more), then PROMPT_FACTS rows of facts and, in what room is
+        left, observations not older than OBSERVATION_DAYS. Newest first; with `query`, the facts and observations
+        that match its words come before the newest (`ranked`: words only, no model is asked while a prompt is
+        built). PROMPT_MEMORY_CHARS bounds the whole: rules are counted first, so they are the last to be cut."""
+        facts = self.facts()
+        cut = time.time() - OBSERVATION_DAYS * 86400
+        by_type: dict = {t: [] for t in TYPES}
         for f in facts:
-            if f.get("type") == "observation":
+            t = f.get("type", "fact") if f.get("type", "fact") in TYPES else "fact"
+            if t == "observation":
                 eff = f.get("updated") if f.get("updated") is not None else f.get("created")
-                if eff is not None and eff < thirty_days_ago:
+                if eff is not None and eff < cut:
                     continue
-            filtered_facts.append(f)
-        facts = filtered_facts
+            by_type[t].append(f)
+
+        def pick(rows: List[dict], room: int, relevant: bool) -> List[dict]:
+            newest = list(reversed(rows))
+            if relevant and query and query.strip():
+                first = ranked(query, rows)
+                seen = {id(f) for f in first}
+                newest = first + [f for f in newest if id(f) not in seen]
+            return newest[:max(0, room)]
+
+        chosen = pick(by_type["rule"], PROMPT_RULES, False) + pick(by_type["preference"], PROMPT_PREFERENCES, False)
+        told = pick(by_type["fact"], PROMPT_FACTS, True)
+        chosen += told + pick(by_type["observation"], PROMPT_FACTS - len(told), True)
+        kept, size = set(), 0
+        for f in chosen:  # in order of importance: what does not fit under the cap is left out, never cut in half
+            size += len(f["text"]) + 3
+            if size > PROMPT_MEMORY_CHARS:
+                break
+            kept.add(id(f))
+        return [f for f in facts if id(f) in kept]
+
+    def prompt_block(self, query: Optional[str] = None) -> str:
+        """The memory part of the system prompt. `query` (the request at hand; optional, the agent passes none today)
+        chooses the facts and observations by their relevance to it instead of the newest only; rules and preferences
+        are always there (`_prompt_facts`)."""
+        facts = self._prompt_facts(query)
         recent = self.recent()
         parts = []
         if facts:
@@ -623,18 +860,21 @@ class RecallTool(BaseTool):
             hits = store.recall(query, origin=origin)
         if query.strip():
             # audit 2026-12-15: facts near in meaning that share no word with the query (meaning.py, the local
-            # embedding model; skipped silently when it is absent)
+            # embedding model; skipped silently when it is absent). Audit 2026-12-24: they were appended after every
+            # word hit, so the nearest fact could be last; both rankings are fused now (`hybrid`), and the vectors of
+            # the facts are kept in the journal database, so a restart does not embed the whole memory again.
             import asyncio as _asyncio
 
             from syrax import meaning
 
             try:
                 pool = store.facts(origin) if self.origin_provider is not None else store.facts()
-                seen = {f["id"] for f in hits}
-                near = await _asyncio.to_thread(meaning.rank, query, [f for f in pool if f["id"] not in seen], 5)
-                hits = list(hits) + near
+                sims = await _asyncio.to_thread(meaning.scores, query, pool, store._journal())
+                near = [pool[i]["id"] for i in meaning.near(sims)] if sims else []
+                hits = hybrid(query, pool, near)
             except Exception:
                 pass
+            await _asyncio.to_thread(store.used, hits)  # read back: it counts as a use, as a `know` hit does
         out = "\n".join(f"[{f['id']}] ({f.get('type', 'fact')}) {_marked(f)}" for f in hits) or "No matching memories."
         if past and query.strip() and origin != "eval":
             # audit 2026-12-15: earlier conversations, ranked by FTS5 (pastsearch); a quality case never reads them

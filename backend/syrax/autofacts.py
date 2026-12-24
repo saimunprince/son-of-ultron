@@ -20,6 +20,10 @@ What may become a memory.
 - At most MAX_PER_REQUEST per request and MAX_PER_DAY a day; a duplicate updates the row it matches
   (`MemoryStore.remember`). Each row's basis says it was taken automatically, and the UI is told what was kept
   ("Noted: ..."), so the owner can correct or delete it in the memory panel. Every run is journaled (`memory.auto`).
+- Audit 2026-12-24: such a row was stored at confidence 1.0 with the basis "human said (remember tool)", as if the
+  human had asked for it. It is their words, but a small model chose the sentence and nobody asked: `remember` now
+  files a `via` row at memory.AUTO_CONFIDENCE (0.8) with the basis memory.AUTO_BASIS, so an explicit `remember`
+  outweighs it, and it never pulls a row the human stated explicitly down to its own weight.
 
 `SYRAX_AUTO_MEMORY=0` switches it off. The model call is injectable; the test suite never calls a model."""
 

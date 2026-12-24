@@ -415,11 +415,19 @@ class KnowTool(BaseTool):
         "required": ["query"],
     }
     journal: Optional[Any] = Field(default=None, exclude=True)
+    # (task kind, task_id) of the task that calls, as for the memory tools; None = the owner's own
+    origin_provider: Optional[Callable[[], tuple]] = Field(default=None, exclude=True)
 
     async def execute(self, query: str) -> ToolResult:
         if self.journal is None:
             return ToolResult(error="knowledge store unavailable")
-        rows = await asyncio.to_thread(self.journal.knowledge_search, query)
+        # audit 2026-12-24: rows a quality case remembered (origin:eval) are fixtures, never knowledge for the owner;
+        # only a task of that same kind reads them back, the way MemoryStore.facts(origin) does
+        from syrax.memory import HIDDEN_ORIGINS
+
+        origin = self.origin_provider()[0] if self.origin_provider else None
+        hidden = tuple(o for o in HIDDEN_ORIGINS if o != origin)
+        rows = await asyncio.to_thread(self.journal.knowledge_search, query, 8, hidden)
         if not rows:
             return ToolResult(output="Nothing stored about that yet. Use `research` to find out.")
         # DISPUTED is the row's own state (audit 2026-10-27: it was recomputed from the last 3000 events and aged
