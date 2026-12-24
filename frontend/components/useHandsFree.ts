@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MicListener, type MicState } from "@/lib/mic";
 import { API_BASE } from "@/lib/syraxClient";
+import { apiFetch } from "@/lib/pairing";
 import { duck, isSpeaking } from "@/lib/speech";
 import { interpret, type Heard, type HeardContext } from "@/lib/wake";
 import { WebSpeechEar, webSpeechAvailable } from "@/lib/webSpeech";
@@ -84,7 +85,7 @@ export function useHandsFree({ context, onHeard, onLevel, lang, micId = "", loca
       try {
         const ctx = ctxRef.current();
         const path = sttPath({ local: localWakeRef.current, pushed, armed: ctx.armed, speaking: ctx.speaking });
-        const res = await fetch(`${API_BASE}${path}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav });
+        const res = await apiFetch(`${API_BASE}${path}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav });
         if (!res.ok) throw new Error(`speech recognition failed (${res.status})`);
         const { text } = (await res.json()) as { text: string };
         deliver(text, pushed);

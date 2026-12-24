@@ -112,7 +112,9 @@ export class LiveTalk {
     ws.onopen = () => {
       if (!this.ended) this.frameTimer ??= setInterval(() => this.sendFrame(), FRAME_MS);
     };
-    ws.onclose = () => this.finish("off");
+    // 4401: the core refused this browser's token (audit 2026-12-24, backend/syrax/auth.py); said, not a silent "off"
+    ws.onclose = (ev?: { code?: number }) =>
+      ev?.code === 4401 ? this.finish("error", "this browser is not paired with SYRAX") : this.finish("off");
   }
 
   /** A typed line into the live conversation (it sees the shared screen); false when the session is not open. */

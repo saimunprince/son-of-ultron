@@ -3,6 +3,7 @@
  * own speechSynthesis when the backend voice is unavailable. */
 
 import { API_BASE } from "@/lib/syraxClient";
+import { apiFetch } from "@/lib/pairing";
 import { applySink } from "@/lib/audioDevices";
 
 export interface SpeakHandlers {
@@ -177,7 +178,7 @@ export async function speak(text: string, h: SpeakHandlers = {}): Promise<void> 
   stopSpeaking();
   if (!text.trim()) return;
   try {
-    const res = await fetch(`${API_BASE}/tts`, {
+    const res = await apiFetch(`${API_BASE}/tts`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text }),

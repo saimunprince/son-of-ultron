@@ -673,7 +673,11 @@ export type ClientMessage =
   | { type: "brain_models"; id: string; api_key?: string }
   | { type: "brain_test"; id: string };
 
-export type LinkState = "connecting" | "online" | "offline";
+/** "unpaired" (audit 2026-12-24): the core answers, but this browser has no token for it or the core refused the
+ * one it has. Not "offline": that stays for a core that does not answer. */
+export type LinkState = "connecting" | "online" | "offline" | "unpaired";
+/** Why the link is unpaired: no token in this browser, or the core closed the socket with UNAUTHORIZED_CLOSE. */
+export type UnpairedReason = "missing" | "refused";
 
 export const DEFAULT_WS_URL =
   process.env.NEXT_PUBLIC_SYRAX_WS ?? "ws://127.0.0.1:8765/ws";
@@ -683,7 +687,25 @@ export const API_BASE = DEFAULT_WS_URL.replace(/^ws(s?):/, "http$1:").replace(/\
 
 interface Handlers {
   onEvent: (e: ServerEvent) => void;
-  onLink: (s: LinkState) => void;
+  onLink: (s: LinkState, why?: UnpairedReason) => void;
+}
+
+/** The close code the core gives a websocket with no token or a wrong one (backend/syrax/auth.py). A core that is
+ * not running, or a foreign Origin, closes with 1006: only this code says "pair this browser". */
+export const UNAUTHORIZED_CLOSE = 4401;
+/** How long an unpaired client waits before it looks again. A refused token is refused again a moment later, so
+ * there is no fast retry; a slow one picks up a token another tab stored (`python syrax.py --open`). */
+export const UNPAIRED_RETRY_MS = 15000;
+
+/** A websocket URL with the token on it: a browser cannot set a header on a websocket, so it travels as `?token=`. */
+export function withToken(url: string, token: string | null): string {
+  if (!token) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+}
+
+interface Pairing {
+  /** This browser's token, read at every attempt (it may have been stored since the last one); null for none. */
+  token: () => string | null;
 }
 
 /** How often the client pings the backend. */
@@ -705,10 +727,13 @@ export class SyraxClient {
   // plain fields, not parameter properties: Node's type stripping runs this file in tests (F6)
   private url: string;
   private handlers: Handlers;
+  private pairing: Pairing | null;
 
-  constructor(url: string, handlers: Handlers) {
+  /** With `pairing` the client sends the token and reports "unpaired" when it has none or it is refused. */
+  constructor(url: string, handlers: Handlers, pairing: Pairing | null = null) {
     this.url = url;
     this.handlers = handlers;
+    this.pairing = pairing;
   }
 
   connect() {
@@ -718,10 +743,20 @@ export class SyraxClient {
 
   private open() {
     if (this.stopped) return;
+    let url = this.url;
+    if (this.pairing) {
+      const token = this.pairing.token();
+      if (!token) {
+        // no socket is opened without a token: the core would only close it
+        this.unpaired("missing");
+        return;
+      }
+      url = withToken(url, token);
+    }
     this.handlers.onLink("connecting");
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.url);
+      ws = new WebSocket(url);
     } catch {
       this.scheduleReconnect();
       return;
@@ -746,18 +781,30 @@ export class SyraxClient {
         /* ignore malformed frames */
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (ev?: { code?: number }) => {
       this.clearHeartbeat();
       this.ws = null;
+      if (ev?.code === UNAUTHORIZED_CLOSE) {
+        this.unpaired("refused");
+        return;
+      }
       this.handlers.onLink("offline");
       this.scheduleReconnect();
     };
     ws.onerror = () => ws.close();
   }
 
-  private scheduleReconnect() {
+  /** No token, or a refused one: say so and look again slowly. The usual backoff starts at 0.8 s and is reset by
+   * every opened socket; the core opens a socket before it closes it with UNAUTHORIZED_CLOSE, so a refused token
+   * on that path would be retried every 0.8 s for good. */
+  private unpaired(why: UnpairedReason) {
+    this.handlers.onLink("unpaired", why);
+    this.scheduleReconnect(UNPAIRED_RETRY_MS);
+  }
+
+  private scheduleReconnect(wait?: number) {
     if (this.stopped || this.timer) return;
-    const delay = Math.min(15000, 800 * 2 ** this.retry++);
+    const delay = wait ?? Math.min(15000, 800 * 2 ** this.retry++);
     this.timer = setTimeout(() => {
       this.timer = null;
       this.open();

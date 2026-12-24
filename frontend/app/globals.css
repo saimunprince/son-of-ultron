@@ -750,6 +750,32 @@ body {
   color: var(--accent-hot);
 }
 
+/* ——— Pairing screen (components/Pairing.tsx): shown instead of the HUD, so nothing of it shows through ——— */
+.brain-backdrop.pairing {
+  z-index: 90; /* over every panel, under the boot sequence */
+  background: var(--bg, #000);
+}
+
+.pairing-form {
+  padding-bottom: 12px;
+}
+
+.pairing-form .command-row {
+  margin: 8px 16px 0;
+  border: 1px solid rgb(var(--line-rgb) / 0.16);
+}
+
+.pairing-command {
+  color: var(--text-bright);
+  font-family: var(--font-code);
+  font-size: 14px;
+  user-select: all;
+}
+
+.pairing .hud-error {
+  padding: 0 16px 14px;
+}
+
 /* Camera preview */
 .camera-panel {
   position: relative;

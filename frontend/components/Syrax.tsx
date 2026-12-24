@@ -7,6 +7,8 @@ import {
   API_BASE,
   DEFAULT_WS_URL,
   SyraxClient,
+  withToken,
+  type UnpairedReason,
   type BrainChange,
   type BrainsState,
   type BrainTestResult,
@@ -32,6 +34,8 @@ import BrainPanel from "@/components/BrainPanel";
 import AudioPanel from "@/components/AudioPanel";
 import { applySink, DEFAULT_PREFS, loadAudioPrefs, micConstraints, saveAudioPrefs, type AudioPrefs } from "@/lib/audioDevices";
 import { keyLabel, pttStarts } from "@/lib/pushToTalk";
+import { adoptFragment, apiFetch, onRefused, storedToken, storeToken } from "@/lib/pairing";
+import Pairing from "@/components/Pairing";
 import SelfPanel from "@/components/SelfPanel";
 import AndroidPanel from "@/components/AndroidPanel";
 import BackgroundPanel from "@/components/BackgroundPanel";
@@ -182,6 +186,9 @@ export default function Syrax() {
   const [camError, setCamError] = useState<string | null>(null);
 
   const [link, setLink] = useState<LinkState>("connecting");
+  // audit 2026-12-24: this browser has no token for the core, or a refused one (lib/pairing.ts); cleared by a hello
+  const [unpaired, setUnpaired] = useState<UnpairedReason | null>(null);
+  const [pairChecking, setPairChecking] = useState(false);
   const [agent, setAgent] = useState<AgentState>("booting");
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [vitals, setVitals] = useState<ResourceSnapshot | null>(null);
@@ -410,6 +417,8 @@ export default function Syrax() {
     (e: ServerEvent) => {
       switch (e.type) {
         case "hello":
+          setUnpaired(null); // the core answered this browser's token: it is paired
+          setPairChecking(false);
           setToolCount(e.tools.length);
           runningTaskRef.current = e.running?.task_id ?? null;
           for (const t of e.interrupted) {
@@ -864,17 +873,28 @@ export default function Syrax() {
 
   // Backend link lifecycle
   useEffect(() => {
-    const client = new SyraxClient(DEFAULT_WS_URL, {
-      onEvent,
-      onLink: (s) => {
-        setLink(s);
-        if (s !== "online") setAgent("booting");
+    adoptFragment(); // the launcher's link (#token=...): kept in this browser, taken out of the address bar
+    const client = new SyraxClient(
+      DEFAULT_WS_URL,
+      {
+        onEvent,
+        onLink: (s, why) => {
+          setLink(s);
+          if (s !== "online") setAgent("booting");
+          if (s === "unpaired") {
+            setUnpaired(why ?? "missing");
+            setPairChecking(false);
+          }
+        },
       },
-    });
+      { token: storedToken },
+    );
     clientRef.current = client;
     client.connect();
+    const stopListening = onRefused(() => setUnpaired("refused")); // an HTTP call answered 401
 
     return () => {
+      stopListening();
       client.close();
       clientRef.current = null;
       stopSpeaking();
@@ -998,7 +1018,7 @@ export default function Syrax() {
     async (file: File) => {
       const name = file.name || `pasted-${Date.now()}.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
       try {
-        const res = await fetch(`${API_BASE}/upload?name=${encodeURIComponent(name)}`, {
+        const res = await apiFetch(`${API_BASE}/upload?name=${encodeURIComponent(name)}`, {
           method: "POST",
           headers: { "Content-Type": "application/octet-stream" },
           body: file,
@@ -1207,7 +1227,7 @@ export default function Syrax() {
       arm(0);
       earStop();
     }
-    const live = new LiveTalk(liveUrl(DEFAULT_WS_URL), {
+    const live = new LiveTalk(withToken(liveUrl(DEFAULT_WS_URL), storedToken()), {
       onState: (s, detail) => {
         setTalk(s);
         if (s === "off" || s === "error") talkRef.current = null;
@@ -1508,7 +1528,9 @@ export default function Syrax() {
     link !== "online"
       ? link === "connecting"
         ? "LINKING…"
-        : "LINK OFFLINE"
+        : link === "unpaired"
+          ? "NOT PAIRED"
+          : "LINK OFFLINE"
       : agent === "booting"
         ? "BOOTING CORE…"
         : agent === "acting"
@@ -2174,6 +2196,19 @@ export default function Syrax() {
           <span className="voice-unlock-dot" />
           TAP TO ENABLE SYRAX&rsquo;S VOICE
         </button>
+      )}
+
+      {unpaired && (
+        <Pairing
+          reason={unpaired}
+          checking={pairChecking}
+          onToken={(token) => {
+            storeToken(token);
+            setPairChecking(true);
+            clientRef.current?.close(); // drops the slow retry; connect() tries the new token now
+            clientRef.current?.connect();
+          }}
+        />
       )}
 
       {booting && <BootSequence onDone={endBoot} theme={theme} />}
