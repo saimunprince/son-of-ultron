@@ -68,6 +68,15 @@ def _phase(name: str, args: Dict[str, Any]) -> str:
         return "act"  # unknown: assume it changed something (the cautious reading)
 
 
+def _not_run(payload: dict) -> bool:
+    try:
+        from syrax.claims import not_run
+
+        return not_run(payload)
+    except Exception:
+        return False
+
+
 def calls(events: List[dict]) -> List[dict]:
     """One task's tool calls in order, from its events (oldest first: tool.started, tool.completed, tool.failed):
     each {"name", "args", "phase" (act, observe or verify), "ok" (None while no result is journaled), "tested" (its
@@ -87,7 +96,9 @@ def calls(events: List[dict]) -> List[dict]:
             out.append(c)
             by_id[p.get("id")] = c
         elif kind in ("tool.completed", "tool.failed") and p.get("id") in by_id:
-            if p.get("refused"):  # a guard or the human refused it: no attempt, no failure
+            if p.get("refused") or _not_run(p):
+                # a guard or the human refused it, or the loop guard answered instead of the tool (audit 2026-12-24:
+                # a failed call followed by the same call again read as "redone successfully"): no attempt, no failure
                 out.remove(by_id.pop(p.get("id")))
                 continue
             c = by_id[p.get("id")]

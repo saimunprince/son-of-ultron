@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from syrax.claims import not_run
 from syrax.journal import BACKEND_ROOT, Journal
 
 CONTRACT_VERSION = 1
@@ -115,7 +116,8 @@ def _evidence_for(journal: Journal, objective: dict, evidence: dict, repo_root: 
     elif kind == "tool_verified":
         tool = spec.get("tool")
         for e in events_after(journal, objective):
-            if e["type"] == "tool.completed" and e["payload"].get("name") == tool and e["payload"].get("ok", True):
+            # audit 2026-12-24: not a repeat the loop guard answered without running the tool (claims.not_run)
+            if e["type"] == "tool.completed" and e["payload"].get("name") == tool and e["payload"].get("ok", True) and not not_run(e["payload"]):
                 items.append({"type": "event", "id": e["id"], "task_id": e.get("task_id")})
     elif kind in ("knowledge_stored", "knowledge_confidence"):
         ids = evidence.get("matching") or evidence.get("stronger") or []

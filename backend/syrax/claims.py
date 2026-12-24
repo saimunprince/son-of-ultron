@@ -142,6 +142,25 @@ CLAIM_FALLBACK = ("Nothing was changed in this task: no file was edited, created
                   "What was looked at, and its outputs, are in this task's history.")
 NOT_RELEASED_NOTE = (" (Not released: no `release` committed these edits, so they are rolled back as this task ends; "
                      "the objective stays open.)")
+# Audit 2026-12-24 (completion on evidence). The agent's loop guard and its call budget answer a call themselves, and
+# the tool never runs: "Not run again: you already called ...", "Stopped: I called ... with the same arguments",
+# "Stopped: this task used its budget ...". Such an answer is no error, so it was journaled `tool.completed` with
+# ok true, and every reader counted a successful call that never happened: a failed call followed by the same call
+# again read as "redone successfully" (certainty), a plan step `tool_ok {min: 2}` was met by one real call and its
+# repeat (plan.py), and a `tool_verified` objective could close on it (contracts.py). The event keeps its type (the
+# event sequences are a contract); the agent marks it `not_run`, and the readers ask `not_run` before they count it.
+NOT_RUN_HEADS = ("Not run again", "Stopped: I called", "Stopped: this task used its budget")
+
+
+def not_run(payload: Any) -> bool:
+    """Whether a journaled tool result is the console's own answer for a call that was never run. `payload` is the
+    event's payload (its `not_run` mark, or for an event from before the mark the words of its output), or the
+    result's text."""
+    if isinstance(payload, dict):
+        return bool(payload.get("not_run")) or str(payload.get("output") or "").lstrip().startswith(NOT_RUN_HEADS)
+    return str(payload or "").lstrip().startswith(NOT_RUN_HEADS)
+
+
 # Mission rule: never complete a task as SUCCESS on a model's claim alone. A claim check whose note survived its one
 # nudge leaves SyraxAgent.unproven set, and the core ends the task PARTIAL ("claim_unproven"). The checks here only
 # mark the task.completed payload: an unreleased edit is not a claim of the answer (test_release_nudge pins SUCCESS

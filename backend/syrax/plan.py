@@ -44,7 +44,10 @@ def _met(check: dict, events: List[dict]) -> tuple[bool, Any]:
     if kind == "tool_ok":
         tools = set(check.get("tools") or [])
         want = int(check.get("min") or 1)
-        n = sum(1 for e in events if e["type"] == "tool.completed" and e["payload"].get("ok") and e["payload"].get("name") in tools)
+        from syrax.claims import not_run  # audit 2026-12-24: a repeat the loop guard answered is no call of the tool
+
+        n = sum(1 for e in events if e["type"] == "tool.completed" and e["payload"].get("ok") and e["payload"].get("name") in tools
+                and not not_run(e["payload"]))
         return n >= want, {"ok_calls": n, "min": want}
     if kind == "released":
         commits = [e["payload"].get("commit") for e in events if e["type"] == "commit.created"]
