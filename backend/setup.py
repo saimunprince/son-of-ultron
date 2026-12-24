@@ -1,44 +1,53 @@
+import re
+from pathlib import Path
+
 from setuptools import find_packages, setup
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def requirements(name: str = "requirements-syrax.txt") -> list:
+    """The requirement lines of `name` and of every file it includes with `-r`, comments removed, in file order.
+
+    Audit 2026-12-24: this file carried a list of its own that had fallen behind the requirements files (pydantic
+    ~=2.10.4 against >=2.11, pillow <11 against >=12.3). There is one source now: requirements-syrax.txt, which
+    includes requirements.txt, is what the launcher installs and what the tests check (test_declared_deps.py), and
+    this file reads it. Nothing installs SYRAX through setup.py today: `python syrax.py` is the way in."""
+    out = []
+    for raw in (HERE / name).read_text(encoding="utf-8").splitlines():
+        line = re.split(r"\s+#|^#", raw, maxsplit=1)[0].strip()
+        if line.startswith("-r"):
+            out.extend(requirements(line[2:].strip()))
+        elif line:
+            out.append(line)
+    return out
 
 
 long_description = "SYRAX agent engine."
 
-setup(
-    name="syrax",
-    version="0.1.0",
-    description="A versatile agent that can solve various tasks using multiple tools",
-    long_description=long_description,
-    long_description_content_type="text/markdown",
-    url="https://github.com/saimunprince/son-of-ultron",
-    packages=find_packages(),
-    install_requires=[
-        "pydantic~=2.10.4",
-        "openai>=1.58.1,<1.67.0",
-        "tenacity~=9.0.0",
-        "pyyaml~=6.0.2",
-        "loguru~=0.7.3",
-        "structlog>=24.1.0,<26.0.0",
-        "numpy",
-        "html2text~=2024.2.26",
-        "pillow>=10.4,<11",
-        "uvicorn~=0.34.0",
-        "unidiff~=0.7.5",
-        "uv>=0.6.0",
-        "googlesearch-python~=1.3.0",
-        "aiofiles~=24.1.0",
-        "pydantic_core>=2.27.2,<2.28.0",
-        "colorama~=0.4.6",
-    ],
-    classifiers=[
-        "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.12",
-        "License :: OSI Approved :: MIT License",
-        "Operating System :: OS Independent",
-    ],
-    python_requires=">=3.12",
-    entry_points={
-        "console_scripts": [
-            "syrax=main:main",
+if __name__ == "__main__":
+    setup(
+        name="syrax",
+        version="0.1.0",
+        description="A versatile agent that can solve various tasks using multiple tools",
+        long_description=long_description,
+        long_description_content_type="text/markdown",
+        url="https://github.com/saimunprince/son-of-ultron",
+        packages=find_packages(),
+        install_requires=requirements(),
+        classifiers=[
+            "Programming Language :: Python :: 3",
+            "Programming Language :: Python :: 3.12",
+            "License :: OSI Approved :: MIT License",
+            "Operating System :: OS Independent",
         ],
-    },
-)
+        python_requires=">=3.12",
+        entry_points={
+            "console_scripts": [
+                # audit 2026-12-24: this named main:main, the engine's old prompt loop (a coroutine, and a module
+                # this package does not ship); the SYRAX core starts here
+                "syrax=syrax.server:main",
+            ],
+        },
+    )

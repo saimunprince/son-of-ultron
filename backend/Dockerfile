@@ -1,3 +1,7 @@
+# Audit 2026-12-24: this is the engine's old image, kept as it came. It does NOT start SYRAX and it is not supported:
+# it installs requirements.txt only (not requirements-syrax.txt, so the SYRAX server's own packages are missing), it
+# builds no UI, and it ends in a shell. SYRAX is a desktop agent (voice, screen, the owner's files) started with
+# `python syrax.py` on the owner's machine; see README.md. Nothing in the repository builds or tests this file.
 FROM python:3.12-slim
 
 WORKDIR /app/syrax
