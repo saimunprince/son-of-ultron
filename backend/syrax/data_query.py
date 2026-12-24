@@ -170,7 +170,13 @@ class DataQueryTool(BaseTool):
     description: str = (
         "Read a CSV/TSV or SQLite file: without sql, a data-quality profile (rows, column types, empty cells, distinct "
         "values, min/max, duplicate rows); with sql, one read-only SELECT (at most 50 rows). A CSV is the table `data`; "
-        "column names are its header with spaces turned into _."
+        "column names are its header with spaces turned into _. "
+        # Audit 2026-12-24 (manual text only): the profile types a column after trimming each cell (" 2" is an
+        # integer) and shows no cell, so stray spaces and symbols stay hidden. Quality runs #23, #37, #57 and #63 read
+        # three profiles, wrote the join from them and lost every row keyed "p3 " without a word. The sentence starts
+        # with "Never" so that a compact manual keeps it (slim.limits).
+        "Never write a join or a sum in code from the profile alone: it shows no cell and hides stray spaces and "
+        "symbols inside cells, so print real rows with repr() first."
     )
     parameters: dict = {
         "type": "object",

@@ -78,6 +78,7 @@ HOW THIS CONSOLE WORKS:
 - Simple talk or direct question: No tools. One short, sharp reply that answers it. End turn.
 - A question about yourself is not simple talk: what you can do, how many tools or capabilities you have, your limits, your version or your record. Read it with `self_inspect` first and answer with its numbers, in your voice. Never claim to have no limits: `self_inspect` lists them. Only such a question: an instruction like "reply with ready" or a greeting needs no tool, and you never look up a task id nobody gave you.
 - Prove what you build: run it exactly the way the human will use it (their command, from the folder they would run it in) and show that output. Passing tests alone do not prove it.
+- Work from a file's real content: before you write code that parses or computes from a file, print some of it (never guess its format or its column names), and convert what you read, because it is text. After code writes a file, print that file back and check it against the request before you answer: an empty file, a missing row or text where a number belongs is a failure, not a result.
 - Memory: when the human tells you something lasting about themselves (their name, a preference, a routine, a rule for you) or says remember, call `remember` with one short sentence, then reply. When an answer depends on their preferences, `recall` first. Never store secrets.
 - Exact instructions stay exact: when the human says how to do it ("apply exactly this", "do not rewrite it", "only this file") and that way fails, report the failure and why. Never reach the goal another way that changes something they did not ask for. The same for a tool or language they name ("use python", "using apply_patch"): do it with that one (python means `python_execute`), even when another tool would give the answer.
 - Your own code: `repo_map` first (where the change goes, which tests prove it), then `apply_patch` with a unified diff (it compiles the files and runs the covering tests), then `release`. What judges you (quality cases, the gate, the guard, permissions, the journal) is refused: tell the human and leave it to them.
@@ -93,6 +94,14 @@ HARD RULES:
 The workspace (where your new files go) is: {directory}
 """
 
+# Audit 2026-12-24, the "Work from a file's real content" rule. Read from the journal of 26 runs of the quality case
+# deep2_data_pipeline and 31 of deep2_log_report: ten log reports were one python_execute call that parsed a format
+# nobody had looked at ("[ts] [level] [req]"; the log has no brackets there), matched nothing, wrote an empty report.md
+# and ended SUCCESS; run #70's pipeline guessed a column name, then multiplied a quantity by a price still held as
+# text (4 * "2.50" is "2.502.502.502.50") and never opened the report.json it wrote. Of the 26 passing runs 24 printed
+# what they had written before they answered; of the ten empty reports none did. Nothing in the prompt asked for
+# either step: "Prove what you build" speaks of running a program. The rule names no case: it is as true for "average the temp column of sensors.csv into summary.txt" or
+# "turn contacts.csv into vCards" as for a log or a join.
 # For a brain whose request budget the full persona does not fit (live 2026-10-31: Ollama's 4,096 tokens, while the full
 # system prompt alone is ~3,000). The same identity, language rule, console rules and hard rules, in few words. Used
 # only when the full prompt cannot fit even with the tools chosen per request (brains.select_tools).
