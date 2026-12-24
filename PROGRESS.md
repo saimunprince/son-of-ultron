@@ -26,6 +26,21 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-24, late: quiet mode (meeting, recording, gaming, do not disturb)
+
+- Quiet hours were by the clock only. Now also by what the human does (`quietmode.py`, tool `quiet_mode`):
+  "meeting mode on", "I am recording for two hours", "do not disturb" set a mode with an end time (60 min, or 120
+  for recording and gaming; at most 12 h); "quiet mode off" ends it sooner. Only the human turns it on or off.
+- **Seen without being told:** a screen recorder is running (OBS, SimpleScreenRecorder, Kazam, vokoscreen, Kooha,
+  Peek), or a call program holds the microphone (PipeWire: Zoom, Teams, Skype, Discord, Slack, Telegram, Signal,
+  Webex, WhatsApp). `SYRAX_QUIET_DETECT=0` turns the looking off.
+- **What waits:** alerts, check-ins and untimed reminders, as in quiet hours. An answer to a request and a reminder
+  set for an exact time still come.
+- **Limit:** a call in a browser tab (Meet, a web Zoom) is not seen: the browser's microphone stream looks the same
+  as SYRAX's own wake-word listener. Say "meeting mode on" for those. A remote-desktop program that holds the
+  microphone all day is not taken for a call.
+- Tests: `test_quietmode.py` (10).
+
 ### 2026-12-24, late: what each brain did today
 
 - **Brains today** (`brainuse.py`): a free brain's quota runs out several times a day, and nothing said how much

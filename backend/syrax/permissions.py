@@ -63,6 +63,7 @@ STATIC: Dict[str, str] = {
     # connectors (2026-12-15): feeds and calendar read public or owner-given addresses; mail's ceiling is its send
     "feeds": EXTERNAL_READ, "calendar": EXTERNAL_READ, "mail": EXTERNAL_WRITE,
     "github_inbox": EXTERNAL_READ,  # ghinbox.py: GET requests to api.github.com only, with the owner's token
+    "quiet_mode": WRITE,  # quietmode.py: status is READ_ONLY (classify); on and off are the human's only (decide)
     "app_usage": WRITE,  # usage.py: reading the totals is READ_ONLY (classify); pause, resume and forget are the human's only
     "guide": EXTERNAL_READ,  # imported how-to documents (guides.py); import, enable, hold and remove are the human's only
     "notes": WRITE,  # notes.py: search, read and list are READ_ONLY (classify); the tool is the human's only (decide)
@@ -555,6 +556,11 @@ def _classify(name: str, args: Any) -> Decision:
             # WRITE either way is the least it is: it adds a standing text later tasks read (the human's only, see decide)
             return Decision(name, EXTERNAL_READ if web else WRITE, f"imports a guide from {src[:80] or '?'}", [])
         return Decision(name, WRITE, f"guide {action or '?'} {str(a.get('name') or '')[:40]}".strip(), [])
+    if name == "quiet_mode":
+        action = str(a.get("action") or "")
+        if action == "status":
+            return Decision(name, READ_ONLY, "quiet mode status", [])
+        return Decision(name, WRITE, "turns quiet mode off" if action == "off" else f"turns quiet mode on ({str(a.get('mode') or 'do_not_disturb')[:20]})", [])
     if name == "app_usage":
         action = str(a.get("action") or "")
         if action in ("pause", "resume", "forget"):
@@ -1121,6 +1127,8 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         return Verdict("refuse", None, "the human's notes are read only for a request of the human; SYRAX's own work does not open them")
     if kind in ("autonomous", "eval") and decision.tool == "app_usage" and decision.level != READ_ONLY:
         return Verdict("refuse", None, "only the human pauses, resumes or erases the app usage totals; SYRAX's own work may read them")
+    if kind in ("autonomous", "eval") and decision.tool == "quiet_mode" and decision.level != READ_ONLY:
+        return Verdict("refuse", None, "only the human turns quiet mode on or off; SYRAX's own work may read whether it holds")
     if kind in ("autonomous", "eval") and decision.tool == "background":
         # the lane is the human's: SYRAX's own work does not start a second agent beside itself
         return Verdict("refuse", None, "only the human starts background work; SYRAX's own work does it in its own task")

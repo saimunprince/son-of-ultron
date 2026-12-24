@@ -82,7 +82,9 @@ async def loop(journal: Journal, snapshot: Optional[Callable[[], Dict[str, Any]]
     watch = Watch()
     while True:
         try:
-            if not resources.in_quiet_hours():
+            from syrax import quietmode
+
+            if not resources.in_quiet_hours() and not await asyncio.to_thread(quietmode.active, journal):
                 snap = await asyncio.to_thread(snapshot or resources.snapshot)
                 for a in watch.check(snap, time.time()):
                     await journal.record("alert.raised", a)  # fans out: the UI shows and speaks it

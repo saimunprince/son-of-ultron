@@ -113,6 +113,10 @@ async def tick(journal: Journal, now: Optional[float] = None) -> Optional[Dict[s
         return None
     if not daytime(now) or resources.in_quiet_hours(dt.datetime.fromtimestamp(now).hour):
         return None
+    from syrax import quietmode
+
+    if await asyncio.to_thread(quietmode.active, journal, now):  # a meeting, a recording, "do not disturb" (2026-12-24)
+        return None
     previous = await asyncio.to_thread(last_checkin, journal)
     if now - previous < COOLDOWN_S:
         return None

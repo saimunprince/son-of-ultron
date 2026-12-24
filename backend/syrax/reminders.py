@@ -297,6 +297,12 @@ def repeat_text(r: Dict[str, Any]) -> str:
     return out + (" (starts a task)" if r.get("action") == "task" else "")
 
 
+def _quiet_mode(journal, now: float):
+    from syrax import quietmode
+
+    return quietmode.active(journal, now)
+
+
 def quiet_now(now: float) -> bool:
     from syrax import resources
 
@@ -330,6 +336,8 @@ async def fire_due(journal: Journal, notify: Optional[Callable[[str], Awaitable[
             why = f"late by {late // 60} min, over the {LATE_LIMIT_S[action] // 3600} h limit"
         elif r.get("untimed") and quiet_now(now):
             why = "quiet hours"
+        elif r.get("untimed") and (held := await asyncio.to_thread(_quiet_mode, journal, now)):
+            why = f"quiet mode: {held}"[:120]
         elif action == "task":
             if start_task is None:
                 why = "no task runner"
