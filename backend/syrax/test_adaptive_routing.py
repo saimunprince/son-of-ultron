@@ -165,6 +165,15 @@ def test_tools_vision_context_and_an_open_circuit_remove_a_brain():
     assert cooling["brain"] is None
 
 
+def test_a_constraint_never_promotes_one_last_resort_over_another_but_privacy_does():
+    """With no key at all the order is two last resorts: anonymous chat, then the local brain. A request that needs
+    tools does not turn that order round (the router asks last resorts as fallbacks, in the owner's order)."""
+    got = routing.choose(["anon", "ollama"], NEEDS, profiles(), ready())
+    assert (got["brain"], got["rule"], got["excluded"]) == (None, "default", {"anon": "plain chat only: it cannot be given tools"})
+    private = routing.choose(["anon", "ollama"], {**NEEDS, "local_only": True}, profiles(), ready())
+    assert (private["brain"], private["rule"], private["met"]) == ("ollama", "constraint", ["privacy"])
+
+
 def test_a_constraint_nobody_meets_is_dropped_and_listed():
     got = routing.choose(["groq", "ollama"], {**NEEDS, "needs_vision": True, "context": {"tokens": 9000}}, profiles(), ready())
     assert (got["brain"], got["unmet"], got["excluded"]) == (None, ["vision", "context"], {})

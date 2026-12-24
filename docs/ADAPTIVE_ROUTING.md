@@ -87,7 +87,10 @@ listed in `unmet` and dropped.
   order. A brain under the floor is never the target of a skill choice.
 
 When a constraint removed the owner's first brain and nothing above applies, the first candidate left goes first
-(`rule: constraint`). Otherwise the owner's order stands (`rule: default`).
+(`rule: constraint`), unless that candidate is a last resort: last resorts are fallbacks and stay in the owner's
+order, as the router asks them (with no key at all, anonymous chat still answers before the local brain is waited
+for). Privacy is the exception: a local-only request goes to the local brain. Otherwise the owner's order stands
+(`rule: default`).
 
 **Unchanged rules.** The quota saver still takes SYRAX's own background work and small talk, among the brains the
 constraints left. A task that changes SYRAX's own code still goes to the owner's brain for that work, before any of

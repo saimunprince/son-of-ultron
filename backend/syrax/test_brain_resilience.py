@@ -331,3 +331,10 @@ def test_a_price_is_only_what_the_owner_wrote_down(router):
     router.update({"plain": {"price": {"input_per_mtok": -1, "output_per_mtok": 1}}}, None)
     assert router.store.price("plain") is None
     assert router.tool_capable("plain") and not router.plain_chat_only("plain")
+
+
+def test_a_change_of_circuit_state_is_journaled_as_a_brain_event():
+    from syrax.core import _journal_type
+
+    assert _journal_type({"type": "brain", "event": "circuit", "provider": "plain", "from": "closed", "to": "open"}) == "brain.circuit"
+    assert _journal_type({"type": "brain", "event": "failover"}) == "brain.failover"

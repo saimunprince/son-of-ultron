@@ -1400,7 +1400,7 @@ class BrainRouter(LLM):
         """Before a call whose cooldown has ended: False when the call may not be made now (the circuit is half-open
         and its one trial call is under way, from another task). An open circuit whose time has ended becomes
         half-open here, and this call is its trial."""
-        c = self.circuits.get(pid)
+        c = getattr(self, "circuits", {}).get(pid)  # {}: a router made without __init__ (a test's stand-in)
         if c is None or c.state == "closed" or os.getenv("SYRAX_CIRCUIT", "1") == "0":
             return True
         now = time.time()
@@ -1412,7 +1412,7 @@ class BrainRouter(LLM):
         return True
 
     def _circuit_ok(self, pid: str) -> None:
-        c = self.circuits.get(pid)
+        c = getattr(self, "circuits", {}).get(pid)  # {}: a router made without __init__ (a test's stand-in)
         if c is None:
             return
         c.recent = (c.recent + [True])[-CIRCUIT_WINDOW:]
@@ -1425,7 +1425,7 @@ class BrainRouter(LLM):
     def _circuit_fail(self, pid: str, cls: str, cooldown: float) -> float:
         """Count one failure and return how long the brain rests: `cooldown` (what _penalize gave this failure), or
         longer when a trial call failed."""
-        c = self.circuits.get(pid)
+        c = getattr(self, "circuits", {}).get(pid)  # {}: a router made without __init__ (a test's stand-in)
         if c is None or os.getenv("SYRAX_CIRCUIT", "1") == "0" or cls in CIRCUIT_NOT_COUNTED:
             if c is not None:
                 c.trial = 0.0

@@ -288,9 +288,13 @@ def choose(order: List[str], needs: Dict[str, Any], profiles: Optional[Dict[str,
           RELIABILITY_HOURS, and another candidate that can take the call answered at or above the floor of as
           many: the first such in the owner's order.
        A brain under the floor is never the target of (a).
+    3. When a constraint removed the first brain and neither (a) nor (b) applies, the first candidate left goes
+       first (rule constraint), unless it is a last resort: last resorts are fallbacks, asked in the owner's order as
+       the router asks them (with no key at all, anonymous chat still answers before the local brain is waited
+       for). Privacy is the exception: a request that must stay here goes to the local brain, last resort or not.
     Returns {brain, rule (default | routed | reliability | constraint), why, skill, first, allowed (the candidates
-    in the owner's order), candidates (each with the numbers used and their n), excluded {brain: why}, unmet,
-    privacy_unmet}. `brain` is None for rule default."""
+    in the owner's order), candidates (each with the numbers used and their n), excluded {brain: why}, met (the
+    constraints that removed a brain), unmet, privacy_unmet}. `brain` is None for rule default."""
     profiles, state = profiles or {}, state or {}
     skill = str(needs.get("skill") or "other")
 
@@ -321,7 +325,7 @@ def choose(order: List[str], needs: Dict[str, Any], profiles: Optional[Dict[str,
     strong = [p for p in order if not declared(p).get("last_resort")]
     asked = strong + [p for p in order if p not in strong]  # the order the router asks them in
     out: Dict[str, Any] = {"brain": None, "rule": "default", "why": "the owner's order", "skill": skill, "first": asked[0] if asked else None,
-                           "allowed": list(order), "candidates": [], "excluded": {}, "unmet": [], "privacy_unmet": False}
+                           "allowed": list(order), "candidates": [], "excluded": {}, "unmet": [], "met": [], "privacy_unmet": False}
     if not asked:
         return out
     left = list(asked)
@@ -335,6 +339,8 @@ def choose(order: List[str], needs: Dict[str, Any], profiles: Optional[Dict[str,
         for p in left:
             if p not in passed:
                 out["excluded"][p] = why(p)
+        if len(passed) < len(left):
+            out["met"].append(name)
         left = passed
 
     if needs.get("local_only"):
@@ -387,7 +393,7 @@ def choose(order: List[str], needs: Dict[str, Any], profiles: Optional[Dict[str,
                        why=f"{first} answered {r:.0%} of its {n} calls in the last {RELIABILITY_HOURS:g} h; {steady[0]} "
                            f"{reliability(steady[0])[0]:.0%} of {reliability(steady[0])[1]}")
             return out
-    if first != asked[0]:
+    if first != asked[0] and (not declared(first).get("last_resort") or "privacy" in out["met"]):
         out.update(brain=first, rule="constraint", why=f"{asked[0]} cannot take this request: {out['excluded'].get(asked[0])}")
     return out
 
