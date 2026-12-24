@@ -4,7 +4,8 @@ EVOLUTION_PLAN directions 225 (database reasoning) and 246 (data-quality assessm
 journal with SQL; a human's spreadsheet export or database meant guessing through python_execute. A CSV/TSV is loaded
 into an in-memory SQLite table named `data`; a SQLite file opens read-only (mode=ro). One SELECT/WITH runs, at most
 MAX_ROWS rows come back. Without sql the file is profiled: rows, per column the guessed type, empty cells, distinct
-values, min and max, and duplicate rows. SYRAX's own config folder (keys, journal) is never read here."""
+values, min and max, and duplicate rows. SYRAX's own config folder (journal) and its
+secrets folder (keys, tokens, backups) are never read here."""
 
 from __future__ import annotations
 
@@ -25,11 +26,16 @@ _FORBIDDEN = re.compile(r"\b(insert|update|delete|replace|drop|alter|create|atta
 
 
 def _sealed(path: Path) -> bool:
+    """The config folder, and the secrets folder (audit 2026-12-24: the keys, tokens and backups moved to
+    paths.secrets_dir() on 2026-12-01 and this check still named only the config folder, so brains.json or a backup
+    of the journal could be read here). Symlinks are resolved on both sides; a path that cannot be resolved is sealed."""
+    from syrax import paths
     from syrax.journal import BACKEND_ROOT
 
     try:
-        return path.resolve().is_relative_to((BACKEND_ROOT / "config").resolve())
-    except OSError:
+        real = path.resolve()
+        return any(real.is_relative_to(Path(d).resolve()) for d in (BACKEND_ROOT / "config", paths.secrets_dir()))
+    except (OSError, ValueError, RuntimeError):
         return True
 
 
@@ -50,7 +56,7 @@ def open_data(path: str) -> sqlite3.Connection:
     if not p.is_file():
         raise ValueError(f"no file at {p}")
     if _sealed(p):
-        raise ValueError("SYRAX's own config folder (keys, journal) is never read with data_query")
+        raise ValueError("SYRAX's own config folder and its secrets folder (keys, tokens, backups, journal) are never read with data_query")
     if p.stat().st_size > MAX_BYTES:
         raise ValueError(f"{p.name} is larger than {MAX_BYTES // 2**20} MB")
     with open(p, "rb") as f:

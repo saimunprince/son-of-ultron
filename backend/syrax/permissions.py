@@ -624,6 +624,14 @@ def _classify(name: str, args: Any) -> Decision:
             return Decision(name, EXTERNAL_WRITE, f"sends a message in {app}", [front])  # see MESSAGING_APPS
         return Decision(name, SYSTEM, f"desktop {action or '?'}" + (f" {target}" if target else ""), [target] if target else [],
                         inside=netsafe.private_urls(target) if action == "open" else [])
+    if name == "data_query":
+        # Audit 2026-12-24: the call carried no targets, so the file it opens (any CSV or SQLite file the server's
+        # process can read) was seen by neither the secrets rule nor own work's reach
+        # made absolute the way the tool opens it (~ expanded, relative to the server's folder): a relative target is
+        # skipped by out_of_reach, and "../../.ssh/x" must not be
+        path = str(a.get("path") or "").strip()
+        full = os.path.abspath(os.path.expanduser(path)) if path else ""
+        return Decision(name, READ_ONLY, f"reads the data file {Path(path).name[:80] or '?'}", [full] if full else [])
     level = level_of_tool(name)
     # Live 2026-10-27 (audit): a browser call carries no targets, so a page on the core's own origin (the HUD) or
     # the UI's, which the core trusts in full, opened like any web page; every string it passes is read for them
@@ -663,6 +671,9 @@ def local_files(text: str) -> List[str]:
 # every rollback. Own work now writes only inside the repository, its worktree, the workspace and the temp folder,
 # and reads nothing else in the human's home.
 SERVER_SIDE_TOOLS = ("str_replace_editor", "apply_patch")
+# data_query opens its file in the server's process too and only ever reads (audit 2026-12-24): own work read the
+# human's home with it, where the editor was already refused
+SERVER_SIDE_READERS = ("data_query",)
 
 
 def _own_roots(write: bool) -> List[str]:
@@ -686,7 +697,7 @@ def _within(path: str, base: str) -> bool:
 def out_of_reach(decision: "Decision") -> List[str]:
     """Targets of a server-side tool that SYRAX's own work may not reach: a write outside its roots; a read inside
     the human's home but outside them. Relative targets (an apply_patch path) are judged by the tool itself."""
-    server_side = decision.tool in SERVER_SIDE_TOOLS or decision.tool.startswith("browser_")
+    server_side = decision.tool in SERVER_SIDE_TOOLS + SERVER_SIDE_READERS or decision.tool.startswith("browser_")
     if not server_side:
         return []
     write = decision.level != READ_ONLY and decision.tool in SERVER_SIDE_TOOLS
@@ -1129,6 +1140,11 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         return Verdict("refuse", None, f"{', '.join(held[:3])}: the secrets folder holds SYRAX's keys, tokens and backups; "
                        + ("SYRAX's own work neither reads nor writes it" if kind in ("autonomous", "eval")
                           else "only a human changes it by hand"))
+    if decision.tool in SERVER_SIDE_READERS and (held := secret_targets(decision.targets)):
+        # Audit 2026-12-24: a read in the server's own process has no confinement behind it, so the secrets folder is
+        # refused here for a conversation as well (the tool refuses it again by the resolved path)
+        return Verdict("refuse", None, f"{', '.join(held[:3])}: the secrets folder holds SYRAX's keys, tokens and backups; "
+                       "it is never read with this tool")
     if level != READ_ONLY and (sealed := dir_targets(decision.targets)):
         # Audit 2026-10-27: a snapshot rewritten together with its manifest verified; the backups are evidence
         return Verdict("refuse", None, f"{', '.join(sealed)}: the backups hold verified copies of SYRAX's evidence and keys; "
