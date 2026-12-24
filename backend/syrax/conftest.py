@@ -33,6 +33,9 @@ os.environ["SYRAX_COMPLEXITY"] = "0"
 # 2026-12-24: the suite's tasks journal no intent record (understand.py: tests compare a task's exact events) and
 # carry no note to clarify; its own tests switch it on
 os.environ["SYRAX_UNDERSTAND"] = "0"
+# 2026-12-24: the suite's tasks journal no verdict (outcome.py: `task.verified` before `task.completed`, for the same
+# reason) and no task ends PARTIAL on a criterion; its own tests switch it on
+os.environ["SYRAX_OUTCOME"] = "0"
 # 2026-12-16: a test server never samples the real desktop (usage.py); its own tests drive the tracker by hand
 os.environ["SYRAX_APP_USAGE"] = "0"
 # 2026-12-20: the self-model does not open a connection to measure the network in a test (selfmodel.network)

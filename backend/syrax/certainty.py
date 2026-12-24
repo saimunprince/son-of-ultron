@@ -8,7 +8,15 @@ brain:
   low     the task did not end SUCCESS, a check of the agent's still rejected a claim, or a failed call was never
           followed by a successful one of the same tool
 
-Journaled on task.completed as `certainty` and shown to the human as one line after a conversation's answer. Pure code."""
+Journaled on task.completed as `certainty` and shown to the human as one line after a conversation's answer. Pure code.
+
+Audit 2026-12-24 (outcome verification). Why: the level was one word for the whole task, and nothing in it said which
+part of what the request asked had been checked. What: `assess` takes the verdict of outcome.assess (the request's
+criteria judged against the same events) when there is one. A criterion that is not met forces `low`; a verdict
+`verified` that rests on a tool's evidence (not only on the shape of the answer) supports `high`; and the reason
+carries the per-criterion view, `checks`: "verified: ...; not checked: ...; not met: ...". `line` keeps the whole
+notice to one line of at most LINE_MAX characters. `calls` and `readback` are the reading of the events that `assess`
+always did, now named so outcome.py asks them instead of repeating them."""
 
 from __future__ import annotations
 
@@ -20,6 +28,9 @@ QUIET = frozenset({"terminate", "ask_human"})
 # test passed in the same call was labelled "not read back")
 TESTED = re.compile(r"^TESTS PASS\b", re.M)
 LEVELS = ("high", "medium", "low")
+LINE_MAX = 160  # the notice under an answer is one line a human reads at a glance
+# a verdict that only measured the answer's own text says nothing about whether the answer is true
+FORM_ONLY = frozenset({"final_form", "final_limit", "final_language"})
 
 
 def _phase(name: str, args: Dict[str, Any]) -> str:
@@ -31,9 +42,13 @@ def _phase(name: str, args: Dict[str, Any]) -> str:
         return "act"  # unknown: assume it changed something (the cautious reading)
 
 
-def assess(events: List[dict], status: str = "SUCCESS", unproven: Optional[str] = None) -> Dict[str, str]:
-    """{"level", "why"} for one task's events (oldest first: tool.started, tool.completed, tool.failed)."""
-    calls: List[dict] = []
+def calls(events: List[dict]) -> List[dict]:
+    """One task's tool calls in order, from its events (oldest first: tool.started, tool.completed, tool.failed):
+    each {"name", "args", "phase" (act, observe or verify), "ok" (None while no result is journaled), "tested" (its
+    own tests passed in the same call), "event" and "seq" (the journal's id and order of its result, of its start
+    until then), "out" (the result's text, for a check to read; never copied anywhere)}. `terminate` and `ask_human`
+    are no work, and a call a guard or the human refused is no attempt: neither is listed."""
+    out: List[dict] = []
     by_id: Dict[Any, dict] = {}
     for e in events:
         kind, p = e.get("type"), e.get("payload") or {}
@@ -41,37 +56,87 @@ def assess(events: List[dict], status: str = "SUCCESS", unproven: Optional[str] 
         if not name or name in QUIET:
             continue
         if kind == "tool.started":
-            c = {"name": name, "phase": _phase(name, p.get("args") if isinstance(p.get("args"), dict) else {}), "ok": None}
-            calls.append(c)
+            args = p.get("args") if isinstance(p.get("args"), dict) else {}
+            c = {"name": name, "args": args, "phase": _phase(name, args), "ok": None, "event": e.get("id"), "seq": e.get("seq"), "out": ""}
+            out.append(c)
             by_id[p.get("id")] = c
         elif kind in ("tool.completed", "tool.failed") and p.get("id") in by_id:
             if p.get("refused"):  # a guard or the human refused it: no attempt, no failure
-                calls.remove(by_id.pop(p.get("id")))
+                out.remove(by_id.pop(p.get("id")))
                 continue
-            by_id[p.get("id")]["ok"] = kind == "tool.completed"
-            by_id[p.get("id")]["tested"] = kind == "tool.completed" and bool(TESTED.search(str(p.get("output") or "")))
-    if status != "SUCCESS":
-        return {"level": "low", "why": f"the task ended {status.lower()}"}
-    if unproven:
-        return {"level": "low", "why": "a check still doubts part of the answer"}
-    failed = [i for i, c in enumerate(calls) if c["ok"] is False
-              and not any(d["name"] == c["name"] and d["ok"] for d in calls[i + 1:])]
+            c = by_id[p.get("id")]
+            c["ok"] = kind == "tool.completed"
+            c["out"] = str(p.get("output") or "")
+            c["tested"] = c["ok"] and bool(TESTED.search(c["out"]))
+            c["event"], c["seq"] = e.get("id", c["event"]), e.get("seq", c["seq"])
+    return out
+
+
+def readback(done: List[dict]) -> Dict[str, Any]:
+    """Whether what the calls changed was checked afterwards: {"state", "failed", "last_act", "by"}. `state` is
+    "failed" (a failed call was never redone successfully; `failed` lists their indexes), "none" (no call succeeded),
+    "read_only" (nothing was changed), "read_back" (a successful reading or checking call came after the last change;
+    `by` is its index), "tested" (the last change's own tests passed in the same call) or "not_read_back"."""
+    failed = [i for i, c in enumerate(done) if c["ok"] is False
+              and not any(d["name"] == c["name"] and d["ok"] for d in done[i + 1:])]
     if failed:
-        names = sorted({calls[i]["name"] for i in failed})
-        return {"level": "low", "why": f"{len(failed)} failed call(s) were never redone successfully ({', '.join(names)})"}
-    done = [c for c in calls if c["ok"]]
-    if not done:
-        return {"level": "medium", "why": "from the model's own knowledge; no tool checked it"}
-    acts = [i for i, c in enumerate(calls) if c["ok"] and c["phase"] == "act"]
+        return {"state": "failed", "failed": failed, "last_act": None, "by": None}
+    if not any(c["ok"] for c in done):
+        return {"state": "none", "failed": [], "last_act": None, "by": None}
+    acts = [i for i, c in enumerate(done) if c["ok"] and c["phase"] == "act"]
     if not acts:
-        return {"level": "high", "why": f"read from {len(done)} successful tool reading(s)"}
+        return {"state": "read_only", "failed": [], "last_act": None, "by": None}
     last = acts[-1]
-    if any(c["ok"] and c["phase"] in ("observe", "verify") for c in calls[last + 1:]):
+    by = next((i for i in range(last + 1, len(done)) if done[i]["ok"] and done[i]["phase"] in ("observe", "verify")), None)
+    if by is not None:
+        return {"state": "read_back", "failed": [], "last_act": last, "by": by}
+    return {"state": "tested" if done[last].get("tested") else "not_read_back", "failed": [], "last_act": last, "by": None}
+
+
+def _base(done: List[dict]) -> Dict[str, str]:
+    state = readback(done)
+    if state["state"] == "failed":
+        names = sorted({done[i]["name"] for i in state["failed"]})
+        return {"level": "low", "why": f"{len(state['failed'])} failed call(s) were never redone successfully ({', '.join(names)})"}
+    if state["state"] == "none":
+        return {"level": "medium", "why": "from the model's own knowledge; no tool checked it"}
+    if state["state"] == "read_only":
+        return {"level": "high", "why": f"read from {sum(1 for c in done if c['ok'])} successful tool reading(s)"}
+    if state["state"] == "read_back":
         return {"level": "high", "why": "the change was read back after it was made"}
-    if calls[last].get("tested"):
+    if state["state"] == "tested":
         return {"level": "high", "why": "the change's own tests passed right after it"}
     return {"level": "medium", "why": "the change was made but not read back afterwards"}
 
 
+def assess(events: List[dict], status: str = "SUCCESS", unproven: Optional[str] = None,
+           outcome: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """{"level", "why"} for one task's events; with `outcome` (outcome.assess of the same task) that has criteria,
+    also "checks", the per-criterion view, and the level follows the verdict as the module docstring says."""
+    done = calls(events)
+    judged = outcome if outcome and outcome.get("criteria") else None
+    checks = {"checks": judged["evidence_status"]} if judged and judged.get("evidence_status") else {}
+    if status != "SUCCESS":
+        return {"level": "low", "why": f"the task ended {status.lower()}", **checks}
+    if unproven:
+        return {"level": "low", "why": "a check still doubts part of the answer", **checks}
+    sure = _base(done)
+    if not judged:
+        return sure
+    met = [c for c in judged["criteria"] if c.get("result") == "met"]
+    if judged.get("verdict") == "unmet":
+        return {"level": "low", "why": "part of what the request asked is not met", **checks}
+    if judged.get("verdict") == "verified" and sure["level"] == "medium" and any(c.get("kind") not in FORM_ONLY for c in met):
+        return {"level": "high", "why": "every criterion of the request is met by the task's own evidence", **checks}
+    return {**sure, **checks}
+
+
 def line(c: Dict[str, str]) -> str:
-    return f"Certainty: {c['level']}, {c['why']}."
+    """The one line for the human, at most LINE_MAX characters: the level, the reason, and the per-criterion view when
+    there is one. What does not fit is cut at a word and ends in "…": the journal's `task.verified` holds all of it."""
+    text = f"Certainty: {c['level']}, {c['why']}"
+    if c.get("checks"):
+        text += f"; {c['checks']}"
+    if len(text) + 1 > LINE_MAX:
+        text = text[:LINE_MAX - 2].rsplit(" ", 1)[0].rstrip(",;: ") + "…"
+    return text + "."
