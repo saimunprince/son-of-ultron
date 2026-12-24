@@ -31,19 +31,47 @@ RESUME_NOTE = ("An external action may already have happened: {summary}. Never r
 
 # A failed result that does not say the action did not happen: the call was abandoned or cut off while it ran
 # (agent.py TOOL_TIMED_OUT, python_execute's "Execution timeout", a dropped connection). The request may have
-# reached the other side before that, so the intent is uncertain, not done. A refused connection, a bad argument
-# or a server's own error answer is a send that did not go out: done, and a retry is the model's choice.
+# reached the other side before that, so the intent is uncertain, not done.
 UNCERTAIN = re.compile(r"(?i)did not answer within|execution timeout|\btimed?[ -]?out(?:error)?\b|read ?timeout|"
                        r"connection ?(?:was )?(?:reset|aborted)|remote ?(?:end closed|disconnected)|server ?disconnected|"
                        r"incomplete ?read")
+# Audit 2026-12-24: the list above was the whole of "may have gone out", and everything else counted as "did not
+# happen": SMTP's "Connection unexpectedly closed", a broken pipe, an SSL EOF and a worker killed mid-call (exit -9)
+# were certain failures, so a retry could send twice. The default is turned round: a failed send is uncertain unless
+# its text proves nothing left this machine. What proves it: the connection was never made (refused, no route, the
+# name did not resolve), the login was refused, SYRAX's own gate or the tool's own check of its arguments refused the
+# call before it ran, the code never started (a syntax error), or the server answered with a client error (HTTP 4xx;
+# 408 and 429 say nothing about what was accepted). A tool that knows may say it in words: "nothing was sent".
+NEVER_LEFT = re.compile(
+    r"(?i)connection ?refused|actively refused|no connection could be made|econnrefused|"
+    r"network is unreachable|no route to host|"
+    r"name or service not known|getaddrinfo|gaierror|name ?resolution|nodename nor servname|could not resolve|"
+    r"no address associated with hostname|"
+    r"authentication ?(?:failed|failure|error|unsuccessful|required)|smtpauthenticationerror|"
+    r"username and password not accepted|invalid (?:credentials|api[ _-]?key|token|login)|bad credentials|"
+    r"\bError: refused\b|refused by the human|"
+    r"unknown argument|unexpected keyword argument|missing \d+ required|missing (?:required )?(?:argument|parameter)|"
+    r"invalid argument|validation ?error|\bis required\b|\bSyntaxError\b|\bIndentationError\b|"
+    r"nothing (?:was sent|went out|left this machine)|"
+    r"\b4(?!08|29)\d\d (?:client error|bad request|unauthorized|payment required|forbidden|not found|method not allowed|"
+    r"not acceptable|conflict|gone|unprocessable|unsupported media type|payload too large)|"
+    r"(?:\bhttp(?: ?error)?|\bstatus(?:[ _]code)?)[ :=]+4(?!08|29)\d\d\b")
+UNPROVEN = "no proof it did not go out"
 
 
 def uncertain(output: Any) -> Optional[str]:
-    """Why a failed EXTERNAL_WRITE call may still have gone out ("timed out", "connection lost"), else None."""
-    m = UNCERTAIN.search(str(output or ""))
-    if not m:
+    """Why a failed EXTERNAL_WRITE call may still have gone out, else None: "timed out" or "connection lost" when the
+    text says the call was cut off while it ran; None when the text proves nothing left (NEVER_LEFT) or there is no
+    text at all; UNPROVEN for every other failure."""
+    text = str(output or "")
+    m = UNCERTAIN.search(text)
+    if m:
+        return "connection lost" if re.search(r"(?i)connection|remote|disconnected|incomplete", m.group(0)) else "timed out"
+    if not text.strip() or NEVER_LEFT.search(text):
         return None
-    return "connection lost" if re.search(r"(?i)connection|remote|disconnected|incomplete", m.group(0)) else "timed out"
+    if re.search(r"(?i)connection|broken ?pipe|\beof\b|ssl", text):
+        return "connection lost"
+    return UNPROVEN
 
 
 def args_hash(args: Any) -> str:

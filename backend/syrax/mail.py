@@ -40,6 +40,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from pydantic import Field
 
+from app.logger import logger
 from app.tool.base import BaseTool, ToolResult
 from syrax import paths, redact
 from syrax.journal import Journal, get_journal
@@ -97,6 +98,27 @@ def _open_imap(acct: Dict[str, str]):
     box = imaplib.IMAP4_SSL(acct["imap"], 993, ssl_context=ssl.create_default_context(), timeout=TIMEOUT_S)
     box.login(acct["address"], acct["password"])
     return box
+
+
+SENDING = "sending"  # on a stored draft: when its send started (set before SMTP; a draft that carries it is not sent)
+
+
+class NothingSent(Exception):
+    """A send that failed before any data left this machine."""
+
+
+class MayHaveGone(Exception):
+    """A send that failed after it had started: the server may have accepted the message."""
+
+
+def _never_left(e: BaseException) -> bool:
+    """Whether a failed SMTP send provably happened before the message was handed over: the connection was never
+    made, the name did not resolve, the server refused the greeting or the login."""
+    import smtplib
+    import socket
+
+    return isinstance(e, (ConnectionRefusedError, socket.gaierror, smtplib.SMTPConnectError, smtplib.SMTPHeloError,
+                          smtplib.SMTPAuthenticationError, smtplib.SMTPNotSupportedError))
 
 
 def _send_smtp(acct: Dict[str, str], message: EmailMessage) -> None:
@@ -313,10 +335,32 @@ class MailTool(BaseTool):
         d = rows.get(str(draft_id or "").strip())
         if not d:
             raise ValueError(f"no draft {draft_id!r}; make one with action=draft")
+        did = str(draft_id).strip()
+        if d.get(SENDING):
+            raise ValueError(f"draft {did} may already have gone out: an earlier send of it started and was never seen to "
+                             "finish. Check the Sent folder first; only if the message is not there, make a new draft "
+                             "with action=draft and send that")
         acct = account()
-        self.send_smtp(acct, build(acct, d))
-        del rows[str(draft_id).strip()]
+        message = build(acct, d)
+        # Audit 2026-12-24: the draft was removed only after SMTP answered, so when that write failed (a locked
+        # journal, a crash between the two lines) a sent draft stayed sendable and a retry sent the mail twice.
+        # The mark is stored before anything leaves; a marked draft is never sent again.
+        rows[did] = {**d, SENDING: time.time()}
         journal.set_meta(DRAFTS, json.dumps(rows))
+        try:
+            self.send_smtp(acct, message)
+        except Exception as e:
+            if not _never_left(e):
+                raise MayHaveGone(e) from e
+            rows[did] = d  # the server was never reached or refused the login: nothing left, the draft is as it was
+            journal.set_meta(DRAFTS, json.dumps(rows))
+            raise NothingSent(e) from e
+        try:
+            rows = drafts(journal)
+            rows.pop(did, None)
+            journal.set_meta(DRAFTS, json.dumps(rows))
+        except Exception as e:  # the mail is out: the mark above keeps the draft from going twice
+            logger.warning(f"mail: draft {did} was sent but could not be removed ({e}); it stays marked as sending")
         return d
 
     async def execute(self, action: str, n: int = 10, unread: bool = False, query: str = "", id: str = "", to: str = "",
@@ -343,6 +387,12 @@ class MailTool(BaseTool):
             return ToolResult(error="action must be inbox, search, read, draft or send")
         except NotSetUp as e:
             return ToolResult(error=f"mail: {e}")
+        except NothingSent as e:
+            return ToolResult(error=f"mail: nothing was sent: the mail server refused or did not answer ({redact.mask(str(e))[:200]})")
+        except MayHaveGone as e:
+            return ToolResult(error=f"mail: the mail server refused or did not answer ({redact.mask(str(e))[:200]}) after the "
+                                    "send had started: the message may already have gone out. Check the Sent folder; "
+                                    "this draft is not sent again")
         except ValueError as e:
             return ToolResult(error=f"mail: {str(e)[:300]}")
         except Exception as e:  # imaplib/smtplib errors: the server's own words, masked
