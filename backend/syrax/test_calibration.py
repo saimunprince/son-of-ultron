@@ -45,3 +45,16 @@ def test_a_selection_states_its_prediction_and_is_scored_once_the_objective_ends
     s = calibrate.summary(j)
     assert s["n"] == 1 and s["brier"] == round(0.75 ** 2, 4) and s["verdict"] == "poorly calibrated"
     assert core.selfmodel.performance()["calibration"]["n"] == 1
+
+
+def test_an_objective_selected_twice_is_scored_from_its_last_prediction(tmp_path):
+    """Audit 2026-12-24: the loop went over the oldest-first events reversed, so the first prediction (0.1) was
+    scored and the one SYRAX held when the objective ended (0.9) was never looked at."""
+    j = Journal(tmp_path / "j.db")
+    o = j.add_objective_sync("Verify the desktop tool", None, 1, "human", {"kind": "tool_verified", "tool": "desktop"})
+    j.record_sync("goal.selected", {"objective_id": o["id"], "predicted_success": 0.1})
+    j.record_sync("goal.selected", {"objective_id": o["id"], "predicted_success": 0.9})
+    j.record_sync("goal.selected", {"objective_id": o["id"]})  # a selection that states no prediction changes nothing
+    j.update_objective_sync(o["id"], status="DONE", note="test")
+    assert calibrate.pairs(j) == [(0.9, 1)]
+    assert calibrate.summary(j)["brier"] == round(0.1 ** 2, 4)

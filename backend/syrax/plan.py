@@ -56,8 +56,11 @@ def _met(check: dict, events: List[dict]) -> tuple[bool, Any]:
 
 
 def status(journal: Journal, objective: dict, task_ids: Iterable[str]) -> List[dict]:
-    """Each step: done True/False from evidence, or None when it has no check
-    (a thinking step counts as done once a later checked step is)."""
+    """Each step: done True/False from evidence, or None when it has no check. A thinking step counts as done once
+    a later checked step is, and the unchecked steps after the last checked one ("Report the proposal ...", the way
+    the templates of limits.py end) once every checked step of the plan is proven (audit 2026-12-24: such a plan
+    could never be fully proven, so `next_step` pointed at its last step for ever, every retry was told to resume
+    there, and `milestones` called it stalled). A plan with no check at all proves nothing and claims nothing."""
     events = [e for t in task_ids for e in journal.events(t)]
     out = []
     for i, st in enumerate(steps_of(objective)):
@@ -66,9 +69,11 @@ def status(journal: Journal, objective: dict, task_ids: Iterable[str]) -> List[d
         else:
             ok, ev = _met(st["check"], events)
             out.append({"step": i + 1, "do": st["do"], "done": ok, "evidence": ev})
+    checked = [s for s in out if s["done"] is not None]
     last_proven = max((s["step"] for s in out if s["done"]), default=0)
+    all_proven = bool(checked) and all(s["done"] for s in checked)
     for s in out:
-        if s["done"] is None and s["step"] < last_proven:
+        if s["done"] is None and (s["step"] < last_proven or all_proven):
             s["done"] = True
     return out
 

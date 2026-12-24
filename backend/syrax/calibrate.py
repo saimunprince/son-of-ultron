@@ -92,7 +92,9 @@ def tune_prior(journal: Journal) -> dict:
 def pairs(journal: Journal, limit: int = 2000) -> List[tuple]:
     """(predicted, outcome) for each finished objective, from its last selection that stated a prediction."""
     last: Dict[int, float] = {}
-    for e in reversed(journal.events_of_type("goal.selected", limit=limit)):  # oldest first: the last one wins
+    # audit 2026-12-24: events_of_type already returns oldest first, and this loop went over it reversed, so the
+    # OLDEST prediction of an objective selected twice was the one scored. In journal order the last one wins.
+    for e in journal.events_of_type("goal.selected", limit=limit):
         p = e["payload"].get("predicted_success")
         oid = e["payload"].get("objective_id")
         if isinstance(p, (int, float)) and oid is not None:

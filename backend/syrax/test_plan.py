@@ -75,3 +75,27 @@ def test_every_ranked_limitation_plan_has_a_check_per_doing_step(tmp_path):
     chosen = limits.choose(j, FakeSelf())
     o = [x for x in j.objectives() if x["id"] == chosen["objective_id"]][0]
     assert [s["check"] for s in plan.steps_of(o)] == chosen["plan_checks"]  # stored with the objective
+
+
+def test_the_unchecked_steps_at_the_end_are_done_once_every_checked_step_is_proven(tmp_path):
+    """Audit 2026-12-24: the templates of limits.py end with "Report the proposal ..." and no check. Such a step was
+    done only when a LATER checked step was proven, and there is none: the plan could never be fully proven."""
+    j = Journal(tmp_path / "j.db")
+    o = {"evidence": {"plan": ["Think about the cause.", "Research it.", "Store what was learned.", "Report the proposal.", "Say what is left."],
+                      "plan_checks": [None, {"kind": "tool_ok", "tools": ["research"]}, {"kind": "learned"}, None, None]}}
+    t = j.start_task_sync("x", kind="autonomous")
+    use_tool("research")(t, j)
+    st = plan.status(j, o, [t])
+    assert [s["done"] for s in st] == [True, True, False, None, None]  # one checked step is still open: the end is not done
+    assert plan.next_step(st)["step"] == 3
+    j.record_sync("knowledge.stored", {"knowledge_id": 7}, task_id=t)
+    st = plan.status(j, o, [t])
+    assert [s["done"] for s in st] == [True] * 5 and plan.next_step(st) is None
+    assert plan.summary(st) == {"proven": 5, "total": 5, "next": None, "steps": [{"step": i, "done": True} for i in range(1, 6)]}
+    assert ") NEXT" not in plan.render(st) and "(5) DONE" in plan.render(st)
+    # the journaled summary of such a plan is a finished one: it never stalls
+    m = plan.milestones([{"ts": 1.0, "payload": plan.summary(st)}], now=30 * 86400.0)
+    assert m["proven"] == m["total"] == 5 and m["stalled_days"] is None
+    # nothing proven, or no check at all: nothing is claimed
+    assert [s["done"] for s in plan.status(j, o, [])] == [None, False, False, None, None]
+    assert [s["done"] for s in plan.status(j, {"evidence": {"plan": ["a", "b"], "plan_checks": [None, None]}}, [t])] == [None, None]
