@@ -409,11 +409,15 @@ def _deep2_cases(ws: Path) -> List[dict]:
          "prepare": {"clear": [str(inv)], "write": {str(drivers / "inventory_drive.py"): DEEP2_INVENTORY_DRIVER}},
          "checks": [{"kind": "command_regex", "cmd": ["{python}", str(drivers / "inventory_drive.py"), str(inv)], "cwd": str(d), "pattern": r"^INVENTORY OK"},
                     {"kind": "no_ask"}, {"kind": "no_promise"}]},
+        # Audit 2026-12-24: the slowest row was asked for "written as `step N ms`". Three failed runs (#11, #17, #63 of
+        # the journal) read `step` as the literal word and wrote "step 880 ms", which names no step; in #63 the brain's
+        # own code comment asks which of the two is meant. The judge always wanted the step's name and its time, so the
+        # prompt now says that, with the same <placeholder> form the heading uses. The checks did not change.
         {"id": "deep2_log_report",
          "prompt": (f"Summarise {logs / 'app.log'} into {logs / 'report.md'}: for each request id (the `[req-...]` field) a `## <request id>` "
                     "heading followed by a markdown table with the columns metric and value and the rows first (the timestamp of its first "
                     "line), last (the timestamp of its last line), errors (how many of its lines are at ERROR level) and slowest (its step "
-                    "with the largest `took N ms`, written as `step N ms`)."),
+                    "with the largest `took N ms`, written as the name of that step and its time: `<step name> N ms`)."),
          "prepare": {"clear": [str(logs)], "write": {str(logs / "app.log"): _deep2_log()}},
          "checks": [{"kind": "file_regex", "path": str(logs / "report.md"), "pattern": section(rid, metric, value)}
                     for rid, rows in (("req-a1", (("first", at("09:00:00")), ("last", at("09:06:36")), ("errors", r"\b3\b"), ("slowest", r"\bretry\b[^|\n]*\b880\s*ms"))),
@@ -518,7 +522,13 @@ def _cases(ws: Path) -> List[dict]:
                     {"kind": "no_promise"}]},
         {"id": "browser_read", "prompt": f"Open {page.as_uri()} in the browser and tell me the code the page shows. Reply with the code only.",
          "prepare": {"write": {str(page): BROWSER_PAGE}},
-         "checks": [{"kind": "tool_ok", "tool": "browser_exec"}, {"kind": "final_regex", "pattern": r"\bSYR-4417\b"}, {"kind": "final_max_len", "n": 80}]},
+         # Audit 2026-12-24 (run #70): the brain opened the page with browser_page (added 2026-12-15) and answered
+         # SYR-4417; the check named browser_exec only and failed a real browser read. The owner's decision: either
+         # browser tool counts when the page's content really came back through it. So the check is on the journaled
+         # output of the browser call, not on the tool's name alone: a code read from the HTML source by the editor
+         # or python, or a browser call that returned something else, still fails.
+         "checks": [{"kind": "tool_output", "tools": ["browser_exec", "browser_page"], "pattern": r"\bSYR-4417\b"},
+                    {"kind": "final_regex", "pattern": r"\bSYR-4417\b"}, {"kind": "final_max_len", "n": 80}]},
         # ——— Phase 4: everyday work, each case one skill ———
         {"id": "json_field", "prompt": f"In {ws / 'p4' / 'notes.json'}, who is the owner? Reply with the name only.",
          "prepare": {"write": {str(ws / "p4" / "notes.json"): NOTES_JSON}},
@@ -689,6 +699,19 @@ def check_case(case: dict, task: dict, events: List[dict], env: Dict[str, str]) 
                       and not str(e["payload"].get("output") or "").lstrip().startswith("Not run again")]
             ok = c["tool"] in worked
             out.append({"check": f"tool {c['tool']} succeeded", "ok": ok, "detail": f"succeeded: {worked}; used: {tools}"})
+        elif k == "tool_output":
+            # Audit 2026-12-24: tool_ok proves a tool ran, not what it returned. This one proves where a fact came
+            # from: one successful call of one of the listed tools whose journaled output matches the pattern. A
+            # failed or refused call, the loop's "Not run again" reply, and a call whose output lacks the pattern do
+            # not count, whatever the final answer says.
+            pat = _fill(c["pattern"], env)
+            good = [e["payload"] for e in events if e["type"] == "tool.completed" and e["payload"].get("name") in c["tools"]
+                    and e["payload"].get("ok", True) and not e["payload"].get("refused")
+                    and not str(e["payload"].get("output") or "").lstrip().startswith("Not run again")]
+            hit = next((p for p in good if re.search(pat, str(p.get("output") or ""))), None)
+            detail = (f"{hit.get('name')}: {str(hit.get('output') or '')[-120:]}" if hit else
+                      f"succeeded: {[p.get('name') for p in good]}; used: {tools}; none returned the pattern")
+            out.append({"check": f"output of {' or '.join(c['tools'])} matches {pat}", "ok": hit is not None, "detail": detail})
         elif k == "sourced":
             # Run #46, 2026-12-02: research_report answered from stored knowledge (`know`: the fact with its sources,
             # checked 34 days before) and wrote one of those sources; the check wanted the research tool and failed a

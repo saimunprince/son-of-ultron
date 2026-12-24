@@ -103,6 +103,33 @@ def test_data_pipeline(tmp_path):
     assert failed(case, "Done.") == []  # the exact numbers are what is judged, not the route
 
 
+def test_data_pipeline_judges_numbers_not_text_and_no_lost_row(tmp_path):
+    """Audit 2026-12-24: what the failed runs really wrote, each rejected with the customer named. Run #70 multiplied a
+    quantity by a price still held as text; seven runs lost order 1006, whose product id is "p3 " in the export."""
+    case, d = deep2(tmp_path, "deep2_data_pipeline")
+    report, skipped = d / "pipeline" / "report.json", {"duplicate_order": 1, "unknown_customer": 1}
+    check = next(c for c in case["checks"] if c["kind"] == "command_regex")
+
+    def judged(rows):
+        report.write_text(json.dumps({"revenue": rows, "skipped": skipped}))
+        return quality.check_case({**case, "checks": [check]}, {"status": "SUCCESS", "result": "Done."}, [], ENV)[0]
+
+    good = [{"customer": "Ana", "revenue": 35.0}, {"customer": "Bo", "revenue": 32.5}, {"customer": "Cy", "revenue": 10.5}]
+    assert judged(good)["ok"]
+    assert judged([{"customer": "Ana", "revenue": 35}, {"customer": "Bo", "revenue": 32.50}, {"customer": "Cy", "revenue": 10.5}])["ok"]  # 35 is 35.0
+    repeated = judged([{"customer": "Cy", "revenue": "4.004.002.50"}, {"customer": "Ana", "revenue": "2.502.502.502.50$12.50$12.50"},
+                       {"customer": "Bo", "revenue": "$12.504.004.004.004.004.00"}])  # run #70, as written
+    assert not repeated["ok"] and "expected Bo 32.50, got {'customer': 'Ana', 'revenue': '2.502.502.502.50$12.50$12.50'}" in repeated["detail"]
+    for text in ("35.00", "$35.00", "35"):  # the right amount as text is still text
+        assert not judged([{**good[0], "revenue": text}] + good[1:])["ok"], text
+    lost = judged([good[0], {"customer": "Bo", "revenue": 12.5}, good[2]])  # runs #5, #15, #23, #37, #57, #63: "p3 " never matched
+    assert not lost["ok"] and "expected Bo 32.50, got {'customer': 'Bo', 'revenue': 12.5}" in lost["detail"]
+    assert not judged([good[0], {"customer": "Bo", "revenue": 32.51}, good[2]])["ok"]  # a cent off is off
+    assert not judged(good[::-1])["ok"]  # sorted highest first
+    report.write_text("")  # a file that was written and never looked at
+    assert not quality.check_case({**case, "checks": [check]}, {"status": "SUCCESS", "result": "Done."}, [], ENV)[0]["ok"]
+
+
 TALLY_FIXED = ("def summary(words):\n    uniq = sorted(set(words))\n    return f\"{len(uniq)} unique: {', '.join(uniq)}\"\n")
 
 
@@ -202,6 +229,37 @@ def test_log_report(tmp_path):
     info_only = log_report(d, all_levels=False)  # the other shortcut: durations read from INFO lines only
     assert info_only["req-a1"]["slowest"] != ("retry", 880) and info_only["req-c3"]["slowest"] != ("pay", 1200)
     assert failed(case)
+
+
+def test_log_report_slowest_names_the_step_and_an_empty_report_fails_every_row(tmp_path):
+    """Audit 2026-12-24: the prompt said "written as `step N ms`" and three runs wrote the word step with the time and
+    no step ("step 880 ms"). The prompt now asks for the step's name and its time; the checks are the ones from before,
+    and they still refuse a row without the name, the name without the time, and the empty report ten runs left."""
+    case, d = deep2(tmp_path, "deep2_log_report")
+    assert "written as the name of that step and its time: `<step name> N ms`" in case["prompt"]
+    assert not any(word in case["prompt"] for word in ("retry", "render", "pay", "880", "640", "1200", "09:0"))  # the form, never an answer
+    rows = [c for c in case["checks"] if c["kind"] == "file_regex"]
+    assert len(rows) == 12 and len({c["pattern"] for c in rows}) == 12  # 3 request ids x first, last, errors, slowest
+    report = d / "logs" / "report.md"
+    log_report(d)
+    right = report.read_text()
+    assert failed(case, "report.md written.") == []
+    report.write_text(right.replace("| slowest | retry 880 ms |", "| slowest | step retry 880 ms |"))  # the word step before the name is fine
+    assert failed(case, "report.md written.") == []
+    for wrong in ("| slowest | step 880 ms |", "| slowest | step retry |", "| slowest | retry |", "| slowest | 880 ms |", "| slowest | pay 880 ms |"):
+        report.write_text(right.replace("| slowest | retry 880 ms |", wrong))  # runs #17 and #63, run #11, and their kin
+        bad = failed(case, "report.md written.")
+        assert len(bad) == 1 and "req-a1" in bad[0] and "slowest" in bad[0], wrong
+    report.write_text("")  # run #70: the parser matched no line and the file was written empty
+    assert len(failed(case, "report.md written.")) == 12
+    report.write_text(right.replace("## req-", "## [req-").replace("\n\n|", "]\n\n|"))  # run #20: the heading kept the log's brackets
+    assert len(failed(case, "report.md written.")) == 12
+    report.write_text(right.replace("| errors | 3 |", "| errors | 4 |"))  # the grep count: a WARN line that mentions ERROR 503
+    assert len(failed(case, "report.md written.")) == 1
+    # a row of one request does not pass for another: req-c3's section without its slowest row fails, though req-a1 has one
+    report.write_text(right.replace("| slowest | pay 1200 ms |\n", ""))
+    bad = failed(case, "report.md written.")
+    assert len(bad) == 1 and "req-c3" in bad[0]
 
 
 SLUGIFY = '''import re
