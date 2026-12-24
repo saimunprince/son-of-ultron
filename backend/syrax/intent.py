@@ -6,7 +6,8 @@ that said "this may already have gone out", and a resumed or retried task could 
 
 An EXTERNAL_WRITE call (permissions.py: NET_SEND code, a skill declared EXTERNAL_WRITE, a desktop key
 press or typed newline that submits text in a messaging app) is journaled as ``intent.recorded``
-{tool, args_hash, summary, step} before it runs and ``intent.done`` {tool, args_hash, ok} after; the agent refuses the same call again while the first is still only recorded,
+{tool, args_hash, summary, step} before it runs and ``intent.done`` {tool, args_hash, ok} after; the agent refuses the same call again while the first is still only recorded
+(the same call: the same tool and the same arguments once whitespace, key order and an address's capitals are set aside, ``normal``),
 recovery classifies a crash inside it as EXTERNAL_UNCERTAIN, and a resume carries the summary.
 Pure helpers only (stdlib): agent.py, core.py and journal.py all import this module.
 """
@@ -74,10 +75,49 @@ def uncertain(output: Any) -> Optional[str]:
     return UNPROVEN
 
 
-def args_hash(args: Any) -> str:
-    """sha256 of the canonical JSON of the call's arguments, first 16 hex digits: the idempotency key."""
+# Audit 2026-12-24: the key was the hash of the arguments exactly as the model wrote them, so the same message with a
+# trailing space, a doubled blank or "Rahim@Example.com" for "rahim@example.com" was a different send, and the retry
+# the ledger exists to hold went out. The key is now taken from the arguments in a normal form: keys sorted (as
+# before), every string stripped with its inner whitespace collapsed to single blanks, and the values of the keys
+# that name who it goes to in lower case (an address does not change with its capitals; the text of a message
+# keeps its case, since "Yes" and "YES" may be two answers). Arguments already in that form hash as they always
+# did, so the journal's older rows still match their own retries; for the rest `exact_hash` is the old key, and
+# `held` looks under both.
+ADDRESS_KEYS = frozenset({"to", "recipient", "recipients", "email", "address", "cc", "bcc"})
+
+
+def normal(args: Any, key: Optional[str] = None) -> Any:
+    """The arguments in the form the key is taken from (see above); `key` is the name the value stands under."""
+    if isinstance(args, dict):
+        return {str(k): normal(v, str(k).lower()) for k, v in args.items()}
+    if isinstance(args, (list, tuple)):
+        return [normal(v, key) for v in args]
+    if isinstance(args, str):
+        text = " ".join(args.split())
+        return text.lower() if key in ADDRESS_KEYS else text
+    return args
+
+
+def _hash(args: Any) -> str:
     canonical = json.dumps(args if args is not None else {}, sort_keys=True, separators=(",", ":"), default=str, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:HASH_HEX]
+
+
+def args_hash(args: Any) -> str:
+    """sha256 of the canonical JSON of the call's arguments in their normal form, first 16 hex digits: the
+    idempotency key."""
+    return _hash(normal(args))
+
+
+def exact_hash(args: Any) -> str:
+    """The key as it was before 2026-12-24: the hash of the arguments exactly as written (the journal's older rows)."""
+    return _hash(args)
+
+
+def held(ledger: Dict[str, Dict[str, Any]], tool: str, args: Any) -> Optional[Dict[str, Any]]:
+    """The ledger's entry for this call, under its key or its older exact key; one still not done comes first."""
+    found = [ledger[k] for k in dict.fromkeys((key(tool, args_hash(args)), key(tool, exact_hash(args)))) if k in ledger]
+    return next((e for e in found if not e.get("done")), found[0] if found else None)
 
 
 def summary(tool: str, args: Any) -> str:

@@ -419,6 +419,40 @@ TOOL_TIMED_OUT = ("Error: {name} did not answer within {limit:g} s; the call was
                   "still be busy): try once more with a simpler step, or report it")
 
 
+# Audit 2026-12-24: only an MCP tool had a bound. Every other in-server tool (research, know, learn, notes, mail,
+# calendar, feeds, the editor, apply_patch ...) relied on its own network timeouts and on the task's 30-minute
+# deadline, so one call that hung held the task for half an hour. Every call now runs under one general bound, per
+# tool from this table and TOOL_TIMEOUT_S for the rest. A tool that has a limit of its own is never bounded below
+# it: python_execute 600 s of code + 30 s to start; a skill 180 s + 30 s; apply_patch its covering tests, 300 s;
+# skill_test and skill_create their tests, 120 s each run; experiment and compare_versions two test runs of up to
+# 900 s. None means no bound: ask_human waits for the human, and release and quality run the whole gate.
+TOOL_TIMEOUT_S = float(os.getenv("SYRAX_TOOL_TIMEOUT_S", "120"))
+SKILL_TIMEOUT_S = 240.0  # a skill built here (permissions.DECLARED): skills.SKILL_CALL_TIMEOUT_S + its start
+TOOL_TIMEOUTS: dict = {  # tool -> seconds, or None
+    "python_execute": 660.0, "apply_patch": 420.0, "skill_test": 420.0, "skill_create": 660.0, "research": 300.0,
+    "know": 180.0, "github_search": 180.0, "paper_search": 180.0, "desktop": 180.0, "experiment": 1920.0,
+    "compare_versions": 1920.0, "release": None, "quality": None, "ask_human": None}
+TOOL_BOUNDED = "Error: {name} did not answer within {limit:g} s, the bound on one call of this tool; the agent stopped waiting. {effect}"
+BOUNDED_READ = "It only reads, so nothing was changed: try once more with a narrower request, or report it."
+BOUNDED_ACT = ("The call MAY have taken effect before it was abandoned, and it may still be running: check what happened "
+               "with a read-only step first; do not repeat it blindly.")
+
+
+def tool_limit(name: str) -> Optional[float]:
+    """The seconds one call of this tool may take before the agent stops waiting; None for a tool with no bound."""
+    if name in TOOL_TIMEOUTS:
+        return TOOL_TIMEOUTS[name]
+    return SKILL_TIMEOUT_S if name in permissions.DECLARED else TOOL_TIMEOUT_S
+
+
+def bounded_text(name: str, args: Any, limit: float) -> str:
+    """The failed result of a call that ran into its bound: class `timeout` (tool_error), and for a call that is not
+    read-only by its permission level the words that keep a send uncertain (intent.uncertain reads "did not answer
+    within") and tell the model it may have happened."""
+    reads = permissions.classify(name, args).level in (permissions.READ_ONLY, permissions.EXTERNAL_READ) and not changes_something(name, args)
+    return TOOL_BOUNDED.format(name=name, limit=limit, effect=BOUNDED_READ if reads else BOUNDED_ACT)
+
+
 class ToolCrash(RuntimeError):
     """An exception that escaped a tool call (upstream turns a tool's own exceptions into a failed result, so
     this is the call path around it: the browser check, the permission question, the result handling). The
@@ -1236,7 +1270,7 @@ class SyraxAgent(Manus):
             decision = permissions.classify(name, _args_of(command))
             # the intent ledger: an EXTERNAL_WRITE call is keyed before the gate asks anyone (intent.py)
             ledger = intent.entry(name, _args_of(command), self.current_step) if decision.level == permissions.EXTERNAL_WRITE else None
-            held = self.intents.get(intent.key(name, ledger["args_hash"])) if ledger else None
+            held = intent.held(self.intents, name, _args_of(command)) if ledger else None  # under its key, or the older exact one
             if held is not None and not held.get("done"):
                 # the same send again while the first was never seen to finish: it may already have gone out
                 result = intent.HELD.format(name=name, step=held.get("step"))
@@ -1392,9 +1426,18 @@ class SyraxAgent(Manus):
 
     async def _call_tool(self, command: ToolCall, name: str) -> str:
         """Run the tool. An MCP tool that has not answered within MCP_TOOL_TIMEOUT_S is abandoned: the model
-        gets a failed result (journaled tool.failed like any failure) and the task continues."""
+        gets a failed result (journaled tool.failed like any failure) and the task continues. Every other tool runs
+        under its own bound (``tool_limit``, audit 2026-12-24) and ends the same way. The bound frees the agent; it
+        cannot kill work a tool handed to a thread (``asyncio.to_thread``): that thread ends by its own timeout."""
         if not self.is_mcp_tool(name):
-            return await ToolCallAgent.execute_tool(self, command)
+            limit = tool_limit(name)
+            if limit is None:
+                return await ToolCallAgent.execute_tool(self, command)
+            try:
+                return await asyncio.wait_for(ToolCallAgent.execute_tool(self, command), limit)
+            except asyncio.TimeoutError:
+                logger.warning(f"{name} did not answer within {limit:g} s; the agent stopped waiting for it")
+                return bounded_text(name, _args_of(command), limit)
         try:
             return await asyncio.wait_for(ToolCallAgent.execute_tool(self, command), MCP_TOOL_TIMEOUT_S)
         except asyncio.TimeoutError:
