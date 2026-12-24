@@ -69,7 +69,7 @@ A full audit ([PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md)) and the fixes for what
 - **A page error no longer blanks the page.**
 - **The reset notice says what happens**: the conversation is cleared, memory is kept.
 - **CI runs the type check.** `setup.py` reads the requirement files. A test keeps the lock file complete.
-- **Documents corrected** where they were stale, and eight new ones written.
+- **Documents corrected** where they were stale, and ten new ones written.
 
 ### Not changed, on purpose
 

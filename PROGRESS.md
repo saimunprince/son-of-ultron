@@ -59,7 +59,7 @@ finding are in [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md).
 - **Install:** verified in a fresh clone (setup, tests, UI build, start, `/ready`, clean stop). The upgrade was
   rehearsed on a copy of the real journal: 0.12 s, no row lost. CI runs the type check; `setup.py` reads the
   requirement files.
-- **Documents:** eight new ones (audit, cognitive engine, memory, routing, learning, security model, deployment,
+- **Documents:** ten new ones (audit, cognitive engine, memory, routing, learning, security model, deployment,
   testing, changelog, readiness) and four stale statements corrected.
 - **Not done, and why:** everything that needs `agent.py` or `brains.py` (capability profiles, escalation to a
   stronger brain, tokens per task, the memory block in own-work prompts); see the readiness report.

@@ -1,0 +1,231 @@
+# Production readiness report, 2026-12-24
+
+The closing report of the production mission of 2026-12-24.
+
+**Verdict: not production-ready by the mission's own definition.** 12 of its 18 conditions are met, 5 are met in
+part, and 1 is not met. The work is on branch `production-mission` (19 commits on top of `main` at `a52f8c8`),
+gated GREEN. It is **not merged, not running live and not pushed**: those three steps wait for the owner.
+
+What "ready" means here: SYRAX is one owner's program on their own computer. This report judges it as that, not as
+a hosted service.
+
+## 1. The definition of done, condition by condition
+
+| # | Condition | State | Evidence |
+|---|---|---|---|
+| 1 | Fresh installation works | **Met** (Linux) | Fresh clone, `syrax.py --setup`, tests, UI build, start, `/ready` 200, clean stop. Section 11. |
+| 2 | Existing user data remains intact | **Met** | Upgrade rehearsed on a copy of the real journal: same row counts, integrity ok. |
+| 3 | Core functionality works | **Partly** | The gate is green. No quality run on the new code yet; the last one (#63, 88.6 %) is from 12-15. |
+| 4 | All critical tests pass | **Met** | 3,937 tests collected; gate GREEN. Section 11. |
+| 5 | No known critical security vulnerability remains | **Partly** | The one found (`data_query` reading the secrets folder) is fixed. A same-user program can still drive the core (S-1), known and open. |
+| 6 | Permissions are enforced | **Met** | One gate for every tool call; tests per level and task kind. |
+| 7 | Tool execution is isolated appropriately | **Partly** | Model-written code is confined by the kernel on Linux. Tools inside the server rely on the gate. Windows is weaker; macOS has nothing. |
+| 8 | Interrupted tasks recover safely | **Met** | Kill matrix; sends; and now calls completed after the last saved point. |
+| 9 | Memory retrieval is measurable | **Met** | `membench.py`: MRR 0.561 → 0.723 → 0.845 with the local model. |
+| 10 | Brain routing is measurable | **Met** | `routing.accuracy` and two ledger measures. No real data yet: the code is not live. |
+| 11 | Completion is verified against acceptance criteria | **Partly** | SYRAX's own objectives close only on evidence. A conversation's answer is checked for unproven claims, not against the request's goal. |
+| 12 | Self-improvement is controlled and reversible | **Met** | Work tree, full gate, second-brain review, fast-forward only, revert, known-good fallback. |
+| 13 | API contracts are documented | **Not met** | The seven HTTP routes are listed. The WebSocket protocol (about 60 message types) has no document. |
+| 14 | Frontend production build succeeds | **Met** | `next build` in the gate and in the fresh clone. |
+| 15 | Backend and frontend have reliable health checks | **Met** | `/ready`; the UI's liveness timeout. |
+| 16 | Dependencies are reproducible | **Partly** | Declared, checked against imports, and locked in a file a test keeps complete. The launcher does not install from the lock. |
+| 17 | No critical placeholder implementation remains | **Met** | None found in a live path. Unbuilt things are listed as unbuilt. |
+| 18 | Production limitations are explicitly documented | **Met** | This report, [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md), [SECURITY_MODEL.md](SECURITY_MODEL.md). |
+
+## 2. Original architecture assessment
+
+The architecture is sound and was kept. Three layers: an agent foundation, the SYRAX layer (journal, core,
+autonomy, release pipeline, memory, brain router) and a Next.js UI. Its strengths before this mission:
+
+- one durable journal as the source of truth, with crash recovery tested by a kill matrix;
+- one permission gate for every tool call, decided by code;
+- a release pipeline for its own changes that cannot weaken its own judges;
+- no import cycles, 3,724 tests with real assertions, an honest capability matrix.
+
+Its weaknesses: several large files (`journal.py` 2,900 lines, `Syrax.tsx` 2,180); many measurements written and
+never read; intelligence spread over separate pattern readers with no shared record; memory ranked by word count;
+routing that could not say whether it helped. No rewrite was needed, and none was done.
+
+## 3. Changes implemented
+
+Listed in [CHANGELOG.md](CHANGELOG.md), per finding in [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md). In numbers:
+65 files changed; 213 backend tests and 3 UI tests added (3,724 → 3,937 backend tests).
+
+## 4. Files created (27)
+
+- **Code:** `backend/syrax/understand.py`, `housekeeping.py`, `membench.py`; `frontend/app/error.tsx`,
+  `global-error.tsx`.
+- **Tests:** `backend/syrax/test_understand.py`, `test_rise_read_back.py`, `test_membench.py`,
+  `test_audit_1224_memory.py`, `test_audit_1224_ops.py`, `test_audit_1224_sends.py`, `test_audit_1224_journal.py`,
+  `test_audit_1224_data_query_reach.py`, `test_resume_completed_calls.py`, `test_baseline_unknown.py`,
+  `test_install_truth.py`; `frontend/lib/syraxClient.liveness.test.ts`.
+- **Documents:** `docs/PRODUCTION_AUDIT.md`, `COGNITIVE_ENGINE.md`, `MEMORY_ARCHITECTURE.md`,
+  `ADAPTIVE_ROUTING.md`, `LEARNING_ENGINE.md`, `SECURITY_MODEL.md`, `PRODUCTION_DEPLOYMENT.md`,
+  `TESTING_STRATEGY.md`, `CHANGELOG.md`, and this file.
+
+## 5. Files modified (38)
+
+- **Backend:** `autofacts.py`, `autonomy.py`, `calibrate.py`, `complexity.py`, `conftest.py`, `contracts.py`,
+  `core.py`, `data_query.py`, `devlog.py`, `devloop.py`, `intent.py`, `journal.py`, `mail.py`, `meaning.py`,
+  `memory.py`, `permissions.py`, `plan.py`, `releasecheck.py`, `research.py`, `rise.py`, `routing.py`,
+  `server.py`, `tools.py` (all in `backend/syrax/`); `backend/setup.py`; `backend/Dockerfile` (header comment only).
+- **Tests extended:** `test_calibration.py`, `test_complexity.py`, `test_plan.py`, `test_routing.py`.
+- **Frontend:** `components/Syrax.tsx`, `lib/syraxClient.ts`.
+- **Launcher and CI:** `syrax.py`, `.github/workflows/tests.yml`.
+- **Documents:** `README.md`, `PROGRESS.md`, `docs/ARCHITECTURE.md`, `docs/OPERATIONS.md`, `docs/STATUS.md`.
+
+`agent.py` and `brains.py` were not touched.
+
+## 6. Files removed
+
+None.
+
+## 7. Intelligence improvements
+
+- **One record of what a request asks**, separating what was said from what is assumed, with four ambiguity
+  flags and a decision to ask first. 40 requests in its test table.
+- **The small budget is strict now**; follow-ups keep the best brain. 30 requests in its test table.
+- **Calibration and plan progress score correctly.**
+- **Verified by:** tests only. **Not verified:** any effect on real answers. That needs a quality run on this code.
+
+## 8. Memory improvements
+
+Provenance (an inference cannot become the owner's word; automatic facts weigh less), consistency (one row per
+single-valued statement), the prompt (rules never leave it), retrieval (weighted words fused with meaning), and
+persistence (vectors kept). Measured in section 10.
+
+## 9. Brain routing improvements
+
+Routing is measured against outcomes for the first time, and two wrong choices are fixed (simple budget,
+follow-ups). **The router itself is unchanged**: capability profiles, escalation, latency-aware order and token
+accounting all need `brains.py`.
+
+## 10. Measurements
+
+| What | Before | After | Conditions |
+|---|---|---|---|
+| Memory retrieval, MRR | 0.561 | 0.723 | 40 invented facts, 44 labelled queries; words only; pinned by a test |
+| Memory retrieval, MRR with the model | — | 0.845 | same, with local `nomic-embed-text`; one run |
+| Memory retrieval, hit@5 | 0.568 | 0.750 / 0.909 with the model | same |
+| `events_of_type` | 25 ms | under 1 ms | copy of the real journal, 99,820 events, median of 3 |
+| `events_between` | 25 ms | under 1 ms | same |
+| Schema upgrade of the real journal | — | 0.12 s | 110 MB file; no row lost; integrity ok |
+| Backend test suite | 430 s | 406 s | one run each, same computer |
+| Quality run (70 cases) | 88.6 % (#63, 12-15) | **not run** | needs the live instance and free quotas |
+
+## 11. Test results
+
+Commands as run, on the work tree `../wt-prod`:
+
+```
+# Baseline, main at a52f8c8, before any change
+python ~/ai-agent/syrax-tools/awake_gate.py ../wt-prod
+  -> VERIFICATION BLOCKED: pytest 1 failed, 3711 passed, 12 skipped (430 s)
+     FAILED syrax/test_venv_path.py::test_the_venv_bin_leads_path
+     tsc, eslint, node_test, next_build, diff_scan: PASS
+
+# After all fixes, same command
+  -> VERIFICATION GREEN: py_compile, pytest (406 s), tsc, eslint, node_test, next_build, diff_scan, performance: PASS
+
+python -m pytest syrax --collect-only -q
+  -> 3937 tests collected          (main: 3724)
+
+python -m syrax.membench --real
+  -> baseline 0.545 / 0.568 / 0.561; words 0.705 / 0.750 / 0.723; hybrid 0.795 / 0.909 / 0.845
+
+# Fresh clone of the branch
+python3 syrax.py --setup            -> setup complete
+pytest (7 files)                    -> 188 passed
+npm run build                       -> built
+python -m syrax.server (port 8767, empty secrets folder, new journal)
+curl /ready                         -> 200 {"ready": true, "can_work": true, ...}
+kill -TERM                          -> stopped cleanly; integrity_check ok
+```
+
+## 12. Verified, partly verified, not verified, blocked
+
+**Verified** (run, with the result above):
+
+- the full release gate on the final branch;
+- every fix has a test; the tests for the two scoring bugs were run against the old code and failed;
+- fresh installation and start on Linux;
+- the upgrade on a copy of the real journal;
+- memory retrieval numbers, with and without the real embedding model;
+- `/ready` and `/health` on a running instance of the new code.
+
+**Partly verified:**
+
+- most new tests were shown to fail without their fix by reading, not by running them against the old code;
+- the housekeeping loop: its tick is tested; a real day with autonomy off has not passed;
+- the UI changes: type check, lint, unit tests and the build pass; nobody has looked at them in a browser.
+
+**Not verified:**
+
+- **any change in answer quality**: no quality run on this code;
+- **the clarifying question, live**: tests only. A live try was not made because the test request was a
+  deletion on the real computer;
+- the new ledger measures on real data (the code is not live, so there are no `task.intent` events yet);
+- Windows and macOS;
+- mail, calendar, Telegram and GitHub against their real services (as before).
+
+**Blocked, waiting for the owner:**
+
+- merge into `main`, restart of the live SYRAX, and push;
+- every change that needs `agent.py` or `brains.py` (section 14).
+
+## 13. Known limitations
+
+- **Cognition:** certainty is not calibrated; no plan per conversation; no comparison of approaches before
+  acting; lessons do not reach conversations; a "hard" request gets nothing extra.
+- **Memory:** no project memory; a Banglish "remember" still vouches for any text; nothing is ever deleted
+  automatically; retrieval is measured on an invented fixture only.
+- **Routing:** no capability profiles, no escalation, no cost or token record, health lost at restart.
+- **Recovery:** nothing restarts a core that is alive but hung.
+- **API:** no WebSocket protocol document; no rate limit; the UI's type list is the only contract.
+- **Installation:** installs are not from the lock file; no container image.
+- **Platforms:** Linux only in this mission.
+- **Errors:** seven silent exception handlers that hide real failures are still open
+  ([PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md), section 3).
+
+## 14. Remaining risks, and what needs a decision
+
+| Risk | Decision needed |
+|---|---|
+| A same-user program can drive the core through the UI's origin (S-1). | Change how the UI signs in, or accept it. |
+| `/self?section=goals` is readable without the token (S-2). | Close it (two tests change), or accept it. |
+| The owner's memory block reaches cloud brains through SYRAX's own work. | Approve a change in `agent.py`. |
+| The clarifying note may ask a question where none was needed. | Watch `ambiguity_outcomes` after the merge; `SYRAX_UNDERSTAND=0` switches it off. |
+| The stricter recovery asks for confirmation more often after a crash. | Intended. Watch that it is not a nuisance. |
+| A failed send is now assumed to have gone out, so an identical retry is held. | Intended. The owner confirms a resend. |
+| Routing cannot improve further without the router. | Approve changes in `brains.py`: capability fields, latency-aware order, saved health, escalation, tokens per call. |
+| Installs differ between computers. | Approve installing from `requirements.lock`. |
+| `backend/Dockerfile` cannot start SYRAX. | Delete it, or ask for a working one. |
+
+## 15. Installation and deployment
+
+[PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md): fresh install, health checks, upgrade, backup and restore,
+stopping, after a crash.
+
+To put this branch live (after the owner's word):
+
+```bash
+python3 syrax.py --backup
+git merge --ff-only production-mission
+python3 syrax.py --restart
+curl http://127.0.0.1:8765/ready
+```
+
+Then: one full quality run, and compare with #63 (88.6 %).
+
+## 16. Final assessment
+
+SYRAX is **safer and more measurable** than it was this morning: one real security hole closed, three ways to
+repeat or lose work closed, backups that no longer depend on autonomy, a memory that finds more and trusts less,
+and five things measured that were not.
+
+It is **not yet proven more intelligent**. The new intent record and the stricter budget are tested as code;
+whether answers got better is unknown until a quality run is made on this code. The router, where most of the
+remaining intelligence gain sits, was not changed.
+
+**Recommendation:** merge, restart, run the 70 cases, and decide on the `brains.py` changes with that number in
+hand.
