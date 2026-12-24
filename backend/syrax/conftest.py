@@ -36,6 +36,9 @@ os.environ["SYRAX_UNDERSTAND"] = "0"
 # 2026-12-24: the suite's tasks journal no verdict (outcome.py: `task.verified` before `task.completed`, for the same
 # reason) and no task ends PARTIAL on a criterion; its own tests switch it on
 os.environ["SYRAX_OUTCOME"] = "0"
+# 2026-12-24: a suite task is never answered a second time by another brain (escalation.py: a default-on second
+# attempt would add a task to tests that count them); its own tests switch it on
+os.environ["SYRAX_ESCALATION"] = "0"
 # 2026-12-16: a test server never samples the real desktop (usage.py); its own tests drive the tracker by hand
 os.environ["SYRAX_APP_USAGE"] = "0"
 # 2026-12-20: the self-model does not open a connection to measure the network in a test (selfmodel.network)

@@ -616,6 +616,9 @@ def test_a_task_through_the_agent_leaves_plain_text_in_the_journal_and_a_clean_r
     from syrax.test_bridge import ORIGIN, boot
 
     monkeypatch.setattr(memory, "_store", store(tmp_path))
+    # this test is about the screen at a cloud brain; the routing that would ask the local brain first (the core
+    # hands privacy.needs_local to it, the next test) is told nothing here, as when no local brain can take the call
+    monkeypatch.setattr(privacy, "needs_local", lambda text, store=None: False)
     wire.answers = [completion("", tool="recall", args={"query": "lake road"}), completion("That is in private memory.")]
     with TestClient(server.app).websocket_connect("/ws", headers=ORIGIN) as ws:
         boot(ws)
@@ -640,6 +643,38 @@ def test_a_task_through_the_agent_leaves_plain_text_in_the_journal_and_a_clean_r
         for leak in LEAKS:
             assert leak not in body, leak
     assert "[private memory kept on this computer: address and location]" in wire.to("cloud")[1]  # the recall result
+
+
+def test_a_question_about_private_memory_asks_the_brain_on_this_computer_first(wire, tmp_path, monkeypatch):
+    """The wiring in the core (audit 2026-12-24): privacy.needs_local reaches the routing, the local brain answers,
+    receives the fact itself, and nothing is withheld because nothing went to a cloud brain."""
+    from fastapi.testclient import TestClient
+
+    from syrax import core as core_mod
+    from syrax import server
+    from syrax.test_bridge import ORIGIN, boot
+
+    monkeypatch.setattr(memory, "_store", store(tmp_path))
+    wire.answers = [completion("", tool="recall", args={"query": "lake road"}), completion("Lake Road.")]
+    with TestClient(server.app).websocket_connect("/ws", headers=ORIGIN) as ws:
+        boot(ws)
+    core = core_mod.get_core()
+    live = brains.get_router()
+    live.store.order, live.store.settings = ["cloud", "ollama"], {"cloud": {"api_key": "key-cloud"}, "ollama": {"enabled": True}}
+
+    async def go():
+        tid = await core.submit("Which road do I live at?", said="Which road do I live at?", session_id=None, kind="conversation")
+        await core.wait()
+        return tid
+
+    tid = asyncio.run(go())
+    events = get_journal().events(tid, 500)
+    routed = [e["payload"] for e in events if e["type"] == "brain.routed"]
+    assert routed and routed[-1]["brain"] == "ollama" and routed[-1]["needs"]["local_only"] is True, routed
+    assert routed[-1]["rule"] == "constraint" and "cloud" in routed[-1]["excluded"]
+    assert [p for p, _ in wire.sent] == ["ollama", "ollama"]
+    assert FACT in wire.to("ollama")[1]
+    assert not [e for e in events if e["type"] == "privacy.masked"]
 
 
 @pytest.mark.parametrize("kind", ["eval", "autonomous"])

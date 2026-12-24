@@ -9,6 +9,11 @@ from syrax import brains, capability, escalation, rise
 from syrax.brains import BrainRouter, BrainStore, Provider
 from syrax.journal import Journal
 
+
+@pytest.fixture(autouse=True)
+def _on(monkeypatch):
+    monkeypatch.setenv("SYRAX_ESCALATION", "1")  # off for the rest of the suite (conftest)
+
 ORDER = [{"id": "gemini", "usable": True, "circuit": "closed"}, {"id": "groq", "usable": True, "circuit": "closed"},
          {"id": "ollama", "usable": True, "circuit": "closed"}]
 

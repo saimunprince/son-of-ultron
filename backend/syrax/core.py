@@ -246,6 +246,7 @@ class Core:
         self._submit_lock = asyncio.Lock()
         # a task is being started (``_begin``, ``resume``): its coroutine does not exist yet, but SYRAX is busy
         self._starting = 0
+        self._escalation: Optional[dict] = None  # a second attempt planned at a task's end (escalation.py), until it starts
         self._side_tasks: set = set()  # background steps that outlive their task (autofacts); kept so they are not collected
         self.instant_desktop = None  # tests: a factory for the desktop tool the instant path calls
         self._agent_lock = asyncio.Lock()
@@ -896,8 +897,27 @@ class Core:
                 work = bool(complexity.continues(said or running.goal) or complexity.acts(said or running.goal))
         except Exception as e:  # as the budget: the human's order always works
             logger.warning(f"complexity failed: {e}")
+        # Audit 2026-12-24: two things the routing is told. (a) A request whose answer is in memory that stays on this
+        # computer (privacy.needs_local) asks a brain on this computer first: a cloud brain would only get the
+        # stand-in. (b) The second attempt of an escalated request (escalation.py) goes to the brain it named.
+        local_only, second = False, None
+        if running.kind == "conversation" and said:
+            try:
+                from syrax import privacy as _privacy
+
+                local_only = bool(await asyncio.to_thread(_privacy.needs_local, said))
+            except Exception as e:  # the screen at the provider call still withholds: this only picks who is asked
+                logger.warning(f"the privacy reading failed: {e}")
+            if self._escalation is not None and not running.steps:
+                second, self._escalation = (self._escalation if self._escalation.get("said") == said else None), None
         await self._route(said or running.goal, running.task_id, release=running.kind == "autonomous" and _is_release(running.goal),
-                          simple=spend["level"] == "simple", work=work, budget=spend)
+                          simple=spend["level"] == "simple", work=work, budget=spend, local_only=local_only,
+                          escalate_to=second["to"] if second else None)
+        if second:
+            try:  # on the second task, naming the first: what rise.py joins the two attempts by
+                await self.journal.record("task.escalated", second["event"], task_id=running.task_id)
+            except Exception as e:
+                logger.warning(f"the escalation was not journaled: {e}")
         router = get_router()
         from syrax import privatename
 
@@ -1194,6 +1214,7 @@ class Core:
             await self.journal.record("task.completed", payload, task_id=self.current.task_id)
             if sure and self.current.kind == "conversation":
                 await self.broadcast({"type": "notice", "text": certainty.line(sure)})
+            await self._plan_escalation(said)
             if verdict and payload["status"] == "PARTIAL" and self.current.kind == "conversation":
                 from syrax import outcome
 
@@ -1242,11 +1263,49 @@ class Core:
                 self.current = None
                 late_cancel = await _to_the_end(self.broadcast({"type": "state", "state": "idle"}), "the idle state") or late_cancel
             try:
+                await self._start_escalation()  # a second attempt planned above; a waiting human request goes first
+            except Exception as e:  # an extra: never takes down the task that just ended
+                logger.warning(f"the second attempt did not start: {e}")
+            try:
                 await self._start_next()  # a human request that waited behind this task (not while the queue is held)
             except Exception as e:  # the queue never takes down the task that just ended
                 logger.warning(f"queued request did not start: {e}")
             if late_cancel:
                 raise asyncio.CancelledError()
+
+    async def _plan_escalation(self, said: Optional[str]) -> None:
+        """Audit 2026-12-24: after a conversation task is journaled as completed, escalation.py reads its record and
+        may plan ONE second attempt with a stronger brain: only when the answer was unsure, unproven or a non-answer,
+        the task changed nothing (read-only tools only), and it was not itself a second attempt. The plan is kept
+        until the task has ended (``_start_escalation``). An extra: nothing here can fail the finished task."""
+        self._escalation = None
+        if self.current is None or self.current.kind != "conversation" or not said:
+            return
+        try:
+            from syrax import escalation
+
+            if not escalation.enabled():
+                return
+            plan = await asyncio.to_thread(escalation.plan, self.journal, self.current.task_id, get_router(), said)
+            if plan:
+                self._escalation = {**plan, "said": said, "session_id": self.current.session_id}
+        except Exception as e:
+            logger.warning(f"escalation not planned: {e}")
+
+    async def _start_escalation(self) -> None:
+        """Start the planned second attempt, unless the human already has another request waiting (theirs goes
+        first and the plan is dropped: a newer request outranks a better answer to the older one), the queue is held
+        (stop, reset, shutdown) or the core is busy. The human is told in one line why SYRAX answers again."""
+        plan = self._escalation
+        if plan is None:
+            return
+        if self.busy or self.queue_held() or self._queued_requests or self._pending():
+            self._escalation = None
+            return
+        await self.broadcast({"type": "notice", "text": f"Not sure of that answer ({str(plan.get('why') or '')[:120]}): asking a stronger brain once."})
+        started = await self.submit(plan["note"], plan["said"], plan.get("session_id"))
+        if started is None:
+            self._escalation = None
 
     async def _clean_repo_after_task(self) -> None:
         """Autonomous work may edit SYRAX's own repository, but only `release`
