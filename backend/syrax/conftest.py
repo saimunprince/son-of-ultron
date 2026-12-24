@@ -30,6 +30,9 @@ os.environ["SYRAX_NO_SECRETS_MIGRATION"] = "1"
 os.environ["SYRAX_AUTO_MEMORY"] = "0"
 # 2026-12-15: the suite's short test requests run under the usual limits (complexity.py); its own tests switch it on
 os.environ["SYRAX_COMPLEXITY"] = "0"
+# 2026-12-24: the suite's tasks journal no intent record (understand.py: tests compare a task's exact events) and
+# carry no note to clarify; its own tests switch it on
+os.environ["SYRAX_UNDERSTAND"] = "0"
 # 2026-12-16: a test server never samples the real desktop (usage.py); its own tests drive the tracker by hand
 os.environ["SYRAX_APP_USAGE"] = "0"
 # 2026-12-20: the self-model does not open a connection to measure the network in a test (selfmodel.network)

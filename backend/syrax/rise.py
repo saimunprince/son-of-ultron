@@ -44,7 +44,7 @@ class Metric:
     pillar: str
     label: str
     better: str  # "higher" | "lower" | "-" (context only)
-    unit: str  # "%" | "count" | "attempts"
+    unit: str  # "%" | "count" | "attempts" | "calls" | "minutes" | "failures" (a count shown with its breakdown)
     definition: str
     fn: Callable[[sqlite3.Connection, float, float], Value]
 
@@ -119,6 +119,114 @@ def tool_failure_share(c, t0, t1) -> Value:
         if not refused and not misuse(name, output):
             bad += 1
     return _share(bad, ok + bad)
+
+
+def failures_by_origin(c, t0, t1) -> Dict[str, Dict[str, int]]:
+    """Audit 2026-12-24: every failure carries its cause class (task.failed and task.cancelled: core.error_class and
+    core.cancel_class; tool.failed: tool_error.tool_error_class) and nothing ever counted them. {"tasks failed":
+    {class: n}, "tasks cancelled": {class: n}, "tool calls": {class: n}} for the window; an event older than its
+    class field counts as "unclassified"."""
+    out: Dict[str, Dict[str, int]] = {"tasks failed": {}, "tasks cancelled": {}, "tool calls": {}}
+    names = {"task.failed": "tasks failed", "task.cancelled": "tasks cancelled", "tool.failed": "tool calls"}
+    for type_, cls, n in c.execute(
+            "SELECT type, COALESCE(json_extract(payload,'$.error_class'), 'unclassified'), COUNT(*) FROM events "
+            "WHERE type IN ('task.failed','task.cancelled','tool.failed') AND ts>=? AND ts<? GROUP BY 1, 2 ORDER BY 3 DESC, 2", (t0, t1)):
+        out[names[type_]][str(cls)] = int(n)
+    return out
+
+
+def failure_origins(c, t0, t1) -> Value:
+    by = failures_by_origin(c, t0, t1)
+    total = sum(n for group in by.values() for n in group.values())
+    if not total:
+        return 0.0, "no failure"
+    return float(total), "; ".join(f"{name}: " + ", ".join(f"{cls} {n}" for cls, n in group.items()) for name, group in by.items() if group)
+
+
+def simple_budget_overrun(c, t0, t1) -> Value:
+    """Audit 2026-12-24: complexity.py journals each small budget (task.budget, level simple: SIMPLE_STEPS steps, a
+    short answer, a lighter brain first) so that the journal can say whether such requests end inside it, and nothing
+    read it. Out of the simple-budgeted tasks of the window that ran to an end: those that ended PARTIAL (the step
+    limit or a loop stop) or FAILED. A high share says the "simple" test lets real work through."""
+    rows = c.execute("SELECT t.status, COUNT(DISTINCT t.task_id) FROM events e JOIN tasks t ON t.task_id=e.task_id WHERE e.type='task.budget' "
+                     "AND json_extract(e.payload,'$.level')='simple' AND e.ts>=? AND e.ts<? AND t.status IN ('SUCCESS','PARTIAL','FAILED') "
+                     "GROUP BY t.status", (t0, t1)).fetchall()
+    by = {st: int(n) for st, n in rows}
+    total = sum(by.values())
+    if not total:
+        return None, "no simple-budgeted task ended"
+    bad = by.get("PARTIAL", 0) + by.get("FAILED", 0)
+    return round(100.0 * bad / total, 1), f"{bad}/{total}" + (f": {by.get('PARTIAL', 0)} PARTIAL, {by.get('FAILED', 0)} FAILED" if bad else "")
+
+
+def intent_outcomes(c, t0, t1) -> Dict[str, Dict[str, int]]:
+    """Audit 2026-12-24: the intent record of each request (task.intent, understand.py) against how the request ended,
+    so its ambiguity flags can be judged. {"flagged": {requests, ended, bad}, "clear": the same}: `flagged` are the
+    requests of the window whose record holds an ambiguity; `ended` those that ran to SUCCESS, PARTIAL or FAILED;
+    `bad` those of them that ended PARTIAL or FAILED, or that the human's next request disputed (claims.is_dispute)."""
+    from syrax.claims import is_dispute
+
+    rows = c.execute("SELECT e.task_id, COALESCE(json_array_length(e.payload,'$.ambiguities'), 0), t.status FROM events e "
+                     "JOIN tasks t ON t.task_id=e.task_id WHERE e.type='task.intent' AND e.ts>=? AND e.ts<? GROUP BY e.task_id", (t0, t1)).fetchall()
+    out = {k: {"requests": 0, "ended": 0, "bad": 0} for k in ("flagged", "clear")}
+    if not rows:
+        return out
+    talk = c.execute("SELECT task_id, goal FROM tasks WHERE kind='conversation' ORDER BY created").fetchall()
+    after = {talk[i][0]: talk[i + 1][1] for i in range(len(talk) - 1)}
+    for tid, flags, status in rows:
+        st = out["flagged" if flags else "clear"]
+        st["requests"] += 1
+        if status in ("SUCCESS", "PARTIAL", "FAILED"):
+            st["ended"] += 1
+            st["bad"] += status != "SUCCESS" or is_dispute(after.get(tid) or "")
+    return out
+
+
+def ambiguous_requests(c, t0, t1) -> Value:
+    o = intent_outcomes(c, t0, t1)
+    return _share(o["flagged"]["requests"], o["flagged"]["requests"] + o["clear"]["requests"])
+
+
+def ambiguity_outcomes(c, t0, t1) -> Value:
+    o = intent_outcomes(c, t0, t1)
+    flagged, clear = o["flagged"], o["clear"]
+    if not flagged["ended"]:
+        return None, "no flagged request ended"
+    v, how = _share(flagged["bad"], flagged["ended"])
+    other, other_how = _share(clear["bad"], clear["ended"])
+    return v, f"{how} flagged; without a flag " + (f"{other:g} % ({other_how})" if other is not None else "none ended")
+
+
+def _routing(c, t0, t1) -> Dict[str, Any]:
+    from syrax import routing
+
+    return routing.accuracy_between(lambda sql, params: c.execute(sql, params).fetchall(), t0, t1)
+
+
+def routing_held(c, t0, t1) -> Value:
+    """Audit 2026-12-24: brain.routed was journaled and never read. Out of the routed tasks of the window that a
+    brain answered: those whose routed brain gave most of the answers (the others failed over to another brain)."""
+    a = _routing(c, t0, t1)
+    both = a["with_routing"]
+    if not both["answered"]:
+        return None, "no routed task was answered"
+    words = {"routed": "measured choice", "quota_saver": "quota saver", "self_change": "owner's code brain"}
+    per = ", ".join(f"{words[r]} {st['held']}/{st['answered']}" for r, st in a["rules"].items() if r != "default" and st["answered"])
+    return round(100.0 * both["held"] / both["answered"], 1), f"{both['held']}/{both['answered']}: {per}"
+
+
+def routing_success(c, t0, t1) -> Value:
+    """Routed tasks of the window that ended SUCCESS, out of those that ran to an end; the detail gives the same for
+    the tasks of the window that ran in the human's own brain order, and the judged share where tasks were judged."""
+    a = _routing(c, t0, t1)
+    both, plain = a["with_routing"], a["without_routing"]
+    if not both["ended"]:
+        return None, "no routed task ended"
+    how = f"{both['success']}/{both['ended']} routed; in the human's order "
+    how += f"{round(100.0 * plain['success'] / plain['ended'], 1):g} % ({plain['success']}/{plain['ended']})" if plain["ended"] else "none ended"
+    if both["judged"]:
+        how += f"; proven {both['proven']}/{both['judged']} of the routed tasks that were judged"
+    return round(100.0 * both["success"] / both["ended"], 1), how
 
 
 def unfinished_own_tasks(c, t0, t1) -> Value:
@@ -430,6 +538,12 @@ METRICS: List[Metric] = [
     Metric("brain_calls_per_objective", "Brain", "Brain calls per verified objective (median)", "lower", "calls", "Median over the machine-checked objectives closed DONE in the window of the brain.answered events of all their tasks (every attempt, from attempts_log, evidence.task_id and last_task_id); objectives closed without a task are left out and counted in the detail.", brain_calls_per_objective),
     Metric("minutes_per_objective", "Brain", "Minutes per verified objective (median)", "lower", "minutes", "Median over the same objectives of the wall time of all their tasks, each from its start to the event that ended it (completed, failed, cancelled or interrupted; its last update when none did).", minutes_per_objective),
     Metric("tool_failures", "Brain", "Tool calls that failed", "lower", "%", "tool.failed out of all finished tool calls in the window; calls a guard refused and calls refused for the caller's own mistake (journal.misuse) are left out. This PC's own rows only.", tool_failure_share),
+    Metric("failure_origins", "Brain", "Failures by origin", "-", "failures", "task.failed, task.cancelled and tool.failed events in the window, counted by the cause class each carries (a task: journal, brain, timeout, tool, other; a cancel: deadline, human, quality_timeout, preempted, environment, other; a tool call: refused, timeout, mismatch, misuse, not_found, external, crash, other). An event older than its class field counts as unclassified.", failure_origins),
+    Metric("simple_overrun", "Brain", "Simple-budgeted requests that did not fit the budget", "lower", "%", "Tasks given the small budget (task.budget with level simple: 6 steps, a 1,500-token answer, a lighter brain first) in the window that ended PARTIAL (step limit or loop stop) or FAILED, out of those that ended SUCCESS, PARTIAL or FAILED.", simple_budget_overrun),
+    Metric("routing_held", "Brain", "Routed tasks the routed brain answered", "higher", "%", "Tasks with a brain.routed event in the window (at most the 500 newest) whose routed brain gave most of the task's answers, out of the routed tasks any brain answered; the rest failed over. Per rule in the detail: the measured choice, the quota saver, the owner's brain for SYRAX's own code.", routing_held),
+    Metric("routing_success", "Brain", "Routed tasks that ended SUCCESS", "-", "%", "Tasks with a brain.routed event in the window that ended SUCCESS, out of those that ended SUCCESS, PARTIAL or FAILED; the detail gives the same share for the tasks created in the window with no routing (the human's own brain order) and, where own work was judged (task.judged), how many routed tasks were proven. The two groups are different work (small talk and own work are routed, real requests mostly are not), so this is context, not a verdict.", routing_success),
+    Metric("ambiguous_requests", "Brain", "Requests read as ambiguous", "-", "%", "task.intent records in the window that hold at least one ambiguity flag (a word that points at nothing, an action with no object, two alternatives with no choice, a destructive verb with a vague target), out of all task.intent records.", ambiguous_requests),
+    Metric("ambiguity_outcomes", "Brain", "Ambiguous requests that ended badly", "-", "%", "Requests with an ambiguity flag that ended PARTIAL or FAILED or were disputed by the human's next request, out of the flagged requests that ended SUCCESS, PARTIAL or FAILED; the detail gives the same share for the requests without a flag, so the flags can be judged against outcomes.", ambiguity_outcomes),
     Metric("unfinished", "Brain", "Own tasks left unfinished", "lower", "%", "Autonomous tasks that ended PARTIAL (step limit, loop stop) or FAILED, out of all finished ones.", unfinished_own_tasks),
     Metric("regressions", "Brain", "Quality runs that regressed", "lower", "%", "Quality runs in the window (full suite or a subset re-run) whose status was REGRESSION: a pass rate below the run they were compared to, out of all quality runs.", regression_rate),
     Metric("own_commits", "Evolution", "Commits SYRAX made to itself", "higher", "count", "commit.created that changed a file outside docs/: code, tests or config that passed the gate and was committed by SYRAX's release, after a second brain's review (or, for a change the human asked for in the chat, the human's own approval of the shown diff). The daily regeneration of the docs is counted apart.", _commits(docs_only=False)),
@@ -546,7 +660,7 @@ def _fmt(v: Optional[float], unit: str, detail: str) -> str:
     if v is None:
         return "—"
     num = f"{v:g}" if unit != "%" else f"{v:g} %"
-    return f"{num} ({detail})" if unit in ("%", "attempts", "calls", "minutes") else num
+    return f"{num} ({detail})" if unit in ("%", "attempts", "calls", "minutes", "failures") else num
 
 
 def trend(row: dict) -> str:

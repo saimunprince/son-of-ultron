@@ -14,13 +14,25 @@ What it does. `assess(text)` puts a request in one of three levels from its word
 A wrong "simple" costs a PARTIAL answer after SIMPLE_STEPS steps, so the test is strict and anything doubtful is
 normal. Only a human's request (a conversation) is budgeted; own work and quality cases keep their limits, and a
 caller that sets its own step limit keeps it. Each budget is journaled (`task.budget`) with its reasons, so the
-journal can say later whether simple requests really ended inside it. `SYRAX_COMPLEXITY=0` switches it off."""
+journal can say later whether simple requests really ended inside it (rise.simple_budget_overrun reads it).
+`SYRAX_COMPLEXITY=0` switches it off.
+
+Audit 2026-12-24. Four requests were budgeted simple that are not: "Who is the prime minister of Bangladesh now?"
+(routing.kind_of calls it research), "Kal Dhaka te brishti hobe?" (tomorrow's weather), "amar laptop ta slow keno"
+(a diagnosis of the owner's own machine) and "Give me a full history of the Roman empire" (1,500 answer tokens).
+A request is now simple only when routing.kind_of calls it chat too, and three more things make it normal: it asks
+about the present or a fact that changes, it asks for a long answer, or it asks about the owner's own machine or
+things. `continues(text)` and `acts(text)` say what `assess` found, in the request's own words, to the callers that
+need one of those reasons alone: the quota saver (a short "yes, do it" or "fix it" keeps the best brain, since it
+continues an earlier, possibly large, request) and understand.py."""
 
 from __future__ import annotations
 
 import os
 import re
 from typing import Any, Dict, List, Optional
+
+from syrax import routing  # routing never imports this module at its top: the quota saver is told what it needs
 
 SIMPLE_STEPS = 6
 SIMPLE_TOKENS = 1500
@@ -47,10 +59,39 @@ _DEEP = re.compile(r"\b(research|investigate|in depth|in detail|detailed|thoroug
 _REFERS = re.compile(r"\b(yes|yeah|yep|ok|okay|sure|do it|go ahead|go on|continue|proceed|again|retry|same|that|this|it|them|those|"
                      r"these|one|hae|ha|hyan|thik ache|koro|kore felo|kore dao|abar)\b", re.I)
 _MEMORY = re.compile(r"\b(remember|forget|recall|mone rakh\w*|bhule ja\w*|what do you know about me|my name)\b", re.I)
+# the present, or a fact that changes: the answer is on the web or the machine, not in the brain, and reading it
+# takes steps ("who wrote Hamlet" has one answer for ever; "who is the prime minister now" does not)
+_PRESENT = re.compile(r"\b(now|right now|today|tonight|tomorrow|yesterday|currently|current|latest|recent|recently|this (?:week|month|year|morning|"
+                      r"evening)|next (?:week|month|year)|aaj|aj|ajke|ajker|kal|kalke|agamikal|gotokal|ekhon|akhon|price|prices|cost|costs|dam|"
+                      r"rate|score|weather|forecast|temperature|rain|raining|brishti|abohawa|gorom|thanda|who is|who are|who's|"
+                      r"how much is|how much are|how much does|koto taka|dam koto)\b", re.I)
+# a long answer does not fit SIMPLE_TOKENS, however short the request for it is
+_LONG = re.compile(r"\b(full (?:history|story|list|guide|explanation|details?)|complete (?:history|story|list|guide)|whole (?:history|story)|"
+                   r"everything (?:about|on|you know)|explain in detail|in detail|all the|all about|every \w+ (?:of|in|about)|"
+                   r"sob ?kichu|shob ?kichu|puro (?:itihash|golpo|list)|bistarito)\b", re.I)
+# the owner's own machine or things, or a question why something is as it is there: a diagnosis reads the machine
+_OWN = re.compile(r"\b(?:my|amar|amader|our) (?:\w+ )?(?:laptop|computer|pc|desktop|machine|phone|mobile|tablet|internet|net|wifi|wi-fi|router|"
+                  r"network|printer|battery|disk|drive|screen|monitor|keyboard|mouse|mic|microphone|speaker|speakers|camera|account|site|website|"
+                  r"server|app)\b|\b(keno|kno|slow|lagging|laggy|hang|hanging|hangs|freez\w*|crash\w*|not working|isn'?t working|doesn'?t work|"
+                  r"won'?t (?:start|open|turn on|boot|connect|load)|kaj korche na|kaj kore na|kaj korchhe na|cholche na|chole na|hocche na)\b", re.I)
 
 
 def enabled() -> bool:
     return os.getenv("SYRAX_COMPLEXITY", "1") != "0"
+
+
+def _words(m: Optional[re.Match]) -> Optional[str]:
+    return m.group(0).strip().lower() if m else None
+
+
+def continues(text: str) -> Optional[str]:
+    """The words by which a request leans on what came before ("yes", "do it", "that", "abar"), or None."""
+    return _words(_REFERS.search(str(text or "")))
+
+
+def acts(text: str) -> Optional[str]:
+    """The word by which a request asks for an action ("fix", "deploy", "pathao"), or None."""
+    return _words(_WORK.search(str(text or "")))
 
 
 def assess(text: str) -> Dict[str, Any]:
@@ -79,6 +120,11 @@ def assess(text: str) -> Dict[str, Any]:
         ("is about memory", bool(_MEMORY.search(raw))),
         ("leans on what came before", bool(_REFERS.search(raw))),
         ("holds a number to work with", bool(re.search(r"\d{3,}|\d\s*[-+*/x^%]\s*\d", raw))),
+        ("asks about the present or a fact that changes", bool(_PRESENT.search(raw))),
+        ("asks for a long answer", bool(_LONG.search(raw))),
+        ("asks about the owner's own machine or things", bool(_OWN.search(raw))),
+        # last, so the reasons above (the ones a reader acts on) come first in the journal's four
+        ("is not small talk by its kind", routing.kind_of(raw) != "chat"),
     ) if hit]
     if blockers:
         return {"level": "normal", "why": blockers}

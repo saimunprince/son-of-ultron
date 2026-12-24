@@ -878,8 +878,16 @@ class Core:
         except Exception as e:  # a budget is an optimisation: the usual limits always work
             logger.warning(f"complexity failed: {e}")
             spend = {"level": "normal", "why": ["error"], "max_steps": max_steps, "max_tokens": None}
+        # audit 2026-12-24: a short "yes, go ahead" or "fix it" is chat by its kind and went to the lighter brain, though
+        # it continues an earlier, possibly large, request: the quota saver is told, and keeps the human's order
+        work = False
+        try:
+            if complexity.enabled() and running.kind == "conversation":
+                work = bool(complexity.continues(said or running.goal) or complexity.acts(said or running.goal))
+        except Exception as e:  # as the budget: the human's order always works
+            logger.warning(f"complexity failed: {e}")
         await self._route(said or running.goal, running.task_id, release=running.kind == "autonomous" and _is_release(running.goal),
-                          simple=spend["level"] == "simple")
+                          simple=spend["level"] == "simple", work=work)
         router = get_router()
         from syrax import privatename
 
@@ -893,6 +901,7 @@ class Core:
                                                           "max_tokens": spend["max_tokens"]}, task_id=running.task_id)
             except Exception as e:  # a note about the budget: a journal that refuses it never stops the task from starting
                 logger.warning(f"the budget was not journaled: {e}")
+        await self._understand(running, said)
         running.phase = "understand"
         self.current = running
         await self._record_phase({"phase": "understand", "from": None})
@@ -910,9 +919,36 @@ class Core:
             if "max_steps" in fields:
                 self.agent.max_steps = spend["max_steps"] or fields["max_steps"].default
 
+    async def _understand(self, running: Running, said: Optional[str]) -> None:
+        """2026-12-24: what the human's request asks, as one record (understand.py): what its words state, what SYRAX
+        assumes, and what can be read two ways, journaled as ``task.intent`` once per task (a resumed task keeps
+        the record of its start). When the record asks to clarify first, its one-line note is kept on ``running``
+        for ``_launch``. Like the budget, a note about the task: nothing here ever stops the task from starting."""
+        running.intent_note = None
+        try:
+            from syrax import understand
+
+            if not understand.enabled() or running.kind != "conversation":
+                return
+            if running.steps or any(e["type"] == "task.intent" for e in await asyncio.to_thread(self.journal.events, running.task_id, 40)):
+                return  # resumed: read at its start, and the request before it is no longer the one it leaned on
+            before = understand.previous_of(await asyncio.to_thread(self.journal.recent_exchanges, 1))
+            tools = list(getattr(getattr(self.agent, "available_tools", None), "tool_map", None) or [])
+            # the journal's copy of the human's words is masked (as the task row's goal is)
+            record = understand.read(redact.mask(said or running.goal) or "", before, tools)
+            await self.journal.record("task.intent", record, task_id=running.task_id)
+            running.intent_note = understand.note(record)
+        except Exception as e:
+            logger.warning(f"the intent was not read or journaled: {e}")
+
     def _launch(self, request: str, said: Optional[str]) -> None:
         """Start ``current``'s coroutine and arm its deadline (``_begin`` and ``resume`` both come through here)."""
         assert self.current is not None
+        note = getattr(self.current, "intent_note", None)
+        if note:
+            # the way the isolation note and the voice hint reach the agent: after the request, which is the agent's
+            # message; ``said`` (the human's own words, what the checks and the permissions read) stays as it is
+            request = f"{request}\n\n[SYRAX note, not the human's words] {note}"
         self.current.task = asyncio.create_task(self._run(request, said))
         limit = TASK_DEADLINE_S.get(self.current.kind)
         if limit is not None and limit > 0:
@@ -943,7 +979,7 @@ class Core:
         except Exception as e:  # a feature pack never stops SYRAX
             logger.warning(f"prebuilt skills not installed: {e}")
 
-    async def _route(self, text: str, task_id: str, release: bool = False, simple: bool = False) -> None:
+    async def _route(self, text: str, task_id: str, release: bool = False, simple: bool = False, work: bool = False) -> None:
         """Phase 7: try first the brain measured best at this kind of work.
         M2: a release objective's task goes by the code benchmark instead."""
         from syrax import routing
@@ -972,7 +1008,7 @@ class Core:
                 router.routed = await asyncio.to_thread(routing.preferred, self.journal, kind, order)
                 if router.routed is None:
                     task_kind = (self.journal.task(task_id) or {}).get("kind") or "conversation"
-                    saver = routing.quota_saver(task_kind, kind, order, router.usable, simple=simple)
+                    saver = routing.quota_saver(task_kind, kind, order, router.usable, simple=simple, work=work)
                     if saver:
                         router.routed = saver
                         await self.journal.record("brain.routed", {"kind": kind, "brain": saver, "instead_of": order[0],

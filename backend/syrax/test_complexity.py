@@ -142,3 +142,77 @@ def test_a_journal_that_refuses_the_budget_note_does_not_stop_the_task(tmp_path,
 
     asyncio.run(go())
     assert c.current is not None and c.agent.max_steps == complexity.SIMPLE_STEPS
+
+
+# Audit 2026-12-24: four requests were budgeted simple that are not, and short follow-ups went to the lighter brain.
+LEVELS = [
+    # true small talk and timeless one-line questions stay simple, in English and in Banglish
+    ("hi", "simple"), ("thanks", "simple"), ("how are you", "simple"), ("who wrote Hamlet", "simple"),
+    ("what is the capital of France", "simple"), ("kemon acho", "simple"), ("dhonnobad", "simple"), ("tumi ke", "simple"),
+    ("good morning", "simple"), ("what does serendipity mean", "simple"),
+    # the four the audit found, and their neighbours: the present or a fact that changes
+    ("Who is the prime minister of Bangladesh now?", "normal"), ("Kal Dhaka te brishti hobe?", "normal"),
+    ("aaj bitcoin er dam koto", "normal"), ("how much is a tesla", "normal"), ("ekhon koyta baje", "normal"),
+    ("who is the president of France", "normal"), ("what happened yesterday", "normal"), ("what is the latest iphone", "normal"),
+    # a long answer
+    ("Give me a full history of the Roman empire", "normal"), ("tell me everything about black holes", "normal"),
+    ("list all the planets and their moons", "normal"),
+    # the owner's own machine or things
+    ("amar laptop ta slow keno", "normal"), ("why is my computer slow", "normal"), ("my internet is not working", "normal"),
+    ("amar phone charge hocche na keno", "normal"), ("amar net kaj korche na", "normal"),
+    # follow-ups and work
+    ("yes, go ahead", "normal"), ("fix it", "normal"), ("deploy it now", "normal"),
+    ("explain in detail how tcp works", "hard"),
+]
+
+
+@pytest.mark.parametrize("text,level", LEVELS)
+def test_the_level_of_each_request(text, level):
+    assert complexity.assess(text)["level"] == level, complexity.assess(text)
+
+
+@pytest.mark.parametrize("text,why", [
+    ("Who is the prime minister of Bangladesh now?", "asks about the present or a fact that changes"),
+    ("Who is the prime minister of Bangladesh now?", "is not small talk by its kind"),  # routing.kind_of: research
+    ("Kal Dhaka te brishti hobe?", "asks about the present or a fact that changes"),
+    ("Give me a full history of the Roman empire", "asks for a long answer"),
+    ("amar laptop ta slow keno", "asks about the owner's own machine or things"),
+])
+def test_the_audits_four_requests_say_why_they_are_not_simple(text, why):
+    assert why in complexity.assess(text)["why"]
+
+
+def test_a_simple_request_is_small_talk_by_its_kind_too():
+    for text, level in LEVELS:
+        if level == "simple":
+            assert routing.kind_of(text) == "chat"
+    thirteen = "tell me in a few friendly warm words how your long day has been"  # no blocker word, but too long for chat
+    assert routing.kind_of(thirteen) == "other" and complexity.assess(thirteen) == {"level": "normal", "why": ["is not small talk by its kind"]}
+
+
+def test_what_a_request_leans_on_and_what_it_asks_to_do():
+    assert complexity.continues("yes, go ahead") == "yes" and complexity.continues("fix it") == "it" and complexity.continues("abar koro") == "abar"
+    assert complexity.acts("deploy it now") == "deploy" and complexity.acts("eta pathao") == "pathao"
+    for text in ("hi", "thanks", "how are you", "who wrote Hamlet", "kemon acho"):
+        assert complexity.continues(text) is None and complexity.acts(text) is None
+
+
+def test_a_follow_up_or_an_action_keeps_the_humans_best_brain():
+    order, ok = ["gemini", "groq", "ollama"], (lambda p: (True, ""))
+    for text in ("yes, go ahead", "fix it", "deploy it now", "yes do it", "abar koro"):
+        assert routing.kind_of(text) == "chat"  # by its kind alone it would go to the saver, as before the audit
+        work = bool(complexity.continues(text) or complexity.acts(text))
+        assert work and routing.quota_saver("conversation", "chat", order, ok, work=work) is None
+    for text in ("hi", "thanks", "how are you", "kemon acho"):
+        work = bool(complexity.continues(text) or complexity.acts(text))
+        assert not work and routing.quota_saver("conversation", "chat", order, ok, simple=True, work=work) == "groq"
+    assert routing.quota_saver("autonomous", "other", order, ok, work=True) == "groq"  # own work is not a human's follow-up
+
+
+@pytest.mark.parametrize("text,brain", [("yes do it", None), ("fix it", None), ("deploy it now", None), ("hi", "groq"), ("kemon acho", "groq")])
+def test_the_core_routes_a_follow_up_to_the_best_brain_and_small_talk_to_the_saver(tmp_path, monkeypatch, text, brain):
+    c, router, events = prepared(tmp_path, monkeypatch, text)
+    assert router.routed == brain
+    assert [e["payload"]["brain"] for e in events if e["type"] == "brain.routed"] == ([brain] if brain else [])
+    budget = [e["payload"]["level"] for e in events if e["type"] == "task.budget"]
+    assert budget == (["simple"] if brain else [])  # the budget is journaled as before
