@@ -94,8 +94,10 @@ def ensure_venv_on_path() -> None:
     Windows `python` was on PATH). The venv's bin holds python, pytest and the rest of SYRAX's tools."""
     bindir = os.path.dirname(os.path.abspath(sys.executable))
     parts = os.environ.get("PATH", "").split(os.pathsep)
-    if bindir not in parts:
-        os.environ["PATH"] = os.pathsep.join([bindir, *[p for p in parts if p]])
+    # Audit 2026-12-24: a folder already on PATH but not first was left where it was, so another `python` earlier
+    # on PATH (a shell that puts ~/.local/bin or a second venv in front) still won. It moves to the front.
+    if parts[:1] != [bindir]:
+        os.environ["PATH"] = os.pathsep.join([bindir, *[p for p in parts if p and p != bindir]])
 
 
 ensure_venv_on_path()
