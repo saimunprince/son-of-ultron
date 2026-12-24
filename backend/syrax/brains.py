@@ -1090,7 +1090,9 @@ class BrainRouter(LLM):
                         elif e.status_code in (500, 502, 503, 504):
                             logger.info(f"brain {pid} HTTP {e.status_code}, retrying once")
                             await asyncio.sleep(1.5)
-                            msg = await self._call(pid, formatted, tools, tool_choice, images=True)
+                            # audit 2026-12-24: this retry named no model, so it went to the stored one even while
+                            # that model was out of quota and a pool model was answering (the first call's model)
+                            msg = await self._call(pid, formatted, tools, tool_choice, images=True, model=self._model_for(pid))
                         else:
                             raise
                 except Exception as e:
