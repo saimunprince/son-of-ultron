@@ -17,9 +17,10 @@ os.environ.setdefault("SYRAX_BRAINS_FILE", os.path.join(tempfile.mkdtemp(), "bra
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from syrax import server, voice  # noqa: E402
+from syrax import auth, server, voice  # noqa: E402
 
-ORIGIN = {"origin": "http://localhost:3000"}
+# audit 2026-12-24: the UI sends the token with its Origin (auth.py); the Origin alone is refused
+ORIGIN = {"origin": "http://localhost:3000", auth.HEADER: auth.token()}
 
 
 def tone_wav(seconds=0.5, rate=16000):

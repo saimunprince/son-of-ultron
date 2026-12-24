@@ -12,7 +12,8 @@ the newest backup snapshot verifies and is younger than BACKUP_MAX_AGE_H.
 The result is the evidence dict that capmatrix.live_checks reads. Read-only
 otherwise: no task, no command. The WebSocket session says it is a probe
 (?probe=1), so it never takes the human's daily briefing. The probes
-authenticate as the UI does: the first allowed Origin (SYRAX_ALLOWED_ORIGINS).
+authenticate as the UI does: the first allowed Origin (SYRAX_ALLOWED_ORIGINS) and, since the audit of 2026-12-24
+(auth.py: an Origin alone admits nobody), the token from the secrets folder, as the X-SYRAX-Token header.
 
     python -m syrax.probe [--no-voice] [--backups-root DIR] [--pid-file FILE]
 
@@ -48,6 +49,14 @@ def endpoints() -> Dict[str, str]:
     origins = [o.strip() for o in os.getenv("SYRAX_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if o.strip()]
     return {"http": f"http://127.0.0.1:{port}", "ws": f"ws://127.0.0.1:{port}/ws?probe=1",
             "ui": f"http://localhost:{ui_port}", "origin": origins[0]}
+
+
+def credentials() -> Dict[str, str]:
+    """The header that authenticates a probe to the core. Sent to the core's own routes that need it and to nothing
+    else: the UI's page is another server and never sees the token."""
+    from syrax import auth
+
+    return {auth.HEADER: auth.token()}
 
 
 def http(url: str, origin: str, data: Optional[bytes] = None, headers: Optional[dict] = None,
@@ -99,7 +108,7 @@ def ws_hello(url: str, origin: str, timeout: float = 30.0) -> dict:
         from websockets.sync.client import connect
 
         deadline = time.time() + timeout
-        with connect(url, origin=origin, open_timeout=timeout, max_size=None) as ws:
+        with connect(url, origin=origin, additional_headers=credentials(), open_timeout=timeout, max_size=None) as ws:
             while time.time() < deadline:
                 e = json.loads(ws.recv(timeout=max(0.1, deadline - time.time())))
                 if e.get("type") == "hello":
@@ -129,7 +138,7 @@ def ws_session(url: str, origin: str, timeout: float = 30.0, export: bool = True
         deadline = time.time() + timeout
         out: Dict[str, Any] = {}
         hello: Optional[dict] = None
-        with connect(url, origin=origin, open_timeout=timeout, max_size=None) as ws:
+        with connect(url, origin=origin, additional_headers=credentials(), open_timeout=timeout, max_size=None) as ws:
             while time.time() < deadline and hello is None:
                 e = json.loads(ws.recv(timeout=max(0.1, deadline - time.time())))
                 if e.get("type") == "hello":
@@ -196,11 +205,11 @@ def backups_check(root: Optional[Path] = None, now: Optional[float] = None, max_
 def voice_roundtrip(base: str, origin: str) -> dict:
     out: Dict[str, Any] = {}
     tts = http(f"{base}/tts", origin, data=json.dumps({"text": SENTENCE}).encode(),
-               headers={"Content-Type": "application/json"}, timeout=90, raw=True)
+               headers={"Content-Type": "application/json", **credentials()}, timeout=90, raw=True)
     audio = tts.pop("_body", b"")
     out["tts"] = tts
     if audio:
-        stt = http(f"{base}/stt", origin, data=audio, headers={"Content-Type": "audio/mpeg"}, timeout=180)
+        stt = http(f"{base}/stt", origin, data=audio, headers={"Content-Type": "audio/mpeg", **credentials()}, timeout=180)
         out["stt"] = stt
         heard = str((stt.get("json") or {}).get("text", "")).lower()
         out["roundtrip_pass"] = any(w in heard for w in HEARD)
@@ -218,7 +227,7 @@ def collect(eps: Optional[Dict[str, str]] = None, voice: bool = True, pid_file: 
     except Exception as e:  # a folder that cannot be read is said, never skipped silently
         ev["backups"] = {"error": str(e)[:300]}
     ev["http"] = {"health": http(f"{eps['http']}/health", origin, timeout=15)}
-    st = http(f"{eps['http']}/self?section=structure", origin)
+    st = http(f"{eps['http']}/self?section=structure", origin, headers=credentials())
     text = json.dumps(st.get("json", st), ensure_ascii=False)
     ev["http"]["self_structure"] = {"status": st.get("status", st.get("error")),
                                     "mojibake_count": text.count("â†") + text.count("Ã") if st.get("json") is not None else None}

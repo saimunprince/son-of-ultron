@@ -83,7 +83,7 @@ def test_agent_prompt_includes_memory_and_history_is_saved(tmp_path, monkeypatch
     from openai.types.chat import ChatCompletionMessage
 
     import syrax.memory as memory_mod
-    from syrax import server
+    from syrax import auth, server
     from syrax.brains import BrainRouter
 
     m = store(tmp_path)
@@ -96,7 +96,7 @@ def test_agent_prompt_includes_memory_and_history_is_saved(tmp_path, monkeypatch
         return ChatCompletionMessage(role="assistant", content="Crimson. Obviously.")
 
     monkeypatch.setattr(BrainRouter, "ask_tool", fake)
-    with TestClient(server.app).websocket_connect("/ws", headers={"origin": "http://localhost:3000"}) as ws:
+    with TestClient(server.app).websocket_connect("/ws", headers={"origin": "http://localhost:3000", auth.HEADER: auth.token()}) as ws:
         while ws.receive_json().get("state") != "idle":
             pass
         ws.send_json({"type": "task", "text": "what is my favourite colour?"})

@@ -1,16 +1,17 @@
 """Audit 2026-10-25: /self and /voice answered anyone on the machine while /stt wanted an allowed Origin or the token.
-Now /voice and the /self sections that describe this machine and checkout (summary, structure, runtime, all) follow
-the rule /stt follows; the story sections of /self (test_bridge reads `behavior` with no Origin) and /health stay
-readable. probe.py presents the UI's Origin, so it reads the structure as before. (2026-12-02: the desktop HUD's
-path and origin went with the HUD.)"""
+Audit 2026-12-24: an allowed Origin is no longer enough anywhere (any local process can write the header), and the
+"story" sections of /self, which answered with no credentials at all, need the token like the rest: `goals` is the
+owner's objectives and `memory` what is remembered about them. Only /health and /ready stay open. The two tests that
+pinned the old rule were rewritten to the new one; probe.py sends the token now."""
 
 from types import SimpleNamespace
 
 from syrax import auth, probe, server
 from syrax.selfmodel import SECTIONS
-from syrax.test_bridge import ORIGIN, TestClient, script  # noqa: F401
+from syrax.test_bridge import TestClient, script  # noqa: F401
 
 MACHINE = {"summary", "structure", "runtime", "all"}
+UI_ORIGIN = {"origin": "http://localhost:3000"}  # the header alone, as a forger would send it
 
 
 def snapshot(section):
@@ -25,39 +26,45 @@ def client_with_stub_core(monkeypatch):
     return TestClient(server.app)
 
 
-def test_self_machine_sections_need_an_allowed_origin_or_the_token(monkeypatch):
+def test_self_machine_sections_need_the_token_whatever_the_origin(monkeypatch):
     c = client_with_stub_core(monkeypatch)
     for q in ("", "?section=summary", "?section=structure", "?section=runtime", "?section=all"):
         r = c.get(f"/self{q}")
-        assert r.status_code == 403 and "token" in r.json()["detail"], q
-    assert c.get("/self", headers=ORIGIN).status_code == 200
+        assert r.status_code == 401 and "token" in r.json()["detail"], q
+    assert c.get("/self", headers=UI_ORIGIN).status_code == 401
+    assert c.get("/self", headers={**UI_ORIGIN, "x-syrax-token": "SECRET"}).status_code == 200
     assert c.get("/self?section=runtime&token=SECRET").status_code == 200
     assert c.get("/self?section=runtime", headers={"x-syrax-token": "SECRET"}).status_code == 200
-    assert c.get("/self?section=runtime&token=wrong").status_code == 403
+    assert c.get("/self?section=runtime&token=wrong").status_code == 401
     assert c.get("/self?section=runtime&token=SECRET", headers={"origin": "http://evil.example"}).status_code == 403
 
 
-def test_story_sections_and_health_stay_readable(monkeypatch):
+def test_story_sections_need_the_token_and_health_stays_readable(monkeypatch):
     c = client_with_stub_core(monkeypatch)
     for s in sorted(set(SECTIONS) - MACHINE):
-        assert c.get(f"/self?section={s}").status_code == 200, s  # the contract test_bridge reads `behavior` this way
-    assert c.get("/self?section=nope").status_code == 400  # an unknown section is 400 as before, Origin or not
+        assert c.get(f"/self?section={s}").status_code == 401, s
+        assert c.get(f"/self?section={s}", headers=UI_ORIGIN).status_code == 401, s
+        assert c.get(f"/self?section={s}", headers={"x-syrax-token": "SECRET"}).status_code == 200, s
+    assert c.get("/self?section=nope").status_code == 401  # who may ask comes first
+    assert c.get("/self?section=nope&token=SECRET").status_code == 400  # an unknown section is 400 as before
     assert c.get("/health").status_code == 200
-    assert server.SELF_OPEN_SECTIONS | MACHINE == set(SECTIONS)  # every section has a side
+    assert server.SELF_OPEN_SECTIONS == frozenset()  # every section is on the token's side
 
 
-def test_voice_needs_an_allowed_origin_or_the_token(monkeypatch):
+def test_voice_needs_the_token_whatever_the_origin(monkeypatch):
     c = client_with_stub_core(monkeypatch)
-    assert c.get("/voice").status_code == 403
+    assert c.get("/voice").status_code == 401
     assert c.get("/voice", headers={"origin": "http://evil.example"}).status_code == 403
-    ok = c.get("/voice", headers=ORIGIN)
+    assert c.get("/voice", headers=UI_ORIGIN).status_code == 401
+    ok = c.get("/voice", headers={**UI_ORIGIN, "x-syrax-token": "SECRET"})
     assert ok.status_code == 200 and {"tts_voice", "stt", "whisper"} <= set(ok.json())
     assert c.get("/voice?token=SECRET").status_code == 200
     assert c.get("/voice", headers={"x-syrax-token": "SECRET"}).status_code == 200
 
 
-def test_the_probe_presents_the_ui_origin_so_it_still_reads_the_structure(monkeypatch):
+def test_the_probe_presents_the_ui_origin_and_the_token_so_it_still_reads_the_structure(monkeypatch):
     c = client_with_stub_core(monkeypatch)
     origin = probe.endpoints()["origin"]
-    assert origin in server.ALLOWED_ORIGINS
-    assert c.get("/self?section=structure", headers={"origin": origin}).status_code == 200
+    assert origin in server.ALLOWED_ORIGINS and probe.credentials() == {auth.HEADER: "SECRET"}
+    assert c.get("/self?section=structure", headers={"origin": origin}).status_code == 401
+    assert c.get("/self?section=structure", headers={"origin": origin, **probe.credentials()}).status_code == 200

@@ -1,15 +1,18 @@
 """Audit 2026-10-25 ("/token trusts the Referer"): GET /token handed the token to any request whose Origin OR
-Referer began with an allowed origin. A Referer is a header any local process can write, and it is not an Origin.
-The UI (localhost:3000) sends an Origin on every websocket and cross-origin call and never reads /token itself.
-Only the Origin names a page now. Until 2026-12-02 a request with no Origin whose Referer was the core's own origin
-read it too, for the desktop HUD page the core served; that HUD was removed (owner's call), the core serves no page,
-and its own origin is no longer a trusted page origin (auth.page_may_read_token)."""
+Referer began with an allowed origin; the Referer was dropped then, and on 2026-12-02 the core's own origin with the
+desktop HUD.
+
+Audit 2026-12-24: the Origin header went the same way. Any local process can write it, so a route that hands the
+token to "the UI's Origin" hands it to every program on the machine. GET /token gives the token to nobody now (410
+for every caller); the launcher reads the token's file and gives it to the owner's browser. The first test below
+asserted that an allowed Origin read the token; it asserts the opposite now, and the refusals that were 403 are 410.
+auth.page_may_read_token, the old rule, is gone with the route's purpose."""
 
 from syrax import auth, server
-from syrax.test_bridge import ORIGIN, TestClient
+from syrax.test_bridge import TestClient
 
 CORE = f"http://127.0.0.1:{server.PORT}"
-REFUSED = "only a page SYRAX serves may read the token"
+UI_ORIGIN = {"origin": "http://localhost:3000"}
 
 
 def client(monkeypatch) -> TestClient:
@@ -17,43 +20,44 @@ def client(monkeypatch) -> TestClient:
     return TestClient(server.app)
 
 
-def test_an_allowed_origin_reads_the_token(monkeypatch):
+def gone(r) -> bool:
+    return r.status_code == 410 and "SECRET" not in r.text and "token" not in r.json() and "syrax.py --open" in r.json()["detail"]
+
+
+def test_an_allowed_origin_no_longer_reads_the_token(monkeypatch):
     c = client(monkeypatch)
-    assert c.get("/token", headers=ORIGIN).json() == {"token": "SECRET"}  # the UI
+    assert gone(c.get("/token", headers=UI_ORIGIN))  # the UI's Origin, which any local process can write
+    assert gone(c.get("/token", headers={"origin": "http://127.0.0.1:3000"}))
+    assert gone(c.get("/token", headers={**UI_ORIGIN, "x-syrax-token": "SECRET"}))  # even one who has it already
 
 
 def test_a_referer_from_an_allowed_origin_that_is_not_the_core_is_not_an_origin(monkeypatch):
     c = client(monkeypatch)
     for ref in ("http://localhost:3000/", "http://localhost:3000", "http://127.0.0.1:3000/replay?task=1"):
-        r = c.get("/token", headers={"referer": ref})
-        assert r.status_code == 403 and r.json()["detail"] == REFUSED, ref
+        assert gone(c.get("/token", headers={"referer": ref})), ref
 
 
 def test_the_core_s_own_origin_is_no_page_of_ours_any_more(monkeypatch):
     # 2026-12-02: the core served the desktop HUD page; it serves none now, so neither its Origin nor its Referer reads
     c = client(monkeypatch)
     for h in ({"origin": CORE}, {"origin": f"http://localhost:{server.PORT}"}, {"referer": f"{CORE}/"}, {"referer": CORE}):
-        assert c.get("/token", headers=h).status_code == 403, h
+        assert gone(c.get("/token", headers=h)), h
     assert CORE not in server.ALLOWED_ORIGINS
 
 
 def test_no_headers_and_lookalikes_are_refused(monkeypatch):
     c = client(monkeypatch)
-    assert c.get("/token").status_code == 403
-    assert c.get("/token", headers={"origin": "http://evil.example"}).status_code == 403
-    assert c.get("/token", headers={"origin": "http://localhost:30000"}).status_code == 403  # a prefix is not the origin
-    assert c.get("/token", headers={"origin": "null"}).status_code == 403  # an opaque origin (file://) is no page of ours
-    assert c.get("/token", headers={"origin": "http://evil.example", "referer": f"{CORE}/page/"}).status_code == 403  # a foreign Origin, whatever the Referer
-    assert c.get("/token", headers={"referer": f"{CORE}.evil.example/page/"}).status_code == 403
-    assert c.get("/token", headers={"referer": f"http://evil.example/?next={CORE}/page/"}).status_code == 403
-    assert c.get("/token", headers={"referer": f"https://127.0.0.1:{server.PORT}/page/"}).status_code == 403  # the scheme is part of the origin
-    assert c.get("/token", headers={"referer": "not a url"}).status_code == 403
-    assert c.get("/token", headers={"referer": ""}).status_code == 403
+    assert gone(c.get("/token"))
+    for h in ({"origin": "http://evil.example"}, {"origin": "http://localhost:30000"}, {"origin": "null"},
+              {"origin": "http://evil.example", "referer": f"{CORE}/page/"}, {"referer": f"{CORE}.evil.example/page/"},
+              {"referer": f"http://evil.example/?next={CORE}/page/"}, {"referer": f"https://127.0.0.1:{server.PORT}/page/"},
+              {"referer": "not a url"}, {"referer": ""}):
+        assert gone(c.get("/token", headers=h)), h
 
 
 def test_the_rule_itself():
+    assert not hasattr(auth, "page_may_read_token")  # no rule says who may read the token over HTTP: nobody may
     allowed = {"http://localhost:3000", "http://127.0.0.1:3000"}
-    assert auth.page_may_read_token("http://localhost:3000", allowed) == (True, "origin")
-    assert auth.page_may_read_token(CORE, allowed) == (False, f"origin {CORE} not allowed")
-    assert auth.page_may_read_token("http://evil.example", allowed) == (False, "origin http://evil.example not allowed")
-    assert auth.page_may_read_token(None, allowed) == (False, REFUSED)
+    assert auth.decide("http://localhost:3000", allowed, None, "SECRET") == auth.TOKEN_REFUSED
+    assert auth.decide(CORE, allowed, "SECRET", "SECRET") == auth.ORIGIN_REFUSED
+    assert auth.decide(None, allowed, "SECRET", "SECRET") == auth.OK

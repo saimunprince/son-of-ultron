@@ -64,6 +64,7 @@ class FakeWS:
 def session_for(core):
     s = object.__new__(server.Session)  # a session on this core, without the process-wide one
     s.ws, s.probe, s.id, s.core, s.closed, s._lock, s.aux = FakeWS(), True, "launcher", core, False, asyncio.Lock(), set()
+    s.authenticated = "token"  # audit 2026-12-24: the launcher presents the token; an unauthenticated session is refused
     return s
 
 

@@ -245,7 +245,9 @@ def _warm_whisper() -> None:
         logger.error(f"Whisper warm-up failed: {e}")
 
 
-app = FastAPI(title="SYRAX", lifespan=lifespan)
+# Audit 2026-12-24: FastAPI's own pages (/docs, /redoc, /openapi.json) were served to anyone on the machine with no
+# token; nothing of SYRAX reads them, so they are off (the phone page's app already had them off).
+app = FastAPI(title="SYRAX", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Audit 2026-12-15: a request must name this machine as its host. A page on another name that resolves to 127.0.0.1
 # (DNS rebinding) is refused before any handler, HTTP and websocket alike; the Origin and token rules stay as they are.
 # With SYRAX_HOST set to a LAN address the operator opened it on purpose: SYRAX_ALLOWED_HOSTS names the hosts then.
@@ -256,36 +258,58 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(ALLOWED_ORIGINS),
     allow_methods=["GET", "POST"],
-    allow_headers=["content-type"],
+    # Audit 2026-12-24: the UI sends the token on every HTTP request (auth.py), so its preflight must allow the header
+    allow_headers=["content-type", auth.HEADER],
 )
 
 
-def _check_origin(request: Request) -> None:
-    """A page SYRAX serves or expects (its Origin is allowed) may call; anything without an Origin
-    needs the token (Phase 7: a local process is not a page)."""
-    ok, why = auth.verdict(request.headers.get("origin"), ALLOWED_ORIGINS,
-                           auth.presented(request.headers.raw, request.query_params.get(auth.QUERY)))
-    if not ok:
-        raise HTTPException(status_code=403, detail=why)
+def _check_auth(request: Request) -> None:
+    """Every HTTP route except /health and /ready starts here (audit 2026-12-24, auth.py): the token is required
+    whatever the Origin says (401), and a foreign Origin is refused even with it (403)."""
+    result = auth.decide(request.headers.get("origin"), ALLOWED_ORIGINS,
+                         auth.presented(request.headers.raw, request.query_params.get(auth.QUERY)))
+    if result != auth.OK:
+        raise HTTPException(status_code=auth.HTTP_STATUS[result], detail=auth.DETAIL[result])
 
 
 def _ws_allowed(ws: WebSocket) -> tuple:
-    return auth.verdict(ws.headers.get("origin"), ALLOWED_ORIGINS, auth.presented(ws.headers.raw, ws.query_params.get(auth.QUERY)))
+    """(ok, which refusal): "" when allowed, else auth.ORIGIN_REFUSED or auth.TOKEN_REFUSED."""
+    result = auth.decide(ws.headers.get("origin"), ALLOWED_ORIGINS, auth.presented(ws.headers.raw, ws.query_params.get(auth.QUERY)))
+    return result == auth.OK, "" if result == auth.OK else result
+
+
+async def _ws_admit(ws: WebSocket, what: str) -> bool:
+    """Accept an authenticated websocket; refuse any other before a single message is read or sent.
+    A foreign Origin is refused at the handshake (HTTP 403). A missing or wrong token is accepted and closed at once
+    with auth.CLOSE_UNAUTHORIZED: a browser cannot read the status of a refused handshake, and the UI must tell
+    "this browser is not paired" from "the core is not running" (audit 2026-12-24)."""
+    ok, result = _ws_allowed(ws)
+    if ok:
+        await ws.accept()
+        return True
+    if result == auth.ORIGIN_REFUSED:
+        logger.warning(f"Rejected {what}: origin {str(ws.headers.get('origin'))[:120]!r} not allowed")
+        await ws.close(code=1008)
+        return False
+    logger.warning(f"Rejected {what}: no valid token")
+    await ws.accept()
+    await ws.close(code=auth.CLOSE_UNAUTHORIZED, reason=auth.CLOSE_REASON)
+    return False
 
 
 @app.get("/token")
-async def token_for_page(request: Request):
-    """The token, for a page the core expects, so it can present it too. Only the Origin header names a page; a
-    Referer never does (audit 2026-10-25: any local process can write one; auth.page_may_read_token has the rule)."""
-    ok, why = auth.page_may_read_token(request.headers.get("origin"), ALLOWED_ORIGINS)
-    if not ok:
-        raise HTTPException(status_code=403, detail=why)
-    return {"token": auth.token()}
+async def token_gone():
+    """Audit 2026-12-24: this route handed the token to any request whose Origin header named the UI, and any local
+    process can write that header. Nothing serves the token now; the launcher reads its file and gives it to the
+    owner's browser (`python syrax.py --open`). The route stays, answering 410 for everyone, so an old UI build or a
+    script that still asks is told what changed instead of getting a bare 404."""
+    raise HTTPException(status_code=410, detail="the token is not served over HTTP: run `python syrax.py --open` "
+                                                "to pair this browser, or `python syrax.py --token` for a script")
 
 
 @app.post("/stt")
 async def stt(request: Request):
-    _check_origin(request)
+    _check_auth(request)
     audio = await request.body()
     if len(audio) > voice.MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="audio too long")
@@ -311,7 +335,7 @@ def upload_dir() -> Path:
 async def upload(request: Request, name: str = ""):
     """A file the human dropped on the UI, saved in the workspace for SYRAX to work on
     (feature catalog: file_processor). Same origin rule as the voice endpoints."""
-    _check_origin(request)
+    _check_auth(request)
     data = await request.body()
     if not data:
         raise HTTPException(status_code=400, detail="empty file")
@@ -326,7 +350,7 @@ async def upload(request: Request, name: str = ""):
 
 @app.post("/tts")
 async def tts(request: Request):
-    _check_origin(request)
+    _check_auth(request)
     try:
         body = await request.json()
     except Exception:
@@ -345,7 +369,7 @@ async def tts(request: Request):
 
 @app.get("/voice")
 async def voice_status(request: Request):
-    _check_origin(request)  # which ear and voice this machine runs is internal state (audit 2026-10-25)
+    _check_auth(request)  # which ear and voice this machine runs is internal state (audit 2026-10-25)
     return {
         "tts_voice": voice.TTS_VOICE,
         "stt": "groq" if get_router().store.key("groq") else f"whisper-{voice.local_whisper.size}",
@@ -353,18 +377,23 @@ async def voice_status(request: Request):
     }
 
 
-# /self: the story sections (who SYRAX is, how it did) stay readable like /health; the sections that describe this
-# machine and this checkout (host, disk, paths, git state, the running task: summary, structure, runtime, all) need an
-# allowed Origin or the token, as /stt does (audit 2026-10-25). The UI never reads /self; probe.py sends
-# the UI's Origin; a local script passes ?token= or X-SYRAX-Token (`python syrax.py --token`).
-SELF_OPEN_SECTIONS = {"identity", "behavior", "capabilities", "performance", "weaknesses", "proposals", "brains", "changes", "memory", "goals"}  # changes: commit subjects, public in git
+# /self needs the token for every section (audit 2026-12-24). Until then ten "story" sections were open to anyone on
+# the machine. What they return, read against selfmodel.py: `goals` the text of the owner's objectives, lessons and
+# the running task; `memory` what is remembered about the owner (kinds, counts, the newest topics); `identity` the
+# persona and principles the owner wrote; `behavior`, `performance`, `weaknesses` and `proposals` are derived from the
+# owner's tasks and quote them; `capabilities` and `brains` say which tools, skills and providers this installation
+# has. `changes` is commit subjects, public for a pushed commit, but it also names commits that exist only in this
+# checkout, and nothing reads it without a token, so it follows the one rule too: a section list with exceptions is
+# how `goals` came to be open. SELF_OPEN_SECTIONS stays, empty, so a test can pin that it is.
+# The UI reads the self-model over the websocket (`self_model`); probe.py and a local script send the token.
+SELF_OPEN_SECTIONS: frozenset = frozenset()
 
 
 @app.get("/self")
 async def self_model(request: Request, section: str = "summary"):
     """Read-only self-model (evidence-based). ?section=summary|identity|structure|runtime|behavior|capabilities|weaknesses|all"""
-    if section in SECTIONS and section not in SELF_OPEN_SECTIONS:
-        _check_origin(request)
+    if section not in SELF_OPEN_SECTIONS:  # an unknown section too: who may ask is settled before what exists
+        _check_auth(request)
     try:
         return await asyncio.to_thread(get_core().selfmodel.snapshot, section)
     except ValueError as e:
@@ -536,8 +565,12 @@ def objective_check_problem(check: Optional[dict]) -> Optional[str]:
 class Session:
     """One WebSocket connection: observes the core, routes commands to it."""
 
-    def __init__(self, ws: WebSocket, probe: bool = False):
+    def __init__(self, ws: WebSocket, probe: bool = False, authenticated: Optional[str] = None):
         self.ws = ws
+        # Audit 2026-12-24: how this connection proved itself ("token"), None when it did not. The endpoint refuses
+        # an unauthenticated socket before a Session exists; boot() and handle() check again, so a later path that
+        # builds a Session without that step still cannot act (the action boundary, not only the door).
+        self.authenticated = authenticated
         self.probe = probe  # syrax.probe checking the service: the human's briefing is not for it
         self.id = uuid.uuid4().hex[:12]
         self.core = get_core()
@@ -562,7 +595,13 @@ class Session:
             except Exception:
                 self.closed = True
 
+    async def refuse(self) -> None:
+        await self.send({"type": "error", "code": "unauthorized", "message": "This connection is not authenticated."})
+
     async def boot(self) -> None:
+        if not getattr(self, "authenticated", None):  # no hello, no state, no subscription to the core's events
+            await self.refuse()
+            return
         await self.send({"type": "state", "state": "booting"})
         agent = await self.core.ensure_agent()
         snap = self.core.snapshot()
@@ -621,12 +660,18 @@ class Session:
 
     async def handle(self, msg: dict) -> None:
         kind = msg.get("type")
+        if kind == "ping":  # the one message that needs no authentication: it reads and changes nothing
+            await self.send({"type": "pong"})
+            return
+        # every other message type, known or not, before anything is read or built; a Session made around the
+        # constructor has no such attribute and is refused like any other unauthenticated one
+        if not getattr(self, "authenticated", None):
+            await self.refuse()
+            return
         text = str(msg.get("text") or "").strip()
         journal = get_journal()
 
-        if kind == "ping":
-            await self.send({"type": "pong"})
-        elif kind == "vitals":
+        if kind == "vitals":
             # live readings for the UI's gauges (2026-11-03, the JARVIS theme): CPU load, memory, disk, temperatures
             from syrax import resources
 
@@ -1261,14 +1306,9 @@ CLIENT_GONE = tuple(c for c in (WebSocketDisconnect, getattr(starlette.websocket
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
-    ok, why = _ws_allowed(ws)
-    if not ok:
-        logger.warning(f"Rejected WebSocket: {why}")
-        await ws.close(code=1008)
+    if not await _ws_admit(ws, "WebSocket"):
         return
-
-    await ws.accept()
-    session = Session(ws, probe=ws.query_params.get("probe") == "1")
+    session = Session(ws, probe=ws.query_params.get("probe") == "1", authenticated="token")
     try:
         await session.boot()
         while not session.closed:  # a send that failed means the client is gone
@@ -1297,12 +1337,8 @@ async def ws_endpoint(ws: WebSocket):
 @app.websocket("/live")
 async def live_endpoint(ws: WebSocket):
     """Live talk (syrax/live.py): the microphone to Gemini Live and its voice back. Same rule as /ws."""
-    ok, why = _ws_allowed(ws)
-    if not ok:
-        logger.warning(f"Rejected live WebSocket: {why}")
-        await ws.close(code=1008)
+    if not await _ws_admit(ws, "live WebSocket"):
         return
-    await ws.accept()
     from syrax import brains, live
 
     await live.serve(ws, get_core(), brains.get_router().store.key("gemini"))

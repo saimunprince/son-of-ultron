@@ -96,7 +96,8 @@ def test_the_sections_are_served_and_the_full_snapshot_keeps_its_shape(j):
     assert set(m.snapshot("memory")) == {"memory"} and set(m.snapshot("goals")) == {"goals"}
     s = m.snapshot("summary")
     assert s["memory"]["total"] == 0 and "running_task" not in s["goals"] and "network" in s["runtime"] and "disk_gb" in s["runtime"]
-    assert {"memory", "goals"} <= server.SELF_OPEN_SECTIONS
+    # audit 2026-12-24: both were open to anyone on the machine; no section of /self is now (test_audit_1224_auth)
+    assert not {"memory", "goals"} & set(server.SELF_OPEN_SECTIONS) and not server.SELF_OPEN_SECTIONS
     json.dumps(s, default=str)
 
 

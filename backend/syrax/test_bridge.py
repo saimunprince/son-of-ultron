@@ -30,7 +30,12 @@ from app.tool.base import BaseTool  # noqa: E402
 from syrax import server  # noqa: E402
 from syrax.agent import SyraxAgent  # noqa: E402
 
-ORIGIN = {"origin": "http://localhost:3000"}
+from syrax import auth  # noqa: E402
+
+# Audit 2026-12-24: the UI's Origin alone admits nobody now (auth.py); the UI sends the token with it, and so does
+# every test that connects as the UI. The token is the test run's own (conftest points the secrets folder at a
+# temporary one).
+ORIGIN = {"origin": "http://localhost:3000", auth.HEADER: auth.token()}
 
 
 def reply(text):
@@ -544,9 +549,11 @@ def test_self_model_over_ws_and_http_reflects_real_state(script):
         ws.send_json({"type": "self_model", "section": "soul"})
         err, _ = recv_until(ws, "error")
         assert "unknown section" in err["message"]
-    r = client.get("/self?section=behavior")
+    # audit 2026-12-24: `behavior` answered anyone on the machine; every section of /self needs the token now
+    assert client.get("/self?section=behavior").status_code == 401
+    r = client.get("/self?section=behavior", headers=ORIGIN)
     assert r.status_code == 200 and r.json()["behavior"]["tasks_total"] == 1
-    assert client.get("/self?section=nope").status_code == 400
+    assert client.get("/self?section=nope", headers=ORIGIN).status_code == 400
 
 
 def test_agent_can_inspect_itself_through_the_tool(script):
@@ -948,6 +955,7 @@ def test_core_jobs_outlive_the_session_that_started_them():
     async def scenario():
         s = server.Session.__new__(server.Session)
         s.aux, s.closed = set(), False
+        s.authenticated = "token"  # audit 2026-12-24: a session acts only when authenticated (server.Session.handle)
         s.core = types.SimpleNamespace(unsubscribe=lambda fn: None)
         gate, done = _a.Event(), []
 
