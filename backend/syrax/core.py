@@ -928,6 +928,7 @@ class Core:
         the record of its start). When the record asks to clarify first, its one-line note is kept on ``running``
         for ``_launch``. Like the budget, a note about the task: nothing here ever stops the task from starting."""
         running.intent_note = None
+        running.intent = None  # the record itself, for the verdict at the task's end (outcome.py); a resume reads the journal's copy
         try:
             from syrax import understand
 
@@ -940,6 +941,7 @@ class Core:
             # the journal's copy of the human's words is masked (as the task row's goal is)
             record = understand.read(redact.mask(said or running.goal) or "", before, tools)
             await self.journal.record("task.intent", record, task_id=running.task_id)
+            running.intent = record
             running.intent_note = understand.note(record)
         except Exception as e:
             logger.warning(f"the intent was not read or journaled: {e}")
@@ -1029,6 +1031,35 @@ class Core:
         if self.current is not None and self.current.task is not None:
             await asyncio.gather(self.current.task, return_exceptions=True)
 
+    async def _verify(self, evs: List[dict], reply: str, payload: dict) -> Optional[dict]:
+        """2026-12-24: the verdict of a conversation task that has an intent record (outcome.assess: each criterion of
+        the request judged against the task's journaled events and its answer), journaled as ``task.verified`` and
+        named on ``payload`` as ``verdict``. A criterion the request's own words state, that code can decide for sure
+        (outcome.STATUS_KINDS) and that is not met turns SUCCESS into PARTIAL, reason ``criterion_unmet``, the way an
+        unproven claim does; a task that is already PARTIAL keeps its first reason. A criterion that is unverified,
+        unknown or only assumed never changes a status. Returns the verdict, or None when there is none (own work,
+        no record, the switch ``SYRAX_OUTCOME=0``); like the certainty, it is never the reason a task is not recorded."""
+        try:
+            from syrax import outcome
+
+            if not outcome.enabled() or self.current.kind != "conversation":
+                return None
+            record = getattr(self.current, "intent", None) or next((e["payload"] for e in evs if e["type"] == "task.intent"), None)
+            if not record:
+                return None
+            verdict = await asyncio.to_thread(outcome.assess, record, evs, reply, payload["status"])  # it asks the disk
+        except Exception as e:
+            logger.warning(f"the outcome was not judged: {e}")
+            return None
+        payload["verdict"] = verdict["verdict"]
+        if verdict["blocking"] and payload["status"] == "SUCCESS":
+            payload["status"], payload["reason"], payload["unmet"] = "PARTIAL", "criterion_unmet", verdict["blocking"]
+        try:
+            await self.journal.record("task.verified", outcome.journaled(verdict), task_id=self.current.task_id)
+        except Exception as e:  # the verdict stands on task.completed even when its own event was refused
+            logger.warning(f"the verdict was not journaled: {e}")
+        return verdict
+
     async def _run(self, request: str, said: Optional[str]) -> None:
         assert self.agent is not None and self.current is not None
         try:
@@ -1059,18 +1090,42 @@ class Core:
                     payload["status"] = "PARTIAL"
                     payload["check"] = unproven
             # how sure the answer is, from what the task did (certainty.py, EVOLUTION_PLAN 23 and 67)
-            sure = None
+            sure = verdict = None
+            evs: List[dict] = []
             try:
                 from syrax import certainty
 
                 evs = await self.journal.run(self.journal.events, self.current.task_id, 2000)
-                sure = certainty.assess(evs, payload["status"], payload.get("unproven") or payload.get("check"))
+                # 2026-12-24: what the request asked, judged against those events before the task is called done
+                verdict = await self._verify(evs, reply, payload)
+                sure = certainty.assess(evs, payload["status"], payload.get("unproven") or payload.get("check"), verdict)
                 payload["certainty"] = sure
             except Exception as e:  # a nicety: never the reason a finished task is not recorded
                 logger.warning(f"certainty failed: {e}")
+            # The verdict is known and the task is not yet journaled as completed: the one place where a decision
+            # about this result can still change what `task.completed` says. `closing` holds what such a decision
+            # reads; `after_verdict` (an async callable taking it, None by default: nothing happens) may change
+            # `closing["payload"]`, which is the dict journaled below.
+            closing = {"task_id": self.current.task_id, "kind": self.current.kind, "payload": payload,
+                       "verdict": verdict, "certainty": sure,
+                       "brains": list(dict.fromkeys(str(e["payload"].get("provider")) for e in evs
+                                                    if e["type"] == "brain.answered" and e["payload"].get("provider"))),
+                       "tools": [{"tool": st.get("tool"), "ok": bool(st.get("ok"))} for st in self.current.steps]}
+            after_verdict = getattr(self, "after_verdict", None)
+            if after_verdict is not None:
+                try:
+                    await after_verdict(closing)
+                except Exception as e:  # a decision about the result never stops the result from being recorded
+                    logger.warning(f"after_verdict failed: {e}")
             await self.journal.record("task.completed", payload, task_id=self.current.task_id)
             if sure and self.current.kind == "conversation":
                 await self.broadcast({"type": "notice", "text": certainty.line(sure)})
+            if verdict and payload["status"] == "PARTIAL" and self.current.kind == "conversation":
+                from syrax import outcome
+
+                left = outcome.notice(verdict)  # why it is not fully done, and the first next action
+                if left:
+                    await self.broadcast({"type": "notice", "text": left})
             if self.current.kind == "conversation" and said:
                 # 2026-12-15: lasting facts in the human's own words are kept without being asked (autofacts.py):
                 # in the background, by the local model only; the task does not wait for it
