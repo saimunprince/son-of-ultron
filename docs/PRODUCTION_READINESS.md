@@ -267,7 +267,7 @@ its own. Read +7.1 as "not worse", not as a measured gain of that size.
 
 ## 18. Second round, 2026-12-24: security, privacy, brains, verification
 
-Branch `readiness-2`, 37 commits on `main` (`d62a6d7`), 85 files (25 new). **Not merged, not pushed, the live
+Branch `readiness-2`, 36 commits on `main` (`d62a6d7`), 88 files (25 new). **Not merged, not pushed, the live
 service not restarted**: the owner asked to review first. The live instance still runs `d62a6d7`, where an allowed
 Origin alone is still trusted and private memory still reaches cloud brains.
 
