@@ -195,3 +195,32 @@ def test_the_desktop_tool_says_when_it_waited(yielding, monkeypatch):
     handsyield.done(now=start - 2.0)
     done = asyncio.run(desktop.DesktopControl()._hands(lambda: "Clicked."))
     assert done.output.startswith("Clicked. (Waited ") and not done.error
+
+
+# ——— a whole task through the real agent and gate (the brain, the window reader and the keyboard are faked) ———
+
+from syrax.journal import get_journal  # noqa: E402
+from syrax.test_bridge import call, reply, script  # noqa: E402,F401
+from syrax.test_desktop_sends import front, hands, run  # noqa: E402,F401
+
+
+def test_live_a_dry_run_types_and_presses_nothing_and_the_brain_reads_what_it_would_have_been(script, hands, front):
+    front["w"] = {"title": "Untitled - Notepad", "process": "notepad.exe", "pid": 9}
+    script.queue = [call("desktop", {"action": "type_text", "value": "hello"}, cid="t"),
+                    call("desktop", {"action": "hotkey", "value": "ctrl+s"}, cid="k"),
+                    reply("Dry run, nothing was changed. 1. type hello into Notepad. 2. press ctrl+s."),
+                    reply("(spare)")]
+    task, seen = run("dry run: type hello into Notepad and save it")
+    assert hands["done"] == []  # nothing was typed, nothing was pressed
+    assert not any(e["type"] == "ask" for e in seen)  # a dry run asks nobody for permission: there is nothing to permit
+    events = get_journal().events(task["task_id"])
+    told = [str(e["payload"].get("output") or "") for e in events if e["type"] in ("tool.failed", "tool.completed")]
+    assert len(told) >= 2 and all("DRY RUN, nothing was done. This step would have been: desktop" in t for t in told[:2])
+    assert "nothing was changed" in (task["result"] or "")
+
+
+def test_live_the_same_request_without_the_words_types(script, hands, front):
+    front["w"] = {"title": "Untitled - Notepad", "process": "notepad.exe", "pid": 9}
+    script.queue = [call("desktop", {"action": "type_text", "value": "hello"}, cid="t"), reply("Typed hello into Notepad."), reply("(spare)")]
+    run("type hello into Notepad")
+    assert hands["done"] == [("type", "hello")]

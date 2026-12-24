@@ -45,7 +45,7 @@ Two ideas taken from reading other open assistants (ideas only, no code): what S
   `SYRAX_HANDS_YIELD=0` turns it off.
 - **Already there, so not built again:** checking each step on the screen. Every typing, key and click step
   already answers with the window in front and whether the screen changed (2026-11-26).
-- Tests: `test_dryrun.py` (35).
+- Tests: `test_dryrun.py` (37), two of them a whole task through the real agent and gate with a scripted brain.
 
 ### 2026-12-24, second round: security, privacy, brains, verification
 
