@@ -216,3 +216,11 @@ def test_the_core_routes_a_follow_up_to_the_best_brain_and_small_talk_to_the_sav
     assert [e["payload"]["brain"] for e in events if e["type"] == "brain.routed"] == ([brain] if brain else [])
     budget = [e["payload"]["level"] for e in events if e["type"] == "task.budget"]
     assert budget == (["simple"] if brain else [])  # the budget is journaled as before
+
+
+def test_a_short_instruction_that_changes_something_is_not_simple():
+    # live probe 2026-12-24: these got six steps, a 1,500-token answer and the lighter brain
+    for text in ("update the readme", "close all windows", "restart the server", "turn on dark mode"):
+        assert complexity.assess(text)["level"] != "simple", text
+    for text in ("who wrote Hamlet", "thanks", "kemon acho"):
+        assert complexity.assess(text)["level"] == "simple", text

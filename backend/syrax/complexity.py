@@ -47,7 +47,8 @@ BUDGETS: Dict[str, Dict[str, Optional[int]]] = {
 _WORK = re.compile(r"\b(open|launch|play|pause|run|install|download|upload|delete|remove|create|make|build|write|edit|fix|rename|move|copy|"
                    r"save|send|email|mail|message|search|research|look up|find|check|test|deploy|commit|push|schedule|remind|book|order|buy|"
                    r"summari[sz]e|translate|compare|analy[sz]e|calculate|compute|convert|plan|draft|list|show|read|scan|watch|follow|"
-                   r"screenshot|click|type|volume|kholo|khulo|banao|likho|pathao|khoj\w*|dekhao|muche|chalao|koro|kore dao)\b", re.I)
+                   r"screenshot|click|type|volume|close|update|change|set|add|start|restart|kill|clear|reset|turn|enable|disable|switch|shut|lock|unlock|"
+                   r"mute|unmute|take|print|share|merge|revert|restore|clean|tidy|connect|disconnect|increase|decrease|bondho|chalu|kholo|khulo|banao|likho|pathao|khoj\w*|dekhao|muche|chalao|koro|kore dao)\b", re.I)
 _THINGS = re.compile(r"\b(file|files|folder|directory|code|script|function|bug|error|repo|branch|test|tests|csv|json|pdf|doc|sheet|table|"
                      r"website|page|url|link|app|window|screen|clipboard|calendar|inbox|feed|news|latest|today's|price|weather|"
                      r"source|sources|report|presentation|database|server|log|logs)\b|[\w-]+\.(?:py|js|ts|md|txt|json|csv|pdf|html|sh)\b|https?://|[~/\\][\w.-]+[/\\]", re.I)

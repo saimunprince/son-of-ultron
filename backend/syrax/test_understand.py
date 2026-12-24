@@ -60,7 +60,7 @@ TABLE = [
     ("amar laptop ta slow keno", None, "chat", "normal", set(), {"reply_language": "banglish"}, [], "medium", False),
     # a destructive verb with a vague target
     ("delete the old files", None, "code", "normal", set(), {"effect": "destroys something"}, ["vague_destructive_target"], "low", True),
-    ("clean up everything", None, "chat", "simple", set(), {"effect": "destroys something"}, ["vague_destructive_target"], "low", True),
+    ("clean up everything", None, "chat", "normal", set(), {"effect": "destroys something"}, ["vague_destructive_target"], "low", True),
     ("purono file gulo muche dao", None, "code", "normal", set(), {"effect": "destroys something", "reply_language": "banglish"},
      ["vague_destructive_target"], "low", True),
     ("can you delete everything please", None, "code", "normal", set(), {"effect": "destroys something"}, ["vague_destructive_target"], "low", True),
@@ -254,3 +254,12 @@ def test_the_journals_copy_of_the_record_is_masked_and_a_refusing_journal_stops_
 
     running = asyncio.run(go())
     assert c.current is running and running.intent_note is None  # the task starts; a record that was not kept asks nothing
+
+
+def test_a_relative_that_and_a_text_format_are_not_ambiguous():
+    # live probe 2026-12-24: these everyday requests were told to ask a question back
+    for text in ("write a python script that prints primes", "format all the dates nicely", "email Rahim that I'll be late"):
+        r = understand.read(text)
+        assert not r["ambiguities"] and r["clarify"] is None, (text, r["ambiguities"])
+    assert [a["flag"] for a in understand.read("do that")["ambiguities"]] == ["dangling_reference"]
+    assert [a["flag"] for a in understand.read("format the old usb drive")["ambiguities"]] == ["vague_destructive_target"]

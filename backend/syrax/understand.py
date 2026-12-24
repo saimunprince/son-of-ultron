@@ -73,6 +73,23 @@ _POINTS = re.compile(
     r"\b(?:(?<!is )(?<!was )(?<!does )(?<!did )(?<!will )(?<!would )it(?! (?:is|was|will|would|does|did|has)\b)(?!'s\b)"
     r"|that(?! (?:i|you|we|he|she|they|the|a|an|is|are|was|were|it|there|my|your|our)\b)"
     r"|this(?! (?:week|month|year|morning|afternoon|evening|time|is|machine|computer|pc|laptop|device|system|conversation|chat)\b)|them|those|these|eta|ota|oita|seta|egulo|ogulo|shegulo)\b", re.I)
+# "that" also opens a relative clause ("a script that prints primes", "the file that I sent"): it points at something
+# said before only at the end of a clause, or right after a word that takes an object ("do that", "about that").
+_THAT_AFTER = re.compile(r"\b(?:do|did|does|fix|send|delete|remove|open|run|close|move|copy|save|undo|change|update|try|use|check|"
+                         r"read|show|play|stop|explain|want|need|take|get|see|about|with|like|for|of|on|to|koro|dao)\s+$", re.I)
+_THAT_BEFORE = re.compile(r"\s*(?:$|[.!?,;:)]|(?:one|too|again|please|now|then|first|instead)\b)", re.I)
+_FORMATS_A_DISK = re.compile(r"\b(?:disk|drive|partition|usb|pendrive|pen drive|sd card|ssd|hdd|volume)\b", re.I)
+
+
+def _points_at(raw: str):
+    """The first word of `raw` that points at something said before (`_POINTS`), a relative "that" set aside."""
+    for m in _POINTS.finditer(raw):
+        if m.group(0).lower() == "that" and not (_THAT_AFTER.search(raw[:m.start()]) or _THAT_BEFORE.match(raw[m.end():])):
+            continue
+        return m
+    return None
+
+
 _POINTER = r"(?:it|that|this|them|those|these|eta|ota|oita|seta|egulo|ogulo)"
 # An action with nothing to act on, as the whole request (instant.normal has taken the greeting, "please", "now" and
 # the Banglish "koro"/"dao" off). "stop", "cancel", "undo", "retry" and "continue" are about the running or the last
@@ -149,7 +166,11 @@ def _change(raw: str) -> Optional[tuple]:
     if _ASKS.match(instant.normal(raw)):
         return None
     for m in permissions.DESTRUCTIVE_VERBS.finditer(raw):
-        if m.group(0).lower() not in _NOT_DESTRUCTIVE:
+        word = m.group(0).lower()
+        # "format the dates nicely" lays text out; only a disk is destroyed by formatting it
+        if word.startswith("format") and not _FORMATS_A_DISK.search(raw[m.end():m.end() + 40]):
+            continue
+        if word not in _NOT_DESTRUCTIVE:
             return "destroys something", m.group(0).lower()
     m = _CLEAN.search(raw)
     if m:
@@ -204,7 +225,7 @@ def _ambiguities(raw: str, previous: str, acts: bool) -> List[dict]:
     normal = instant.normal(raw)
     bare = _BARE.fullmatch(normal)
     if not previous and not anchored and instant.match(raw, apps=[]) is None:
-        points = _POINTS.search(raw)
+        points = _points_at(raw)
         if bare:
             out.append({"flag": "no_object", "words": _cut(normal)})
         elif points:
