@@ -578,6 +578,11 @@ class DevLoop:
         # may only release, and may only roll back, what it changed itself; a
         # human's uncommitted work is never touched.
         self.baseline: Dict[str, str] = {}
+        # Audit 2026-12-24: whether that record could be taken. When git could not be read at the task's start, an
+        # empty baseline said "nothing was dirty", so the cleanup took the human's uncommitted edits for the task's
+        # own and rolled them back. An unknown baseline owns nothing (task_files).
+        self.baseline_known = True
+        self.live_baseline_known = True
 
     @staticmethod
     def failure_signature(report: Dict[str, Any]) -> tuple:
@@ -589,10 +594,23 @@ class DevLoop:
     def begin_task(self) -> Dict[str, str]:
         """Record the pre-existing working-tree changes when a task starts."""
         try:
-            self.baseline = changed_files(self.root)
-        except Exception:
-            self.baseline = {}
+            self.baseline, self.baseline_known = changed_files(self.root), True
+        except Exception as e:
+            self.baseline, self.baseline_known = {}, False
+            self._warn_baseline_unknown(e)
         return dict(self.baseline)
+
+    def _warn_baseline_unknown(self, error: BaseException) -> None:
+        """Journaled once per task start (begin_task runs once): the evidence of why nothing was rolled back or
+        released for this task in the running tree."""
+        text = f"{type(error).__name__}: {error}"[:300]
+        logger.warning(f"the working tree could not be read when the task started ({text}): this task owns no change in it")
+        try:  # task-less: the task's row does not exist yet when its baseline is read (core._begin_now)
+            self.journal.record_sync("devloop.baseline_unknown", {
+                "error": text, "root": str(self.root),
+                "effect": "the task owns no uncommitted change here: nothing is rolled back or released for it"})
+        except Exception as e:  # the journal's own trouble must not stop the task from starting
+            logger.warning(f"could not journal the unknown baseline: {e}")
 
     # ——— M1: isolated evolution ———
 
@@ -612,7 +630,9 @@ class DevLoop:
         remember_worktree_link(wt)  # what git wrote; checked before every git run there (check_worktree_link)
         prepare_worktree(wt, self.live_root)  # the untracked runtime files a checkout needs to import
         self.live_baseline = dict(self.baseline)  # the human's uncommitted work in the running tree stays protected
+        self.live_baseline_known = self.baseline_known
         self.isolated, self.root, self.baseline = wt, wt, {}
+        self.baseline_known = True  # a new worktree at HEAD: nothing in it was there before the task
         return wt
 
     def discard(self) -> None:
@@ -621,6 +641,7 @@ class DevLoop:
         if wt is None:
             return
         self.isolated, self.root, self.baseline = None, self.live_root, dict(self.live_baseline)
+        self.baseline_known = self.live_baseline_known
         remove_worktree(wt, self.live_root)
 
     def prune_worktrees(self) -> List[str]:
@@ -673,7 +694,10 @@ class DevLoop:
         return {"sha": _git(["rev-parse", "HEAD"], where).stdout.strip(), "onto": onto, "files": files}
 
     def task_files(self, files: Dict[str, str]) -> Dict[str, str]:
-        """Changed files this task is responsible for: everything not dirty at task start."""
+        """Changed files this task is responsible for: everything not dirty at task start. Nothing when what was
+        dirty then is not known (begin_task could not read git): any of them may be the human's."""
+        if not self.baseline_known:
+            return {}
         return {p: st for p, st in files.items() if p not in self.baseline}
 
     # ——— steps ———
@@ -682,6 +706,10 @@ class DevLoop:
         all_files = changed_files(self.root)
         files = self.task_files(all_files)
         if not files:
+            if all_files and not self.baseline_known:
+                raise ValueError("nothing to release: the working tree could not be read when this task started, so which of "
+                                 "its changes are this task's is not known; they stay for the human to review and commit ("
+                                 + ", ".join(sorted(all_files)) + ")")
             if all_files:
                 raise ValueError("nothing to release: the only changes in the tree predate this task (a human's uncommitted work: "
                                  + ", ".join(sorted(all_files)) + ")")
