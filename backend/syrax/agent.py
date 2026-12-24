@@ -453,7 +453,7 @@ def bounded_text(name: str, args: Any, limit: float) -> str:
     return TOOL_BOUNDED.format(name=name, limit=limit, effect=BOUNDED_READ if reads else BOUNDED_ACT)
 
 
-from syrax.claims import not_run as claims_not_run  # noqa: E402  (beside the dispatch it serves: execute_tool marks such a result)
+from syrax.claims import NOT_RUN_HEADS, not_run  # noqa: E402,F401  (beside the dispatch they serve: execute_tool marks such a result)
 
 
 class ToolCrash(RuntimeError):
@@ -1224,7 +1224,7 @@ class SyraxAgent(Manus):
         }
         if _refused(name, result):
             event["refused"] = True
-        if claims_not_run(result):
+        if not_run(result):
             event["not_run"] = True  # the loop guard or the budget answered: the tool never ran (claims.not_run)
         prior = self.tool_priors.get(name)
         if prior is not None and not event.get("refused"):
