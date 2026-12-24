@@ -1,7 +1,7 @@
 """Audit 2026-12-24: two rules of guidance that came out of reading the failed quality tasks in the journal.
 
-1. The prompt's "Work from a file's real content" rule. Ten of the 20 failed deep2_log_report runs were one
-   python_execute call that parsed a log format nobody had printed, wrote an empty report.md and ended SUCCESS; run #70's
+1. The prompt's "Work from a file's real content" rule. Ten of the 21 failed deep2_log_report runs ended SUCCESS with
+   an empty or missing report.md nobody read, nine of them after parsing a log format nobody had printed; run #70's
    deep2_data_pipeline guessed a column name and multiplied text. Nothing asked the brain to look first or to read the
    file it wrote.
 2. data_query's manual said "data-quality profile" and nothing about what the profile leaves out: it types a column

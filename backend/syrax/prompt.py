@@ -95,13 +95,13 @@ The workspace (where your new files go) is: {directory}
 """
 
 # Audit 2026-12-24, the "Work from a file's real content" rule. Read from the journal of 26 runs of the quality case
-# deep2_data_pipeline and 31 of deep2_log_report: ten log reports were one python_execute call that parsed a format
-# nobody had looked at ("[ts] [level] [req]"; the log has no brackets there), matched nothing, wrote an empty report.md
-# and ended SUCCESS; run #70's pipeline guessed a column name, then multiplied a quantity by a price still held as
-# text (4 * "2.50" is "2.502.502.502.50") and never opened the report.json it wrote. Of the 26 passing runs 24 printed
-# what they had written before they answered; of the ten empty reports none did. Nothing in the prompt asked for
-# either step: "Prove what you build" speaks of running a program. The rule names no case: it is as true for "average the temp column of sensors.csv into summary.txt" or
-# "turn contacts.csv into vCards" as for a log or a join.
+# deep2_data_pipeline and 31 of deep2_log_report. Ten log reports ended SUCCESS with an empty or missing report.md that
+# was never read; nine of them were one python_execute call that parsed a format nobody had printed ("[ts] [level]
+# [req]"; the log has no brackets there) and matched no line. Run #70's pipeline guessed a column name, then multiplied
+# a quantity by a price still held as text (4 * "2.50" is "2.502.502.502.50") and never opened the report.json it
+# wrote. Of the 25 passing runs 23 printed what they had written before they answered. Nothing in the prompt asked for
+# either step: "Prove what you build" speaks of running a program. The rule names no case: it is as true for "average
+# the temp column of sensors.csv into summary.txt" or "turn contacts.csv into vCards" as for a log or a join.
 # For a brain whose request budget the full persona does not fit (live 2026-10-31: Ollama's 4,096 tokens, while the full
 # system prompt alone is ~3,000). The same identity, language rule, console rules and hard rules, in few words. Used
 # only when the full prompt cannot fit even with the tools chosen per request (brains.select_tools).
