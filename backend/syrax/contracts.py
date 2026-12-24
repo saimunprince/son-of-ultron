@@ -73,7 +73,7 @@ def events_after(journal: Journal, objective: dict) -> List[dict]:
     Windows time.time() ticks every ~15 ms, so a timestamp cannot tell an
     event from the objective's own creation (stale evidence slipped through)."""
     since = (objective.get("created") or 0) - 5.0
-    window = journal.events_between(since, limit=10000)
+    window = journal.events_between(since, limit=10000, oldest=True)  # the objective's own creation event is at the beginning
     first = next((e["id"] for e in window if e["type"] == "objective.created" and e["payload"].get("objective_id") == objective.get("id")), None)
     if first is None:
         return [e for e in window if e["ts"] > (objective.get("created") or 0)]

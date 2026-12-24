@@ -86,7 +86,7 @@ def entries(journal: Journal, now: Optional[float] = None, root: Path = REPO_ROO
     """One entry per day SYRAX ran, newest first, back to its first journaled event (at most MAX_DAYS)."""
     now = now or time.time()
     commits_of = commits_of or (lambda a, b: git_commits(root, a, b))
-    first = journal.events_between(0, now, limit=1)
+    first = journal.events_between(0, now, limit=1, oldest=True)
     if not first:
         return []
     day, oldest = dt.date.fromtimestamp(now), dt.date.fromtimestamp(first[0]["ts"])

@@ -36,7 +36,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from syrax import redact  # the one credential pattern; imports nothing but `re` itself
 from syrax import intent  # the intent ledger's pure helpers (stdlib only)
@@ -474,6 +474,11 @@ CREATE TABLE IF NOT EXISTS events (
   dedupe_key TEXT UNIQUE
 );
 CREATE INDEX IF NOT EXISTS events_task_seq ON events(task_id, seq);
+-- Audit 2026-12-24: events_of_type (about fifty call sites, one at every task start) and events_between (a replay,
+-- the daily entries) read the whole events table under the journal's one lock; an existing file gets both at its
+-- next open.
+CREATE INDEX IF NOT EXISTS events_type_id ON events(type, id);
+CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS checkpoints (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id           TEXT NOT NULL REFERENCES tasks(task_id),
@@ -735,6 +740,7 @@ class Journal:
             str(self.path), check_same_thread=False, isolation_level=None, timeout=10
         )
         self._db.row_factory = sqlite3.Row
+        self._refuse_newer_schema()
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA foreign_keys=ON")
@@ -763,6 +769,27 @@ class Journal:
             self.recovered = self.recover_interrupted()
 
     # ——— helpers ———
+
+    def _refuse_newer_schema(self) -> None:
+        """Audit 2026-12-24: schema_version was written and never read, so an older SYRAX (a rollback, a second
+        checkout) opened a file a newer one had changed and wrote into tables it did not understand. Checked before
+        the first write (the WAL pragma, the DDL): a file with no version yet, the same or an older one opens as before."""
+        try:
+            row = self._db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        except sqlite3.OperationalError:
+            return  # a new file: no meta table yet
+        if row is None:
+            return
+        try:
+            stored = int(str(row[0]).strip())
+        except ValueError:
+            stored = None
+        if stored is None or stored > SCHEMA_VERSION:
+            self._db.close()
+            raise JournalError(
+                f"journal {self.path} has schema version {row[0]!r}, newer than this SYRAX understands ({SCHEMA_VERSION}): "
+                "it was written by a newer SYRAX. Nothing was changed. Start that newer version, or restore a backup "
+                "made by this one.")
 
     def _columns(self, table: str) -> set:
         return {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})").fetchall()}
@@ -2497,17 +2524,31 @@ class Journal:
                 (name, ts_from, ts_to if ts_to is not None else float("inf"))).fetchall()
         return [{**dict(r), "payload": _loads(r["payload"], {})} for r in rows]
 
-    def events_between(self, ts_from: float, ts_to: Optional[float] = None, limit: int = 2000) -> List[dict]:
-        """All events (task-bound and task-less) in a time window, oldest first.
-        This is what a daily replay is generated from; nothing is synthesised."""
+    def events_between(self, ts_from: float, ts_to: Optional[float] = None, limit: int = 2000, oldest: bool = False) -> List[dict]:
+        """All events (task-bound and task-less) in a time window, oldest first; see ``events_between_cut`` for which
+        ones when the window holds more than ``limit``. This is what a daily replay is generated from; nothing is
+        synthesised."""
+        return self.events_between_cut(ts_from, ts_to, limit, oldest)[0]
+
+    def events_between_cut(self, ts_from: float, ts_to: Optional[float] = None, limit: int = 2000,
+                           oldest: bool = False) -> Tuple[List[dict], bool]:
+        """``events_between`` and whether the window held more than ``limit`` events (the list was cut).
+
+        Audit 2026-12-24: a window with more events than the limit gave its OLDEST ones, so the replay of a busy day
+        ended in the morning and never showed what had just happened. The NEWEST ``limit`` come back now, still oldest
+        first. ``oldest=True`` keeps the cut at the far end for a caller that needs the window's beginning (the first
+        event ever, an objective's own creation event)."""
         limit = max(1, min(int(limit), 10000))
         ts_to = ts_to if ts_to is not None else _now()
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, ts, task_id, type, payload, seq FROM events WHERE ts>=? AND ts<=? ORDER BY id LIMIT ?",
-                (ts_from, ts_to, limit),
+                "SELECT id, ts, task_id, type, payload, seq FROM events WHERE ts>=? AND ts<=? "
+                f"ORDER BY id {'ASC' if oldest else 'DESC'} LIMIT ?",
+                (ts_from, ts_to, limit + 1),
             ).fetchall()
-        return [{**dict(r), "payload": _loads(r["payload"], {})} for r in rows]
+        cut = len(rows) > limit
+        rows = rows[:limit] if oldest else rows[:limit][::-1]
+        return [{**dict(r), "payload": _loads(r["payload"], {})} for r in rows], cut
 
     def task_detail(self, task_id: str) -> Optional[dict]:
         """Everything the journal knows about one task: the WHY view."""
