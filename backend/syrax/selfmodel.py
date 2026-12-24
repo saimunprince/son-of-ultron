@@ -222,6 +222,15 @@ class SelfModel:
 
     # ——— memory and goals (journal; 2026-12-20) ———
 
+    def brain_use(self) -> Optional[dict]:
+        """What each brain answered and turned away today (brainuse.py); None when it cannot be counted."""
+        try:
+            from syrax import brainuse
+
+            return brainuse.compute(self.journal, describe=self.brains_provider)
+        except Exception:
+            return None
+
     def memory(self, unused_days: float = MEMORY_UNUSED_DAYS) -> dict:
         """What SYRAX remembers, counted from the knowledge rows: how many by memory type and kind, how many ACTIVE,
         DISPUTED and SUPERSEDED, how many never read back and how many unused for `unused_days`. No fact's text."""
@@ -568,6 +577,11 @@ class SelfModel:
 
             card = scorecard.compute(self.journal)
             out = {"scorecard": card, "summary": scorecard.render(card), "by_kind": routing.table(self.journal)}
+            use = self.brain_use()  # 2026-12-24: what each brain did today, counted
+            if use is not None:
+                from syrax import brainuse
+
+                out["today"], out["today_summary"] = use, brainuse.render(use)
             try:  # audit 2026-12-24: the measured profile of each brain (capability.py), declared and measured kept apart
                 from syrax import capability
 
@@ -602,6 +616,7 @@ class SelfModel:
                             "pressure": runtime["pressure"], "network": runtime["network"]},
                 "memory": self.memory(),
                 "goals": {k: v for k, v in self.goals().items() if k != "running_task"},
+                "brain_use": self.brain_use(),
             }
         return {
             "generated": time.time(),

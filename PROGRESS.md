@@ -26,6 +26,19 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-24, late: what each brain did today
+
+- **Brains today** (`brainuse.py`): a free brain's quota runs out several times a day, and nothing said how much
+  of the day's work each brain had done. Counted from the journal since local midnight: requests answered per
+  brain and model, the tokens the provider reported, how often a brain turned a request away and why (rate
+  limited, provider error, timed out, unreachable, key refused), and who rests now and for how long (the router's
+  own state). What is LEFT of a quota is not reported by the providers, so it is not shown.
+- Where: the SELF panel's "BRAINS TODAY" block, the summary's `brain_use`, and `self_inspect` section `brains`
+  (`today`, `today_summary`), so "which brain did the work today?" is answered from counts.
+- **Dry run, after the first live use:** the line a refused step gets now tells the brain to go on to the next step
+  and to answer with the list ("would ..."); live, the first answer had only said that the request was refused.
+- Tests: `test_brainuse.py` (15).
+
 ### 2026-12-24, evening: a dry run, and SYRAX lets go when the human takes the mouse
 
 Two ideas taken from reading other open assistants (ideas only, no code): what SYRAX did not have yet.

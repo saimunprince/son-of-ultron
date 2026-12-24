@@ -43,6 +43,7 @@ def active(kind: str, goal: str) -> bool:
 def line(what: str) -> str:
     """What the brain reads in place of the step's result."""
     return (f"DRY RUN, nothing was done. This step would have been: {str(what or 'this call').strip()[:200]}. "
-            "The human asked to see the steps, not to have them done: keep reading what you need (screenshot, "
-            "find_text, files), name every remaining step the same way, then give the human the numbered list "
-            "and say that nothing was changed")
+            "This is not a failure: the human asked to see the steps, not to have them done. Now call the NEXT step "
+            "you would take (it is answered the same way; reading with screenshot, find_text or files still works). "
+            "When no step is left, answer with the numbered list of every step as 'would ...', and say that "
+            "nothing was changed. Do not answer that the request was refused")

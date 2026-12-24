@@ -29,6 +29,7 @@ export default function SelfPanel({ model, onRefresh, onClose }: Props) {
   const statuses = model ? Object.entries(model.tasks_by_status) : [];
   const mem = model?.runtime.memory_mb;
   const memory = model?.memory;
+  const use = model?.brain_use;
   const goals = model?.goals;
   const net = model?.runtime.network;
   const disk = model?.runtime.disk_gb;
@@ -108,6 +109,29 @@ export default function SelfPanel({ model, onRefresh, onClose }: Props) {
                     {memory.never_used} never read back · {memory.unused.count} unused for {memory.unused.days} days
                     {memory.by_status.DISPUTED > 0 ? ` · ${memory.by_status.DISPUTED} disputed, waiting to be settled` : ""}
                   </p>
+                </>
+              )}
+            </section>
+            <section>
+              <h4>BRAINS TODAY (counted from the journal)</h4>
+              {!use ? (
+                <p className="self-dim">not reported</p>
+              ) : use.providers.length === 0 ? (
+                <p className="self-dim">no brain has answered yet today</p>
+              ) : (
+                <>
+                  <p>
+                    {use.calls} answered · {use.turned_away} turned away
+                  </p>
+                  {use.providers.map((b) => (
+                    <p key={b.id} className={b.rests_s ? "self-warn" : undefined}>
+                      {b.label}: {b.calls} answered
+                      {b.prompt_tokens + b.completion_tokens > 0 ? ` · ${(b.prompt_tokens + b.completion_tokens).toLocaleString()} tokens` : ""}
+                      {counted(b.turned_away) ? ` · turned away: ${counted(b.turned_away)}` : ""}
+                      {b.rests_s ? ` · rests ${b.rests_s >= 60 ? `${Math.round(b.rests_s / 60)} min` : `${b.rests_s} s`} more` : ""}
+                    </p>
+                  ))}
+                  <p className="self-dim">what is left of a quota is not reported by the providers</p>
                 </>
               )}
             </section>

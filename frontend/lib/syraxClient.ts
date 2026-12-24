@@ -183,6 +183,25 @@ export interface SelfModelSummary {
     unused: { days: number; count: number };
   };
   goals?: { counts: Record<string, number>; open: SelfGoal[]; blocked: SelfGoal[] };
+  /** counted from the journal since local midnight; what is left of a quota is not known */
+  brain_use?: {
+    day: string;
+    calls: number;
+    turned_away: number;
+    providers: {
+      id: string;
+      label: string;
+      calls: number;
+      models: Record<string, number>;
+      prompt_tokens: number;
+      completion_tokens: number;
+      turned_away: Record<string, number>;
+      last_limit: number | null;
+      status: string | null;
+      rests_s: number | null;
+    }[];
+    note: string;
+  } | null;
 }
 
 export interface SelfGoal {
