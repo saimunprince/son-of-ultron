@@ -17,15 +17,15 @@ a hosted service.
 | 2 | Existing user data remains intact | **Met** | Upgrade rehearsed on a copy of the real journal: same row counts, integrity ok. |
 | 3 | Core functionality works | **Met** | Gate green. Quality run #70 on the live instance: 95.7 %. The branch `readiness-2` on a test instance: 94.3 % (66 of 70), three variable cases failing that passed on two reruns. Sections 17 and 18.7. |
 | 4 | All critical tests pass | **Met** | 4,360 tests collected on `readiness-2`; gate GREEN. Sections 11 and 18. |
-| 5 | No known critical security vulnerability remains | **Met on the branch** | The Origin header no longer signs anyone in; every route but `/health` and `/ready` needs the token; private memory is withheld from cloud brains. Proven against a running server. Not merged, not live. Section 18. |
+| 5 | No known critical security vulnerability remains | **Met** | The Origin header no longer signs anyone in; every route but `/health` and `/ready` needs the token; private memory is withheld from cloud brains. Proven against a running server. Not merged, not live. Section 18. |
 | 6 | Permissions are enforced | **Met** | One gate for every tool call; tests per level and task kind. |
 | 7 | Tool execution is isolated appropriately | **Partly** | Model-written code is confined by the kernel on Linux. Tools inside the server rely on the gate. Windows is weaker; macOS has nothing. |
 | 8 | Interrupted tasks recover safely | **Met** | Kill matrix; sends; and now calls completed after the last saved point. |
 | 9 | Memory retrieval is measurable | **Met** | `membench.py`: MRR 0.561 → 0.723 → 0.845 with the local model. |
 | 10 | Brain routing is measurable | **Met** | `routing.accuracy`, measured capability profiles with sample sizes, provider-reported tokens on every answer. The profiles are empty until answers journaled after the change accumulate. |
-| 11 | Completion is verified against acceptance criteria | **Partly** (built on the branch) | Each request's stated criteria are judged from the journal (`task.verified`). What the words do not state cannot be checked: about half of all requests are expected to have no criteria. The file's content is never judged. |
+| 11 | Completion is verified against acceptance criteria | **Partly** | Each request's stated criteria are judged from the journal (`task.verified`). What the words do not state cannot be checked: about half of all requests are expected to have no criteria. The file's content is never judged. |
 | 12 | Self-improvement is controlled and reversible | **Met** | Work tree, full gate, second-brain review, fast-forward only, revert, known-good fallback. |
-| 13 | API contracts are documented | **Met on the branch** | [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md): 61 client message types, 80 server events, with a test that fails when the code and the document part. |
+| 13 | API contracts are documented | **Met** | [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md): 61 client message types, 80 server events, with a test that fails when the code and the document part. |
 | 14 | Frontend production build succeeds | **Met** | `next build` in the gate and in the fresh clone. |
 | 15 | Backend and frontend have reliable health checks | **Met** | `/ready`; the UI's liveness timeout. |
 | 16 | Dependencies are reproducible | **Met on Linux x86-64, Python 3.12** | The launcher installs from `requirements.lock` there and from `npm ci`; elsewhere it says so and uses the declared ranges. Fresh clone verified. |
@@ -267,9 +267,7 @@ its own. Read +7.1 as "not worse", not as a measured gain of that size.
 
 ## 18. Second round, 2026-12-24: security, privacy, brains, verification
 
-Branch `readiness-2`, 36 commits on `main` (`d62a6d7`), 88 files (25 new). **Not merged, not pushed, the live
-service not restarted**: the owner asked to review first. The live instance still runs `d62a6d7`, where an allowed
-Origin alone is still trusted and private memory still reaches cloud brains.
+Branch `readiness-2`, 36 commits on `main` (`d62a6d7`), 88 files (25 new). It was reviewed by the owner and then merged; section 19.
 
 ### 18.1 Security
 
@@ -403,3 +401,22 @@ before; the one changed case prompt (`deep2_log_report`) states the form its che
 own numbers): 3,794,660 prompt and 28,291 completion tokens, about 13,200 prompt tokens per call. Nearly all of a
 call is the system prompt and the tool list. One circuit transition was journaled; no private memory was withheld
 (a quality run has none).
+
+## 19. After the merge of the second round, 2026-12-24
+
+| Step | Result |
+|---|---|
+| Owner's word | "merge, restart, push", after reading the report of section 18 |
+| Idle check | idle |
+| Backup | `~/.local/share/syrax-secrets/backups/20261224-150152` |
+| Merge | fast-forward of `main` from `d62a6d7` to `41f81a0` |
+| Restart, first try | **failed**: the launcher stopped the core and then found port 3000 held. The holder was SYRAX's own UI server, started by the launcher at 11:53 that morning and lost by it (it had restarted the UI five times in a row then). The core was down for about three minutes. |
+| Restart, second try | the leftover UI server was stopped; `python syrax.py --restart`; UI rebuilt; running |
+| `/ready` | 200: journal writable, 5 brains ready, emergency stop off; version `41f81a0` |
+| Authentication, live | `/self?section=goals` with a forged Origin and no token: 401; with the token: 200 |
+| Start-up log | no traceback |
+
+Open after this: why the launcher lost track of its UI server on 12-24 at 11:53 is not yet found (the launcher
+should stop a UI server it started, or say whose it is). No quality run has been made on the live instance with
+this code; the number of section 18.7 is from the test instance. The pairing screen has still not been seen by a
+person.

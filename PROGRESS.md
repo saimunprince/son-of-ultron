@@ -6,10 +6,9 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Now (2026-12-24, +0600)
 
-- **Stage:** two rounds on 12-24. The first (the production mission) is merged, live and pushed: `main` =
-  `d62a6d7`. **The second is on the branch `readiness-2` and waits for the owner's review: not merged, not
-  pushed, not live.** What it holds and what proves it: [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md)
-  section 18, [docs/CHANGELOG.md](docs/CHANGELOG.md).
+- **Stage:** two rounds on 12-24, both merged and live: `main` = the second round (`41f81a0` plus this note).
+  What it holds and what proves it: [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) sections 18 and
+  19, [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - **Quality:** live run #70, 95.7 % of 70 cases. The branch on a test instance: 94.3 % (66 of 70): two cases
   fixed (`browser_read`, `deep2_log_report`), three variable cases failed and passed on two reruns,
   `deep2_data_pipeline` still fails most of the time.
@@ -17,16 +16,15 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
   (`python -m syrax.membench`).
 - **Connectors:** news feeds and the notes search work; the calendar, mail and GitHub notifications are built and
   wait for the owner's files in the secrets folder.
-- **Live SYRAX:** runs on `main` (`d62a6d7`) as a login service, autonomy level 5, emergency stop off; `/ready`
-  200. On it an allowed Origin still signs in without a token and private memory still reaches cloud brains: both
-  are fixed only on the branch.
-- **Next:** the owner reviews `readiness-2`; after the merge the browser must be paired once
-  (`python syrax.py --open`).
+- **Live SYRAX:** runs on `main` (`41f81a0`), autonomy level 5, emergency stop off; `/ready` 200. A forged Origin
+  without the token gets 401. The browser must be paired once: `python syrax.py --open`.
+- **Next:** the owner pairs the browser and looks at the pairing screen (nobody has clicked it yet); a full
+  quality run on the live instance; ideas from OpenJarvis wait for the owner's pick.
 - **Open:** see Open below.
 
 ## Done
 
-### 2026-12-24, second round (branch `readiness-2`, not merged)
+### 2026-12-24, second round: security, privacy, brains, verification
 
 - **Security:** the Origin header no longer signs anyone in; every route but `/health` and `/ready` needs the
   token; `/self` needs it for every section; the browser is paired by the launcher. Proven against a running

@@ -5,8 +5,8 @@ in [`PROGRESS.md`](../PROGRESS.md); the reasons are in the commit messages.
 
 ## 2026-12-24, second round: security, privacy, brains, verification
 
-Not merged and not live when this was written: the work is on the branch `readiness-2`. The evidence is in
-[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md), section 18.
+Merged and live since the afternoon of 2026-12-24. The evidence is in
+[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md), sections 18 and 19.
 
 ### What the owner will notice
 
