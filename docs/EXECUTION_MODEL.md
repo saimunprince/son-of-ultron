@@ -91,9 +91,31 @@ still running when its deadline passes is cancelled through the usual cancel pat
 with the same text; the timer is disarmed when the task ends (no stray timers), and a resumed task gets
 the deadline of its kind too. A call to an MCP tool (`browser_*`, or any `MCPClientTool` an MCP server
 provides) is abandoned after `SYRAX_MCP_TOOL_TIMEOUT_S` seconds (default 180) with a failed result
-(`tool.failed`, "did not answer within N s; the call was abandoned"); the task continues. Tools with a
-cap of their own are never wrapped: `python_execute` (600 s), `release` (the gate), `skill_create` /
-`skill_test`, `experiment`, `quality`, `desktop` (15 s), `str_replace_editor`, `ask_human` (600 s).
+(`tool.failed`, "did not answer within N s; the call was abandoned"); the task continues.
+
+**One bound on every tool call (2026-12-24).** Until then only an MCP tool was bounded: every other in-server
+tool relied on its own network timeouts and on the task's deadline, so one hung call held the task for up to 30
+minutes. Every call now runs under `asyncio.wait_for` with a limit per tool (`agent.TOOL_TIMEOUTS`,
+`agent.tool_limit`): 120 s by default (`SYRAX_TOOL_TIMEOUT_S`), and never below a tool's own limit:
+
+| Tool | Bound | Its own limit |
+|---|---|---|
+| any tool not listed (`notes`, `mail`, `calendar`, `feeds`, `recall`, `learn`, `data_query`, `journal_query`, `str_replace_editor`, `remind`, `background`, …) | 120 s | network timeouts of 15 to 30 s; `data_query` 5 s a query |
+| `know`, `github_search`, `paper_search`, `desktop` | 180 s | several requests of 15 to 25 s |
+| a skill built here | 240 s | 180 s a call + 30 s to start |
+| `research` | 300 s | several page reads |
+| `apply_patch`, `skill_test` | 420 s | covering tests 300 s; skill tests 120 s a run |
+| `python_execute`, `skill_create` | 660 s | 600 s of code + 30 s to start |
+| `experiment`, `compare_versions` | 1920 s | two test runs of up to 900 s |
+| `release`, `quality`, `ask_human` | none | the whole gate; a human |
+| an MCP tool (`browser_*`) | 180 s | none of its own (as before) |
+
+At the bound the model gets a failed result of class `timeout`: "<tool> did not answer within N s, the bound on one
+call of this tool; the agent stopped waiting." A call that only reads (by its permission level) adds that nothing
+was changed. Any other call adds that it MAY have taken effect and may still be running, and to check with a
+read-only step first: for a send that keeps the intent ledger's entry open (`intent.uncertain`, "timed out"), so
+the same send is held. The bound frees the agent; it cannot kill work a tool handed to a thread
+(`asyncio.to_thread`), which ends by its own timeout (`test_tool_bound.py`).
 **Error classes.** `task.failed` carries `error_class` beside its text: `journal` (the journal refused
 a write), `brain` (`BrainError`: all brains failed), `timeout` (a `TimeoutError`), `tool` (an exception
 escaped a tool call; the text names the tool), else `other`. `task.cancelled` carries `error_class`:
@@ -269,7 +291,13 @@ recovery loses nothing and is redone on the next boot
 **Intent ledger** (`intent.py`, `test_intent_ledger.py`; audit 2026-10-25 "no idempotency keys for external side effects").
 Before an `EXTERNAL_WRITE` call runs (`agent.py _execute_guarded`, after the permission gate allowed it) the agent
 journals `intent.recorded {tool, args_hash, summary, step}`, and after it `intent.done {tool, args_hash, ok}`;
-`args_hash` is the idempotency key (sha256 of the canonical JSON of the arguments, 16 hex). Only `EXTERNAL_WRITE`
+`args_hash` is the idempotency key (sha256 of the canonical JSON of the arguments, 16 hex). Since 2026-12-24 the
+key is taken from the arguments in a normal form (`intent.normal`): keys sorted, every string stripped with its
+inner whitespace collapsed, and the values of `to`, `recipient`, `recipients`, `email`, `address`, `cc` and `bcc`
+in lower case. Before that, the same message with a trailing blank or other capitals in the address was a different
+send, and its retry went out. The text of a message keeps its case. Arguments already in the normal form hash as
+they did, so older rows match their own retries; for the rest the agent also looks under the old exact key
+(`intent.exact_hash`, `intent.held`). Only `EXTERNAL_WRITE`
 calls are keyed, so the event sequence of an ordinary task is unchanged. A recorded entry the task never saw done
 (a crash, a cancel, an exception inside the call) means the send may already have gone out. So does a call that
 failed because it was abandoned or cut off while it ran (the MCP tool timeout, `python_execute`'s "Execution
@@ -368,7 +396,47 @@ junk untracked files), and an optional `performance` gate that is `NOT_VERIFIED`
 until a benchmark exists. Results are stored in `verifications` with per-gate
 evidence (`test_verify.py`).
 
+## 9a. Staying alive: the browser and a hung core (2026-12-24)
+
+**Browser recovery** (`browser.py`, `test_browser_recovery.py`). SYRAX's Chrome is made sure of before every
+`browser_*` call (`ensure_browser`). Three cases:
+
+- *Chrome died under a task* (a crash, its window closed). The next call starts it again, once, and that call's
+  result ends with a note: Chrome had stopped and was started again, every page and tab is lost, open the page
+  again, never assume the old tab. The first start of a process loses nothing and carries no note.
+- *The debug port answers and the page is gone* (the tab closed, the renderer crashed: "Target closed", "Page
+  crashed", "No target with given id"). The result carries the same note, and a blank tab is opened so the next
+  call has a page to navigate.
+- *A navigation that never finishes* is ended by the MCP bound (180 s) like any hung MCP call.
+
+Nothing is replayed in the second and third case, also not a call that only reads: a call that reached the page
+may have submitted a form. The one automatic retry is the old one: the daemon never reached the browser
+(`browser.never_ran`), so the call's code did not run at all.
+
+**A hung core** (`syrax.py`: `HangWatch`, `hang_action`; `test_launcher_supervise.py`). The launcher acted only
+when the core's process exited; a core whose event loop is stuck stays alive and answers nothing. The watchdog is
+opt-in: `SYRAX_HANG_RESTART=1` in the launcher's environment (off by default). While supervising it asks `/ready`
+every 30 s. The core counts as hung when its process is alive, `/ready` has not answered at all for 6 polls in a
+row covering at least 3 minutes (a timeout; a 503 or any other answer is an answer, and a refused connection is a
+core that is starting or going down), and `/health` does not answer either. Then, under the login service, the
+core is terminated and the path for a core that exited takes over: the launcher shuts down and the service starts
+SYRAX again. It never counts while the known-good watch is still judging this start. It only writes a log line,
+and leaves the core alone, when the known-good fallback is running or when no service would start SYRAX again. The
+task that was running is recovered at the next boot like after any crash (section 6).
+
+**Other safety fixes of the same audit.** A resumed task sets `python_execute`'s write boundary
+(`tools.TASK_KIND`, `tools.WRITE_ROOTS`) through the helper a fresh start uses (`core._confine`); before, it ran
+under whatever the task before it had left. `data_query` stops a query after 5 s and a profile after 20 s. A
+`tool.failed` event has three more precise classes: a wrong or extra argument is `misuse`, a locked database, a
+full disk or no file handles left is `environment`, and a worker the system killed is `crash`. A repeat that the
+loop guard answered without running the tool ("Not run again …") keeps its event type and carries `not_run:
+true`; the certainty, plan steps (`tool_ok`) and the completion contract do not count it as a call.
+
 ## 10. Known limitations (honest list)
+
+- The general bound on a tool call cannot stop a thread: a tool that blocks in `asyncio.to_thread` past its bound
+  keeps a worker thread until its own timeout ends it. `journal.tool_stats` still counts a `not_run` repeat as a
+  use of the tool (the completion contract does not).
 
 - Tasks are agent turns of kind `conversation`, `eval` (the quality suite) or
   `autonomous` (the autonomy cycle's `core.submit(..., kind="autonomous")`).
