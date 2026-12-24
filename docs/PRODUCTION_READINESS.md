@@ -16,19 +16,19 @@ a hosted service.
 | 1 | Fresh installation works | **Met** (Linux) | Fresh clone, `syrax.py --setup`, tests, UI build, start, `/ready` 200, clean stop. Section 11. |
 | 2 | Existing user data remains intact | **Met** | Upgrade rehearsed on a copy of the real journal: same row counts, integrity ok. |
 | 3 | Core functionality works | **Met** | The gate is green on the merged commit. Quality run #70 on the live instance: 95.7 % (67 of 70). Section 17. |
-| 4 | All critical tests pass | **Met** | 3,937 tests collected; gate GREEN. Section 11. |
-| 5 | No known critical security vulnerability remains | **Partly** | The one found (`data_query` reading the secrets folder) is fixed. A same-user program can still drive the core (S-1), known and open. |
+| 4 | All critical tests pass | **Met** | 4,360 tests collected on `readiness-2`; gate GREEN. Sections 11 and 18. |
+| 5 | No known critical security vulnerability remains | **Met on the branch** | The Origin header no longer signs anyone in; every route but `/health` and `/ready` needs the token; private memory is withheld from cloud brains. Proven against a running server. Not merged, not live. Section 18. |
 | 6 | Permissions are enforced | **Met** | One gate for every tool call; tests per level and task kind. |
 | 7 | Tool execution is isolated appropriately | **Partly** | Model-written code is confined by the kernel on Linux. Tools inside the server rely on the gate. Windows is weaker; macOS has nothing. |
 | 8 | Interrupted tasks recover safely | **Met** | Kill matrix; sends; and now calls completed after the last saved point. |
 | 9 | Memory retrieval is measurable | **Met** | `membench.py`: MRR 0.561 → 0.723 → 0.845 with the local model. |
-| 10 | Brain routing is measurable | **Met** | `routing.accuracy` and two ledger measures. No real data yet: the code is not live. |
-| 11 | Completion is verified against acceptance criteria | **Partly** | SYRAX's own objectives close only on evidence. A conversation's answer is checked for unproven claims, not against the request's goal. |
+| 10 | Brain routing is measurable | **Met** | `routing.accuracy`, measured capability profiles with sample sizes, provider-reported tokens on every answer. The profiles are empty until answers journaled after the change accumulate. |
+| 11 | Completion is verified against acceptance criteria | **Partly** (built on the branch) | Each request's stated criteria are judged from the journal (`task.verified`). What the words do not state cannot be checked: about half of all requests are expected to have no criteria. The file's content is never judged. |
 | 12 | Self-improvement is controlled and reversible | **Met** | Work tree, full gate, second-brain review, fast-forward only, revert, known-good fallback. |
-| 13 | API contracts are documented | **Not met** | The seven HTTP routes are listed. The WebSocket protocol (about 60 message types) has no document. |
+| 13 | API contracts are documented | **Met on the branch** | [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md): 61 client message types, 80 server events, with a test that fails when the code and the document part. |
 | 14 | Frontend production build succeeds | **Met** | `next build` in the gate and in the fresh clone. |
 | 15 | Backend and frontend have reliable health checks | **Met** | `/ready`; the UI's liveness timeout. |
-| 16 | Dependencies are reproducible | **Partly** | Declared, checked against imports, and locked in a file a test keeps complete. The launcher does not install from the lock. |
+| 16 | Dependencies are reproducible | **Met on Linux x86-64, Python 3.12** | The launcher installs from `requirements.lock` there and from `npm ci`; elsewhere it says so and uses the declared ranges. Fresh clone verified. |
 | 17 | No critical placeholder implementation remains | **Met** | None found in a live path. Unbuilt things are listed as unbuilt. |
 | 18 | Production limitations are explicitly documented | **Met** | This report, [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md), [SECURITY_MODEL.md](SECURITY_MODEL.md). |
 
@@ -264,3 +264,107 @@ was a fast-forward to that head plus one commit of documents.
 
 Small runs between #63 and #70 scored 70 % to 100 % on 5 to 13 cases, so a single run moves by several points on
 its own. Read +7.1 as "not worse", not as a measured gain of that size.
+
+## 18. Second round, 2026-12-24: security, privacy, brains, verification
+
+Branch `readiness-2`, 35 commits on `main` (`d62a6d7`), 85 files (25 new). **Not merged, not pushed, the live
+service not restarted**: the owner asked to review first. The live instance still runs `d62a6d7`, where an allowed
+Origin alone is still trusted and private memory still reaches cloud brains.
+
+### 18.1 Security
+
+| Finding | Fix | Proof |
+|---|---|---|
+| An `Origin` header naming the UI was a credential; any local process can write it | The token is the only credential; the Origin only ever refuses | Running server, port 8766: forged Origin without token → HTTP 401, websocket close 4401 |
+| `GET /token` handed the token to such an Origin | Answers 410 to everyone; the launcher gives the token to the browser in a URL fragment (`python syrax.py --open`) | 410 with a forged Origin |
+| `/self?section=goals` (objectives, lessons, the running task) open to anyone | Every `/self` section needs the token | 401 without, 200 with |
+| No check at the message dispatch | A session that is not authenticated gets `unauthorized` for every type but `ping` | `test_audit_1224_auth.py` |
+| Token file readable for a moment at creation; API description pages served | Created owner-only; pages off | `-rw-------`; `/docs` 404 |
+
+Probes against the running server, each for HTTP and for `/ws`: forged Origin and no token (refused), no
+credentials (refused), allowed Origin with a wrong token (refused), foreign Origin with the right token (refused,
+403), allowed Origin with the right token (200; `state`, `hello`, `brains`, `pong`), no Origin with the right token
+(the same). `/health` and `/ready` answer without credentials.
+
+Not verified: the pairing screen in a real browser (its logic has 136 passing UI tests; nobody clicked it).
+
+Left open, the owner's call: `/health` still names the attention state and the brain without a token (a test
+of the same day pins both). A program that can read the owner's files can read the token: by design.
+
+### 18.2 Memory privacy
+
+Facts, observations, earlier conversations and notes are private; rules and preferences go to any brain unless
+they touch a sensitive subject (health, money, address, identifiers, family, beliefs, employer, legal). The
+decision is made at the provider call, because the brain is chosen per call.
+
+Proof is on the request bodies a provider would receive (`test_privacy.py`, 61 tests): a cloud brain's body holds
+no private row and a stand-in in its place; the local brain's holds the full text; a failover from the local brain
+to a cloud brain is clean, and the reverse; a fact the model repeated in its own earlier message is masked; the
+switch values `all` and `none`; a released row; SYRAX's own work gets no owner fact even locally. End to end
+through the core: "Which road do I live at?" is routed to the brain on this computer and answered there.
+
+Limits: the current request and conversation go as typed; a paraphrase of a private row is not detected; images
+are not screened; `journal_query`, `data_query` and `self_inspect` can return earlier conversation text
+unscreened; live talk and speech carry audio outside this screen.
+
+### 18.3 Brains, routing, tokens
+
+- **Token accounting.** `brain.answered` carries `prompt_tokens` and `completion_tokens` as the provider reported
+  them, marked `usage: provider`; `estimated` and `none` are said as such. Live on the test instance: one answer
+  by Gemini, 13,056 prompt and 28 completion tokens.
+- **Capability profiles.** Skill pass rates come only from quality runs, through one table that maps each of the
+  70 cases to a skill (coding 17, tool use 12, data analysis 6, mathematics 4, reasoning 4, research 2, other 25).
+  A score needs five graded cases. **Not measured:** planning (no case tests it), cost (no price is configured;
+  none was invented), real context windows.
+- **Routing.** Hard constraints first (privacy, tools, vision, size, an open circuit); then the owner's order,
+  left only for a measured gap of 0.15 or a first brain under 50 % of ten calls. With an empty journal the result
+  is exactly the owner's order.
+- **Resilience.** A circuit per brain (three failures in a row, or half of the last ten), kept across restarts;
+  at most four attempts and eight pauses per step; a total time limit on every call.
+- **Escalation.** One second attempt by a stronger brain when the answer was rated low, unproven or a non-answer,
+  only if the first attempt changed nothing, never after a stop, a deadline or a refusal.
+
+### 18.4 Reasoning and verification
+
+A request's words give steps and criteria of twelve kinds; the journal's events judge each criterion `met`,
+`unmet`, `unverified` or `unknown`. An unmet criterion the words state turns SUCCESS into PARTIAL with the next
+action. Live on the test instance: "save it as pdf or docx" was read as two ambiguities, and the brain asked
+"Which file do you want saved as PDF or DOCX?" before doing anything.
+
+Honest limits: which call served which step is mostly unknown; a file's content is not judged; a request that
+states no condition has no criteria.
+
+### 18.5 Execution
+
+Every tool call is bounded in time; a timed-out call that could change something reports that it may have taken
+effect. The send ledger recognises the same send across spacing and key order, and still recognises its old keys.
+A loop-guard answer is no longer a successful call for a plan step or a contract. Confirmation before a
+destructive or irreversible action is unchanged.
+
+Not done: no new automatic retry for a crashed browser page; `journal.tool_stats` still counts a loop-guard answer
+as a use (the contract withdraws the objective afterwards).
+
+### 18.6 Tests
+
+```text
+# Gate on readiness-2 (bb2da34): GREEN
+py_compile PASS, pytest PASS (560 s), tsc PASS, eslint PASS, node_test PASS (136), next_build PASS, diff_scan PASS
+4,360 tests collected (main: 3,937)
+
+# Fresh clone of the branch
+syrax.py --setup: 145 packages from requirements.lock, npm ci, "setup complete"
+482 tests of 16 new and changed files passed; UI tests 136/136; tsc, lint, build ok
+server on 8767: /ready 200; /self?section=goals without token 401; journal integrity ok
+```
+
+A mistake of this round, caught by an existing test before the gate: while wiring the escalation into the core,
+the header of `_clean_repo_after_task` was lost and the rollback after SYRAX's own work stopped running.
+`test_bridge.py` failed, the header was restored, and the suite is green.
+
+**Upgrade rehearsed on a copy of today's backup of the real journal** (120 MB, 103,147 events, 4,389 tasks,
+1,040 knowledge rows, 454 objectives): opened by this round's code with the same counts, integrity ok, no change
+to the schema. The owner's 14 remembered rows were classified: 4 facts and 1 observation stay on this computer
+(one of them as "address and location"), 7 preferences and 2 rules may go to a cloud brain. The copy was deleted.
+
+Not tested: Windows and macOS (no such machine here; the lock install falls back to the declared ranges there);
+the pairing screen by hand.
