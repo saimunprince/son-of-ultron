@@ -155,7 +155,7 @@ def test_the_document_lists_no_event_nothing_names():
 
 
 @pytest.mark.parametrize("fact", [
-    "?token=", "[VERIFY AFTER MERGE", "1008", "Malformed message ignored.", "Unknown message: <type>", "`truncated` is `true`", "45 s",
+    "?token=", "1008", "4401", "Malformed message ignored.", "Unknown message: <type>", "`truncated` is `true`", "45 s",
     "No cursor across reconnects", "A task that ended while the client was away is not replayed", "must ignore a `type`"])
 def test_the_document_keeps_what_a_client_writer_needs(fact):
     assert fact in DOC_TEXT

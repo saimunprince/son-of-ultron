@@ -17,14 +17,16 @@ objective, a knowledge row) are the TypeScript interfaces in `syraxClient.ts`; t
 
 - URL: `ws://HOST:PORT/ws`. `HOST` is `SYRAX_HOST` (default `127.0.0.1`), `PORT` is `SYRAX_PORT` (default `8765`).
 - Frames are UTF-8 text, one JSON object per frame, in both directions. Every object has a string `type`.
-- **Authentication [VERIFY AFTER MERGE: written for the authentication change in progress on 2026-12-24; on `main`
-  d62a6d7 an allowed `Origin` header alone is still accepted, `auth.verdict`].** A token is always required: connect
-  to `ws://HOST:PORT/ws?token=<token>`. An allowed `Origin` alone is not enough, and a foreign `Origin` is refused
-  whatever it presents. The token is the content of `ws.token` in SYRAX's secrets folder; `python syrax.py --token`
-  prints it, and a page served from an allowed origin (`SYRAX_ALLOWED_ORIGINS`, default `http://localhost:3000` and
-  `http://127.0.0.1:3000`) reads it from `GET /token`, which answers `{"token": "..."}`.
-- A refused connection is closed with code `1008` before it is accepted, so most client libraries report a failed
-  handshake (HTTP 403) and not a close frame.
+- **Authentication.** A token is always required: connect to `ws://HOST:PORT/ws?token=<token>` (a client that can
+  set headers may send `X-SYRAX-Token` instead). An allowed `Origin` alone is not enough, and a foreign `Origin` is
+  refused whatever it presents; a client that sends no `Origin` needs only the token. The token is the content of
+  `ws.token` in SYRAX's secrets folder: `python syrax.py --token` prints it, and `python syrax.py --open` gives it to
+  the owner's browser in a URL fragment. Nothing serves it over the network: `GET /token` answers 410.
+- A foreign `Origin` is refused with code `1008` before the connection is accepted, so most client libraries report a
+  failed handshake (HTTP 403) and not a close frame. A missing or wrong token is accepted and closed at once with code
+  `4401` (reason `token required`), before anything is read or sent, so a browser can tell it from a core that is not
+  running. Should a message ever reach an unauthenticated session, every type except `ping` is answered with
+  `{"type": "error", "code": "unauthorized"}`.
 - `?probe=1` marks a monitoring client: it gets everything except the once-a-day `briefing` (section 3).
 - Sessions are observers. A task runs in the core and goes on when the socket closes. Every connected session receives
   the same events; there is no per-session subscription.
@@ -287,7 +289,8 @@ Where the fields column gives only `event`, the payload is that journal event's 
 
 ## 7. Close codes, ping and liveness
 
-- `1008`: the connection was refused (section 1), before it was accepted. It is the only close code the server chooses.
+- `1008`: a foreign `Origin`, refused before the connection was accepted (section 1).
+- `4401`: no token or a wrong one; sent right after the accept, with nothing else (section 1).
 - The server never closes an accepted `/ws` session on its own. It ends when the client closes, when the process
   stops (the ASGI server's close), or when a send to the client fails.
 - A slow client is dropped from the fan-out, not closed: a session that takes longer than `SYRAX_OBSERVER_TIMEOUT_S`
@@ -314,7 +317,7 @@ and merge `payload`.
 
 ## 9. `/live`
 
-`ws://HOST:PORT/live`, the same token rule and the same `1008` refusal as `/ws`. Live talk relays the microphone to
+`ws://HOST:PORT/live`, the same token rule and the same refusals as `/ws`. Live talk relays the microphone to
 Gemini Live and the spoken answer back. One `/live` socket at a time.
 
 Client to server:
