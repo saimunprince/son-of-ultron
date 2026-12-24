@@ -435,6 +435,86 @@ def supervise(core_alive: bool, ui_alive: bool, ui_restarts: List[float], now: f
     return "restart_ui" if len(recent) < UI_MAX_RESTARTS else "give_up_ui"
 
 
+# Audit 2026-12-24 (a hung core). The launcher acted only when the core's process exited. A core whose event loop
+# is stuck (a blocking call on the loop, a deadlock) stays alive, answers nothing, and nothing brought it back until
+# a human noticed. An opt-in watchdog, SYRAX_HANG_RESTART=1 (off by default): while supervising, /ready is asked
+# every HANG_POLL_S; when the core's process is alive and /ready has not answered at all (a timeout: a 503 or any
+# other answer is an answer, and a refused connection is a core still starting or already going) for
+# HANG_MIN_POLLS polls in a row that cover at least HANG_MIN_S, and /health does not answer either, the core is
+# terminated, and the path that already handles a core that exited brings it back (the launcher shuts down and the
+# login service starts it again). It never acts while the known-good watch is still deciding about this start,
+# during a fallback, or when no service would restart SYRAX: then it only says what it sees.
+HANG_POLL_S = 30.0
+HANG_MIN_S = 180.0
+HANG_MIN_POLLS = 6
+HANG_PROBE_TIMEOUT_S = 5.0
+
+
+def hang_restart_enabled(environ: Optional[dict] = None) -> bool:
+    return (os.environ if environ is None else environ).get("SYRAX_HANG_RESTART", "0") == "1"
+
+
+def probe(path: str, timeout: float = HANG_PROBE_TIMEOUT_S) -> str:
+    """How the core's port takes one request: "answered" (any HTTP answer, a 503 too), "silent" (the connection was
+    taken and nothing came back in time) or "closed" (nothing listens: starting, or going down)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{BACKEND_PORT}{path}", timeout=timeout):
+            return "answered"
+    except urllib.error.HTTPError:
+        return "answered"
+    except (socket.timeout, TimeoutError):
+        return "silent"
+    except urllib.error.URLError as e:
+        return "silent" if isinstance(e.reason, (socket.timeout, TimeoutError)) else "closed"
+    except Exception:
+        return "closed"
+
+
+class HangWatch:
+    """The watchdog's memory between polls. `poll` is called every second of the supervise loop and asks the core at
+    most every HANG_POLL_S; it returns the reason once the core counts as hung, else None. Anything other than
+    silence (an answer, a closed port, a core that is not alive, a start still being judged) starts the count again."""
+
+    def __init__(self, ready: Callable[[], str] = lambda: probe("/ready"), health: Callable[[], str] = lambda: probe("/health", 3.0)):
+        self.ready, self.health = ready, health
+        self.next_at = 0.0
+        self.silent_since: Optional[float] = None
+        self.silent_polls = 0
+
+    def reset(self) -> None:
+        self.silent_since, self.silent_polls = None, 0
+
+    def poll(self, now: float, core_alive: bool, settled: bool) -> Optional[str]:
+        if not core_alive or not settled:
+            self.reset()
+            return None
+        if now < self.next_at:
+            return None
+        self.next_at = now + HANG_POLL_S
+        if self.ready() != "silent":
+            self.reset()
+            return None
+        self.silent_polls += 1
+        if self.silent_since is None:
+            self.silent_since = now
+        if self.silent_polls < HANG_MIN_POLLS or now - self.silent_since < HANG_MIN_S:
+            return None
+        if self.health() != "silent":  # it still answers something: slow or degraded, not hung
+            self.reset()
+            return None
+        return (f"the core's process is alive and /ready has not answered for {int(now - self.silent_since)} s "
+                f"({self.silent_polls} polls in a row), and /health does not answer either")
+
+
+def hang_action(why: Optional[str], enabled: bool, service: bool, in_fallback: bool) -> str:
+    """What the launcher does about a core that counts as hung: "none", "log" (say it and leave the core alone:
+    the watchdog is switched off, no service would start SYRAX again, or the known-good fallback is running and
+    is the last thing there is) or "terminate"."""
+    if not why:
+        return "none"
+    return "terminate" if enabled and service and not in_fallback else "log"
+
+
 def syrax_answers() -> bool:
     """True only when the process on the backend port is SYRAX: its /health says so.
     A busy port alone proves nothing (live 2026-10-10: another app took 3000)."""
@@ -995,6 +1075,7 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
         deadline_said = False
         ui_restarts: List[float] = []
         ui_given_up = False
+        hang = HangWatch() if hang_restart_enabled() else None  # opt-in: SYRAX_HANG_RESTART=1
         while not stopping:
             time.sleep(1)
             if not settled:
@@ -1031,6 +1112,16 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
                 if answered_at is None and not deadline_said and now - core_started >= CORE_BOOT_DEADLINE_S and comps[0].alive():
                     deadline_said = True
                     say(f"the core has not answered /health in {CORE_BOOT_DEADLINE_S} s; still waiting for it.")
+            if hang is not None:
+                hung = hang.poll(time.time(), comps[0].alive(), settled)
+                do = hang_action(hung, True, service, in_fallback)
+                if do == "terminate" and not stopping:
+                    say(f"hung core: {hung}; terminating it so that it is started again.")
+                    comps[0].stop()
+                    wait_core_gone(comps[0])
+                elif do == "log":
+                    say(f"hung core: {hung}; not restarting it ({'the known-good fallback is running' if in_fallback else 'no service would start it again'}).")
+                    hang.reset()
             action = supervise(comps[0].alive(), comps[1].alive(), ui_restarts, time.time(), ui_given_up)
             if action == "shutdown":
                 if not stopping:
