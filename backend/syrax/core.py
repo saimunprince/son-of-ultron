@@ -340,6 +340,8 @@ class Core:
             r.researcher = self.researcher
         k = tools.get_tool("know")
         if isinstance(k, KnowTool):
+            # audit 2026-12-24: `know` hides a quality case's rows from the owner; the case itself still reads its own
+            k.origin_provider = agent.task_origin
             k.journal = self.journal
         le = tools.get_tool("learn")
         if isinstance(le, LearnTool):

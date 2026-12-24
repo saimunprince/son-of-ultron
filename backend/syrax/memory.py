@@ -366,9 +366,10 @@ _SLOT_FORMS = (
     ("was born in", re.compile(r"(?P<s>.+?)\s+(?:was|were)\s+born\s+in\s+(?P<o>.+)", re.I), False),
     ("was born on", re.compile(r"(?P<s>.+?)\s+(?:was|were)\s+born\s+on\s+(?P<o>.+)", re.I), False),
     ("age", re.compile(r"(?P<s>.+?)\s+(?:is|are)\s+(?P<o>\d{1,3})\s+years?\s+old", re.I), False),
-    # Banglish: "ami Dhaka te thaki", "Prince thake Dhaka te"
-    ("lives in", re.compile(r"(?P<s>.+?)\s+thak\w*\s+(?P<o>.+?)\s*(?:\s(?:te|e))?", re.I), False),
-    ("lives in", re.compile(r"(?P<s>.+?)\s+(?P<o>\S+(?:\s\S+)?)\s+(?:te|e)\s+thak\w*", re.I), False),
+    # Banglish: "ami Dhaka te thaki", "Prince thake Dhaka te". The verb forms are spelled out: a bare "thak..."
+    # also matched the surname Thakur, and two sentences about a Thakur would have replaced each other.
+    ("lives in", re.compile(r"(?P<s>.+?)\s+(?:thaki|thake|thako|thaken|thakchi|thakche|thakchen)\s+(?P<o>.+?)\s*(?:\s(?:te|e))?", re.I), False),
+    ("lives in", re.compile(r"(?P<s>.+?)\s+(?P<o>\S+(?:\s\S+)?)\s+(?:te|e)\s+(?:thaki|thake|thako|thaken|thakchi|thakche|thakchen)", re.I), False),
 )
 _PREFERS_OVER = re.compile(r"(?P<s>.+?)\s+prefers?\s+(?P<a>.+?)\s+(?:over|to|rather than)\s+(?P<b>.+)", re.I)
 _SAID_WRAP = re.compile(r'the (?:owner|human|user) said:\s*"(?P<q>.+)"', re.I)  # autofacts keeps Banglish as the quote

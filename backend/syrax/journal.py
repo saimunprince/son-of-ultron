@@ -2328,12 +2328,13 @@ class Journal:
                 {"tasks_examined": len(old), "events_pruned": pruned, "checkpoint_contexts_trimmed": trimmed, "retain_days": retain_days},
             )
             cur.execute("INSERT INTO meta(key, value) VALUES ('last_maintenance', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(now),))
+        vectors = self.prune_knowledge_vectors()  # vectors of texts no fact holds any more (audit 2026-12-24)
         with self._lock:
             wal = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         after = self.path.stat().st_size if self.path.exists() else None
         return {
             "tasks_examined": len(old), "events_pruned": pruned, "checkpoint_contexts_trimmed": trimmed,
-            "wal_checkpoint": list(wal) if wal else None, "bytes_before": before, "bytes_after": after,
+            "vectors_pruned": vectors, "wal_checkpoint": list(wal) if wal else None, "bytes_before": before, "bytes_after": after,
         }
 
     def maintenance_due(self, every_s: float = 86400.0, now: Optional[float] = None) -> bool:

@@ -391,3 +391,11 @@ def test_an_observation_never_replaces_the_humans_word_about_the_same_slot(tmp_p
     m2.remember("The owner lives in Sylhet.", "observation")
     assert "was an observation, now a fact at 1.0" in m2.remember("The owner lives in Khulna.", said="remember that I live in Khulna")
     assert time.time() - m2.facts()[0]["created"] < 60
+
+
+def test_a_surname_is_not_the_verb_to_live():
+    from syrax import memory
+
+    assert memory._slot("Rabindranath Thakur wrote Gitanjali") is None
+    assert not memory.same_slot("Rabindranath Thakur wrote Gitanjali", "Rabindranath Thakur won the Nobel Prize")
+    assert memory.same_slot("Prince thake Dhaka te", "Prince thake Sylhet te")

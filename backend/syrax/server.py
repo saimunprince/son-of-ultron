@@ -889,7 +889,8 @@ class Session:
             query = str(msg.get("query") or "").strip()
             limit = _limit(msg.get("limit"), 50)
             rows = await asyncio.to_thread(
-                (lambda: journal.knowledge_search(query, limit)) if query else (lambda: journal.knowledge_recent(limit))
+                (lambda: journal.knowledge_search(query, limit, count_use=False)) if query  # looking is not using (audit 2026-12-24)
+                 else (lambda: journal.knowledge_recent(limit))
             )
             await self.send({"type": "knowledge_list", "query": query, "knowledge": rows})
         elif kind == "task_detail":
