@@ -227,6 +227,11 @@ def lane_router() -> BrainRouter:
     from syrax import privatename
 
     privatename.install(r)  # the lane's brains get the owner's names no more than the chat's do
+    # Audit 2026-12-24: the lane's prompt holds no memory today, but a text the chat marked private (a recalled
+    # fact a lane task was handed in its goal) must not reach a cloud brain through this second router either.
+    from syrax import privacy
+
+    privacy.install(r)
     return r
 
 

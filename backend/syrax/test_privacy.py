@@ -707,3 +707,25 @@ def test_the_rule_check_note_names_a_private_rule_only_to_the_local_brain(tmp_pa
     note = 'RULE CHECK: the human set the rule "' + hits[0] + '", and this request seems to go against it.'
     sent, counts = privacy.screen([{"role": "system", "content": note}])
     assert "diabetes" not in sent[0]["content"] and "RULE CHECK" in sent[0]["content"] and counts == {"a rule about health": 1}
+
+
+# ——— audit 2026-12-24, the two provider paths outside the chat's router ———
+def test_the_background_lane_s_router_is_screened_too():
+    from syrax import background
+
+    r = background.lane_router()
+    assert r._private_memory and r._private_name
+
+
+def test_facts_are_not_embedded_on_another_computer(monkeypatch):
+    from syrax import meaning
+
+    sent = []
+    monkeypatch.setattr(meaning.urllib.request, "urlopen", lambda *a, **k: sent.append(a) or (_ for _ in ()).throw(OSError("no network in a test")))
+    monkeypatch.delenv("SYRAX_OLLAMA_TRUSTED", raising=False)
+    monkeypatch.setenv("SYRAX_OLLAMA_URL", "http://192.168.1.20:11434/v1")
+    assert meaning._real_post(["the owner lives in Dhaka"]) is None and sent == []
+    monkeypatch.setenv("SYRAX_OLLAMA_URL", "http://127.0.0.1:11434/v1")
+    with pytest.raises(OSError):
+        meaning._real_post(["the owner lives in Dhaka"])
+    assert len(sent) == 1  # this computer is asked

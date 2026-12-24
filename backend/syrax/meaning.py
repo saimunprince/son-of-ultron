@@ -68,6 +68,14 @@ def _url() -> str:
 
 
 def _real_post(texts: List[str]) -> Optional[List[List[float]]]:
+    # Audit 2026-12-24: the texts are the owner's facts. "The local model only" held only while SYRAX_OLLAMA_URL
+    # named this machine; an Ollama elsewhere is not sent them unless the owner vouches for it
+    # (SYRAX_OLLAMA_TRUSTED=1, the same rule as autofacts and the privacy screen). None means "cannot be asked":
+    # retrieval falls back to words.
+    from syrax import privatename
+
+    if not privatename.on_this_computer(os.getenv("SYRAX_OLLAMA_URL", "http://127.0.0.1:11434/v1")):
+        return None
     req = urllib.request.Request(_url(), data=json.dumps({"model": MODEL, "input": texts}).encode("utf-8"),
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:  # the local model only
