@@ -897,7 +897,7 @@ class Core:
         except Exception as e:  # as the budget: the human's order always works
             logger.warning(f"complexity failed: {e}")
         await self._route(said or running.goal, running.task_id, release=running.kind == "autonomous" and _is_release(running.goal),
-                          simple=spend["level"] == "simple", work=work)
+                          simple=spend["level"] == "simple", work=work, budget=spend)
         router = get_router()
         from syrax import privatename
 
@@ -994,14 +994,31 @@ class Core:
         except Exception as e:  # a feature pack never stops SYRAX
             logger.warning(f"prebuilt skills not installed: {e}")
 
-    async def _route(self, text: str, task_id: str, release: bool = False, simple: bool = False, work: bool = False) -> None:
+    async def _route(self, text: str, task_id: str, release: bool = False, simple: bool = False, work: bool = False,
+                     budget: Optional[dict] = None, intent_record: Optional[dict] = None, local_only: bool = False,
+                     has_image: bool = False, escalate_to: Optional[str] = None) -> None:
         """Phase 7: try first the brain measured best at this kind of work.
-        M2: a release objective's task goes by the code benchmark instead."""
+        M2: a release objective's task goes by the code benchmark instead.
+        Audit 2026-12-24: every other task goes by what the request needs and what the brains are measured at
+        (routing.requirements, routing.choose, capability.profiles); `SYRAX_ADAPTIVE_ROUTING=0` restores the one
+        rule before it. `budget` is the task's budget (complexity.budget), `intent_record` its intent record when the
+        caller has read it already, `local_only` the privacy reading (privacy.py's, handed in: this method imports
+        none of it), `has_image` that an image is attached, `escalate_to` the brain of a second attempt
+        (escalation.plan)."""
         from syrax import routing
 
         router = get_router()
         try:
             order = [p for p in router.store.order if router.store.enabled(p)]
+            if escalate_to and not release:
+                # a second attempt goes to the brain escalation.decide named, whatever routing would say
+                ok, why = router.usable(escalate_to) if hasattr(router, "usable") else (True, "")
+                if ok and escalate_to in order:
+                    router.routed = escalate_to
+                    await self.journal.record("brain.routed", {"kind": routing.kind_of(text), "brain": escalate_to, "instead_of": order[0],
+                                                               "reason": "escalation: a second attempt", "rule": "escalation"}, task_id=task_id)
+                    return
+                logger.warning(f"the escalation brain {escalate_to} cannot take the call ({why}): routed as any task")
             if release:
                 kind = "code_change"
                 chosen = getattr(router.store, "self_change_brain", None)
@@ -1018,6 +1035,9 @@ class Core:
                                                                "reason": f"self_change_brain {chosen} unavailable ({why if ok else why}); fallback"}, task_id=task_id)
                     return
                 router.routed = await asyncio.to_thread(routing.preferred_for_code, self.journal, order)
+            elif routing.adaptive() and order:
+                await self._route_adaptive(router, order, text, task_id, simple, work, budget, intent_record, local_only, has_image)
+                return
             else:
                 kind = routing.kind_of(text)
                 router.routed = await asyncio.to_thread(routing.preferred, self.journal, kind, order)
@@ -1035,6 +1055,50 @@ class Core:
             return
         if router.routed:
             await self.journal.record("brain.routed", {"kind": kind, "brain": router.routed, "instead_of": order[0]}, task_id=task_id)
+
+    async def _route_adaptive(self, router, order: List[str], text: str, task_id: str, simple: bool, work: bool,
+                              budget: Optional[dict], intent_record: Optional[dict], local_only: bool, has_image: bool) -> None:
+        """The adaptive choice for one task that is not a release (audit 2026-12-24). Called inside `_route`'s guard:
+        anything raised here leaves the human's order in force. What the request needs and every number the choice
+        used are journaled inside `brain.routed`, the one event routing already wrote. A decision to keep the human's
+        order is journaled only when an intent record was read for the task (a human's request, understand.py on):
+        own work, and every task of the test suite, start with the events they always had."""
+        from syrax import capability, routing, understand
+
+        router.routed = None
+        kind = routing.kind_of(text)
+        task_kind = (self.journal.task(task_id) or {}).get("kind") or "conversation"
+        if intent_record is None and task_kind == "conversation" and understand.enabled():
+            # `_understand` journals the task's record a moment later, with the request before this one; routing
+            # needs only what these words say themselves (the effect, the level, whether to clarify)
+            intent_record = understand.read(redact.mask(text) or "", None, None)
+        needs = routing.requirements(intent_record, budget, kind, task_kind, text=text, local_only=local_only, has_image=has_image)
+        profiles = await asyncio.to_thread(capability.profiles, self.journal, router)
+        choice = routing.choose(order, needs, profiles["brains"], capability.state(router, order))
+        detail = {"rule": choice["rule"], "skill": choice["skill"], "needs": needs, "candidates": choice["candidates"],
+                  "excluded": choice["excluded"], "unmet": choice["unmet"]}
+        if choice["privacy_unmet"]:
+            # no brain on this computer can take it: the human's order stands, and the journal says the request left
+            # the computer although it asked not to (the memory-privacy wrapper still masks what it must)
+            detail["privacy_unmet"] = True
+        if choice["brain"]:
+            router.routed = choice["brain"]
+            await self.journal.record("brain.routed", {"kind": kind, "brain": choice["brain"], "instead_of": order[0], "reason": choice["why"],
+                                                       **detail}, task_id=task_id)
+            return
+        # the quota saver as before, among the brains the constraints left; never for a hard request, which keeps
+        # the owner's best brain (complexity.py journals the level and did nothing else with it)
+        if needs["level"] != "hard" and not choice["privacy_unmet"]:
+            saver = routing.quota_saver(task_kind, kind, choice["allowed"], router.usable, simple=simple, work=work)
+            if saver:
+                router.routed = saver
+                await self.journal.record("brain.routed", {"kind": kind, "brain": saver, "instead_of": order[0],
+                                                           "reason": f"quota saver ({task_kind})", **{**detail, "rule": "quota_saver"}}, task_id=task_id)
+                return
+        if intent_record is not None or choice["privacy_unmet"]:
+            await self.journal.record("brain.routed", {"kind": kind, "brain": choice["first"], "instead_of": order[0],
+                                                       "reason": "the owner's order" + (" (a hard request)" if needs["level"] == "hard" else ""),
+                                                       **detail}, task_id=task_id)
 
     async def wait(self) -> None:
         """Wait for the running task (if any) to finish. Never raises."""
