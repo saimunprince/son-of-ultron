@@ -686,12 +686,21 @@ interface Handlers {
   onLink: (s: LinkState) => void;
 }
 
+/** How often the client pings the backend. */
+export const PING_EVERY_MS = 25000;
+/** Audit 2026-12-24: the ping's answer was ignored, so a half-open socket (the backend frozen, or the machine back
+ * from sleep) stayed "online" for good. A link on which no frame of any kind arrives within this long after a ping
+ * is closed here, reported offline, and the usual backoff reconnects. Longer than one ping interval, so one late
+ * answer on a busy backend does not drop the link. */
+export const LIVENESS_TIMEOUT_MS = 45000;
+
 /** WebSocket link to the SYRAX backend with exponential-backoff reconnect. */
 export class SyraxClient {
   private ws: WebSocket | null = null;
   private retry = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private silence: ReturnType<typeof setTimeout> | null = null; // runs from a ping until the next frame arrives
   private stopped = false;
   // plain fields, not parameter properties: Node's type stripping runs this file in tests (F6)
   private url: string;
@@ -722,9 +731,15 @@ export class SyraxClient {
     ws.onopen = () => {
       this.retry = 0;
       this.handlers.onLink("online");
-      this.heartbeat = setInterval(() => this.send({ type: "ping" }), 25000);
+      this.heartbeat = setInterval(() => {
+        // the clock starts at the first unanswered ping; a later ping does not push it back
+        if (this.send({ type: "ping" }) && !this.silence) {
+          this.silence = setTimeout(() => this.dropSilent(ws), LIVENESS_TIMEOUT_MS);
+        }
+      }, PING_EVERY_MS);
     };
     ws.onmessage = (msg) => {
+      this.clearSilence(); // any frame (a pong, an event) proves the other side is alive
       try {
         this.handlers.onEvent(JSON.parse(msg.data as string) as ServerEvent);
       } catch {
@@ -752,6 +767,29 @@ export class SyraxClient {
   private clearHeartbeat() {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
+    this.clearSilence();
+  }
+
+  private clearSilence() {
+    if (this.silence) clearTimeout(this.silence);
+    this.silence = null;
+  }
+
+  /** The socket said nothing for LIVENESS_TIMEOUT_MS after a ping. A half-open socket's own close event can take
+   * minutes (the closing handshake is never answered), so it is detached first, as in close(), and the link is
+   * reported down and reconnected from here. */
+  private dropSilent(ws: WebSocket) {
+    this.silence = null;
+    if (this.ws !== ws) return;
+    this.clearHeartbeat();
+    this.ws = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    ws.close();
+    this.handlers.onLink("offline");
+    this.scheduleReconnect();
   }
 
   send(msg: ClientMessage): boolean {
