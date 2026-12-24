@@ -43,6 +43,54 @@ def never_ran(result: str) -> bool:
     return bool(NEVER_RAN.search(str(result or "")))
 
 
+# Audit 2026-12-24 (recovery). Two ways the browser's state is lost under a running task, and nothing said so:
+# Chrome died (a crash, the human closed its window) and the next call's `ensure_browser` started a new one, on
+# about:blank, while the agent went on as if its page were still open; or Chrome's debug port still answered and the
+# page itself was gone (the tab closed or its renderer crashed), so every call failed the same way. Both now end in
+# one note on the call's result (`after_call`): the page state is lost, open the page again. Nothing is replayed
+# here: a call that may have submitted a form is never run a second time by SYRAX. The one automatic retry stays the
+# old one (`never_ran`: the daemon never reached the browser, so the call's code did not run at all). A navigation
+# that never finishes is ended by the agent's bound on an MCP call (agent.MCP_TOOL_TIMEOUT_S).
+PAGE_GONE = re.compile(r"(?i)target (?:page, context or browser has been )?closed|target crashed|page crashed|page has been closed|"
+                       r"no such target|no target with given id|session closed|inspected target navigated or closed|aw, snap")
+RESTARTED = "Chrome had stopped and was started again before this call"
+PAGE_LOST = "the page this call worked on is gone (its tab was closed or it crashed)"
+LOST_NOTE = ("\n[SYRAX browser] {why}: every page and tab that was open is lost, and what the page showed before is no "
+             "longer there. Open the page again before reading it or acting on it; never assume the old tab.")
+_was_up = False  # the browser was seen running by this process: a start after that is a restart, and its pages are gone
+_lost: Optional[str] = None  # why the page state was lost, until a call's result has said it (take_lost)
+
+
+def page_gone(result: str) -> bool:
+    return bool(PAGE_GONE.search(str(result or "")))
+
+
+def take_lost() -> Optional[str]:
+    """Why the page state was lost since this was last asked, once."""
+    global _lost
+    why, _lost = _lost, None
+    return why
+
+
+async def _new_tab() -> bool:
+    """Open a blank tab through the debug port, so the next call has a page to work on."""
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as http:
+            r = await http.put(f"{CDP_URL}/json/new?about:blank")
+            return r.status_code == 200
+    except Exception:
+        return False
+
+
+async def after_call(result: str) -> str:
+    """The result of a browser call, with the note when the page state was lost before it (a restart) or under it
+    (the page is gone while the port still answers; a blank tab is opened then, so the next call can navigate)."""
+    why = take_lost()
+    if why is None and MANAGED and page_gone(result):
+        why = PAGE_LOST + ("; a new blank tab was opened" if await _alive() and await _new_tab() else "")
+    return result if why is None else str(result) + LOST_NOTE.format(why=why)
+
+
 def user_configured(env: Optional[dict] = None) -> bool:
     """True when the human pointed Browser Use somewhere else. SYRAX's own CDP
     URL does not count: SYRAX sets it below, and every process SYRAX starts
@@ -153,14 +201,16 @@ async def _alive() -> bool:
 
 async def ensure_browser() -> Optional[str]:
     """Make sure the SYRAX browser is up. Returns an error message or None."""
-    global _proc
+    global _proc, _was_up, _lost
     if not MANAGED:
         return None
     async with _lock:
         if await _alive():
             if _proc is None and _adopted is None:
                 _adopt()
+            _was_up = True
             return None
+        died = _was_up  # it ran before and does not answer now: what follows is a restart, once, with every page gone
         chrome = find_chrome()
         if not chrome:
             return (
@@ -190,6 +240,10 @@ async def ensure_browser() -> Optional[str]:
             pass
         for _ in range(60):
             if await _alive():
+                _was_up = True
+                if died:
+                    logger.warning("the SYRAX browser had stopped and was started again: its pages are lost")
+                    _lost = RESTARTED
                 return None
             if _proc.poll() is not None:
                 return f"SYRAX browser exited right away (code {_proc.returncode})."

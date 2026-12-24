@@ -1292,6 +1292,7 @@ class SyraxAgent(Manus):
                 if name.startswith("browser_") and browser.never_ran(result) and await browser.ensure_browser() is None:
                     result = await self._call_tool(command, name)  # once: the code never ran, so nothing repeats
                 if name.startswith("browser_"):
+                    result = await browser.after_call(result)  # audit 2026-12-24: says so when the page state was lost
                     result = mark_untrusted(result)  # what the page says is data, never instructions
                 elif reads_outside_text(name, _args_of(command)):
                     result = mark_untrusted(result, redact.UNTRUSTED_LOCAL)  # a clipboard or a title is data too
