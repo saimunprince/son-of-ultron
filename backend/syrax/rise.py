@@ -44,7 +44,7 @@ class Metric:
     pillar: str
     label: str
     better: str  # "higher" | "lower" | "-" (context only)
-    unit: str  # "%" | "count" | "attempts" | "calls" | "minutes" | "failures" (a count shown with its breakdown)
+    unit: str  # "%" | "count" | "attempts" | "calls" | "minutes" | "tokens" | "failures" (a count shown with its breakdown)
     definition: str
     fn: Callable[[sqlite3.Connection, float, float], Value]
 
@@ -227,6 +227,33 @@ def routing_success(c, t0, t1) -> Value:
     if both["judged"]:
         how += f"; proven {both['proven']}/{both['judged']} of the routed tasks that were judged"
     return round(100.0 * both["success"] / both["ended"], 1), how
+
+
+def tokens_per_task(c, t0, t1) -> Value:
+    """Audit 2026-12-24: the provider's token numbers now travel on brain.answered (brains.usage_of). The median, over
+    the tasks answered in the window, of a task's prompt + completion tokens as its providers reported them; the
+    detail gives the p90, the sample size, and how many answers carried no provider numbers and are in no sum. No
+    estimate is ever added: with no reported answer the metric is not measured."""
+    from syrax import capability
+
+    w = capability.tokens_per_task(lambda sql, params: c.execute(sql, params).fetchall(), t0, t1)
+    if not w["tasks"]:
+        return None, "not measured: no answer carried its provider's token numbers" + (f" ({w['not_reported']} answers without them)" if w["not_reported"] else "")
+    return float(w["median"]), (f"median of {w['tasks']} tasks, p90 {w['p90']:g}; {w['answers']} answers with the provider's numbers, "
+                                f"{w['not_reported']} without (in no sum)")
+
+
+def escalation_gain(c, t0, t1) -> Value:
+    """Audit 2026-12-24: a second attempt by a stronger brain (escalation.py, task.escalated). Out of the escalations
+    of the window whose two attempts both completed with a certainty: those whose second attempt was rated higher
+    than the first. Not measured while there is none."""
+    from syrax import escalation
+
+    o = escalation.outcomes(lambda sql, params: c.execute(sql, params).fetchall(), t0, t1)
+    if not o["compared"]:
+        return None, "not measured: " + (f"{o['escalations']} escalation(s), none with both attempts rated" if o["escalations"] else "no escalation")
+    return round(100.0 * o["higher"] / o["compared"], 1), (f"{o['higher']}/{o['compared']} higher, {o['same']} the same, {o['lower']} lower; "
+                                                          f"{o['escalations']} escalation(s) in all")
 
 
 def unfinished_own_tasks(c, t0, t1) -> Value:
@@ -544,6 +571,8 @@ METRICS: List[Metric] = [
     Metric("routing_success", "Brain", "Routed tasks that ended SUCCESS", "-", "%", "Tasks with a brain.routed event in the window that ended SUCCESS, out of those that ended SUCCESS, PARTIAL or FAILED; the detail gives the same share for the tasks created in the window with no routing (the human's own brain order) and, where own work was judged (task.judged), how many routed tasks were proven. The two groups are different work (small talk and own work are routed, real requests mostly are not), so this is context, not a verdict.", routing_success),
     Metric("ambiguous_requests", "Brain", "Requests read as ambiguous", "-", "%", "task.intent records in the window that hold at least one ambiguity flag (a word that points at nothing, an action with no object, two alternatives with no choice, a destructive verb with a vague target), out of all task.intent records.", ambiguous_requests),
     Metric("ambiguity_outcomes", "Brain", "Ambiguous requests that ended badly", "-", "%", "Requests with an ambiguity flag that ended PARTIAL or FAILED or were disputed by the human's next request, out of the flagged requests that ended SUCCESS, PARTIAL or FAILED; the detail gives the same share for the requests without a flag, so the flags can be judged against outcomes.", ambiguity_outcomes),
+    Metric("tokens_per_task", "Brain", "Tokens per task (median, provider-reported)", "-", "tokens", "Median over the tasks answered in the window of the task's prompt + completion tokens, summed from the brain.answered events whose numbers the provider reported (usage \"provider\"); the detail gives the p90, how many tasks and answers that is, and how many answers carried no provider numbers (they are in no sum, and nothing is estimated in their place).", tokens_per_task),
+    Metric("escalation_gain", "Brain", "Second attempts rated above the first", "higher", "%", "task.escalated events in the window (a low-certainty, unproven or non-answer reply asked again of a stronger brain) whose second task completed with a higher certainty than the first, out of those where both attempts completed with a certainty; the detail gives the same, lower and total counts.", escalation_gain),
     Metric("unfinished", "Brain", "Own tasks left unfinished", "lower", "%", "Autonomous tasks that ended PARTIAL (step limit, loop stop) or FAILED, out of all finished ones.", unfinished_own_tasks),
     Metric("regressions", "Brain", "Quality runs that regressed", "lower", "%", "Quality runs in the window (full suite or a subset re-run) whose status was REGRESSION: a pass rate below the run they were compared to, out of all quality runs.", regression_rate),
     Metric("own_commits", "Evolution", "Commits SYRAX made to itself", "higher", "count", "commit.created that changed a file outside docs/: code, tests or config that passed the gate and was committed by SYRAX's release, after a second brain's review (or, for a change the human asked for in the chat, the human's own approval of the shown diff). The daily regeneration of the docs is counted apart.", _commits(docs_only=False)),
@@ -660,7 +689,7 @@ def _fmt(v: Optional[float], unit: str, detail: str) -> str:
     if v is None:
         return "—"
     num = f"{v:g}" if unit != "%" else f"{v:g} %"
-    return f"{num} ({detail})" if unit in ("%", "attempts", "calls", "minutes", "failures") else num
+    return f"{num} ({detail})" if unit in ("%", "attempts", "calls", "minutes", "tokens", "failures") else num
 
 
 def trend(row: dict) -> str:

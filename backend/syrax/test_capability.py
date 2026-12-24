@@ -194,3 +194,16 @@ def test_the_plain_text_says_declared_measured_and_not_measured(router, tmp_path
     assert "2/10 USD per million tokens in/out (the owner's figure)" in text
     assert "here (declared: tier local, on this computer" in text and "latency not measured (n=0)" in text
     assert "cost per answer not known" in text
+
+
+def test_the_self_model_shows_the_profiles_beside_the_scorecard(router, tmp_path, monkeypatch):
+    from syrax.selfmodel import SelfModel
+
+    monkeypatch.setattr(brains, "_router", router)  # the self-model asks the process's router, as self_inspect does
+    j = Journal(tmp_path / "j.db")
+    j.add_quality_run_sync([case(j, "fix_bug", "alpha", i < 4) for i in range(6)], 66.7, "PASS", brain="alpha")
+    section = SelfModel(j).snapshot("brains")["brains"]
+    assert {"scorecard", "summary", "by_kind", "profiles", "profiles_summary"} <= set(section)
+    assert section["profiles"]["brains"]["alpha"]["measured"]["skills"]["coding"]["n"] == 6
+    assert section["profiles"]["brains"]["alpha"]["declared"]["source"] == "configuration"
+    assert "coding 67% (n=6)" in section["profiles_summary"]

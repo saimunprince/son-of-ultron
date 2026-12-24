@@ -567,7 +567,15 @@ class SelfModel:
             from syrax import routing
 
             card = scorecard.compute(self.journal)
-            return {"brains": {"scorecard": card, "summary": scorecard.render(card), "by_kind": routing.table(self.journal)}}
+            out = {"scorecard": card, "summary": scorecard.render(card), "by_kind": routing.table(self.journal)}
+            try:  # audit 2026-12-24: the measured profile of each brain (capability.py), declared and measured kept apart
+                from syrax import capability
+
+                profiles = capability.profiles(self.journal)
+                out["profiles"], out["profiles_summary"] = profiles, capability.render(profiles)
+            except Exception as e:  # the scorecard above stands on its own
+                out["profiles_error"] = str(e)[:200]
+            return {"brains": out}
         identity = self.identity()
         behavior = self.behavior()
         caps = self.capabilities()
