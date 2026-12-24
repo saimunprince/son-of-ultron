@@ -243,6 +243,25 @@ def tokens_per_task(c, t0, t1) -> Value:
                                 f"{w['not_reported']} without (in no sum)")
 
 
+def verified_completions(c, t0, t1) -> Value:
+    """Audit 2026-12-24: a conversation task that ended SUCCESS now carries a verdict (outcome.py: what the request's
+    own words asked, judged against the task's journaled events). Out of the judged ones of the window: those whose
+    every criterion was met. The detail gives the others apart, because they mean different things: `no_criteria`
+    (the words state nothing code can check: small talk, a plain question), `partly` (nothing unmet, something not
+    checked), and how many ended SUCCESS with no verdict at all (ended before the change, or the switch was off)."""
+    rows = c.execute(
+        "SELECT json_extract(e.payload,'$.verdict') AS v, COUNT(*) AS n FROM events e JOIN tasks t ON t.task_id=e.task_id "
+        "WHERE e.type='task.completed' AND t.kind='conversation' AND json_extract(e.payload,'$.status')='SUCCESS' "
+        "AND e.ts>=? AND e.ts<? GROUP BY v", (t0, t1)).fetchall()
+    by = {r[0]: int(r[1]) for r in rows}
+    unjudged = by.pop(None, 0)
+    judged = sum(by.values())
+    if not judged:
+        return None, "not measured: no conversation task ended SUCCESS with a verdict" + (f" ({unjudged} without one)" if unjudged else "")
+    detail = f"{by.get('verified', 0)}/{judged} judged; no criteria {by.get('no_criteria', 0)}, partly {by.get('partly', 0)}"
+    return round(100.0 * by.get("verified", 0) / judged, 1), detail + (f"; {unjudged} without a verdict" if unjudged else "")
+
+
 def escalation_gain(c, t0, t1) -> Value:
     """Audit 2026-12-24: a second attempt by a stronger brain (escalation.py, task.escalated). Out of the escalations
     of the window whose two attempts both completed with a certainty: those whose second attempt was rated higher
@@ -573,6 +592,7 @@ METRICS: List[Metric] = [
     Metric("ambiguity_outcomes", "Brain", "Ambiguous requests that ended badly", "-", "%", "Requests with an ambiguity flag that ended PARTIAL or FAILED or were disputed by the human's next request, out of the flagged requests that ended SUCCESS, PARTIAL or FAILED; the detail gives the same share for the requests without a flag, so the flags can be judged against outcomes.", ambiguity_outcomes),
     Metric("tokens_per_task", "Brain", "Tokens per task (median, provider-reported)", "-", "tokens", "Median over the tasks answered in the window of the task's prompt + completion tokens, summed from the brain.answered events whose numbers the provider reported (usage \"provider\"); the detail gives the p90, how many tasks and answers that is, and how many answers carried no provider numbers (they are in no sum, and nothing is estimated in their place).", tokens_per_task),
     Metric("escalation_gain", "Brain", "Second attempts rated above the first", "higher", "%", "task.escalated events in the window (a low-certainty, unproven or non-answer reply asked again of a stronger brain) whose second task completed with a higher certainty than the first, out of those where both attempts completed with a certainty; the detail gives the same, lower and total counts.", escalation_gain),
+    Metric("verified_completions", "Brain", "Finished requests whose stated criteria were all met", "higher", "%", "Conversation tasks of the window that ended SUCCESS with the verdict `verified` (outcome.py: every criterion the request's own words state was met, by the task's journaled events), out of those that ended SUCCESS with any verdict; the detail counts `no_criteria` (nothing in the words that code can check) and `partly` apart, and the tasks with no verdict.", verified_completions),
     Metric("unfinished", "Brain", "Own tasks left unfinished", "lower", "%", "Autonomous tasks that ended PARTIAL (step limit, loop stop) or FAILED, out of all finished ones.", unfinished_own_tasks),
     Metric("regressions", "Brain", "Quality runs that regressed", "lower", "%", "Quality runs in the window (full suite or a subset re-run) whose status was REGRESSION: a pass rate below the run they were compared to, out of all quality runs.", regression_rate),
     Metric("own_commits", "Evolution", "Commits SYRAX made to itself", "higher", "count", "commit.created that changed a file outside docs/: code, tests or config that passed the gate and was committed by SYRAX's release, after a second brain's review (or, for a change the human asked for in the chat, the human's own approval of the shown diff). The daily regeneration of the docs is counted apart.", _commits(docs_only=False)),

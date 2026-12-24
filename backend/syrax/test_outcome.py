@@ -306,3 +306,28 @@ def test_the_switch(monkeypatch):
     assert outcome.enabled() is False  # conftest: the suite's tasks journal no verdict; the tests that want it switch it on
     monkeypatch.setenv("SYRAX_OUTCOME", "1")
     assert outcome.enabled() is True
+
+
+def test_the_ledger_gives_the_share_of_finished_requests_whose_criteria_were_all_met(tmp_path):
+    """Audit 2026-12-24: rise.verified_completions reads the verdict on task.completed; tasks without one are counted
+    apart and are in no share."""
+    import time
+
+    from syrax import rise
+    from syrax.journal import Journal
+
+    j = Journal(tmp_path / "j.db")
+
+    def ledger():
+        return {m["id"]: m["last"] for m in rise.measure(tmp_path / "j.db", now=time.time() + 5)["metrics"]}["verified_completions"]
+
+    assert ledger() == {"value": None, "detail": "not measured: no conversation task ended SUCCESS with a verdict"}
+    for kind, status, verdict in (("conversation", "SUCCESS", "verified"), ("conversation", "SUCCESS", "verified"),
+                                  ("conversation", "SUCCESS", "no_criteria"), ("conversation", "SUCCESS", "partly"),
+                                  ("conversation", "SUCCESS", None),  # ended before the change
+                                  ("conversation", "PARTIAL", "unmet"),  # not a SUCCESS: in no count
+                                  ("eval", "SUCCESS", "verified")):  # SYRAX's own work: in no count
+        t = j.start_task_sync("x", kind=kind)
+        j.record_sync("final", {"text": "done"}, task_id=t)  # the journal takes no completion without a result
+        j.record_sync("task.completed", {"status": status, **({"verdict": verdict} if verdict else {})}, task_id=t)
+    assert ledger() == {"value": 50.0, "detail": "2/4 judged; no criteria 1, partly 1; 1 without a verdict"}
