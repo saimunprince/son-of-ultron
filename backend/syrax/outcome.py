@@ -302,6 +302,10 @@ def _judge(criterion: dict, done: List[dict], events: List[dict], final: str, st
             return result("met", "a reading call came after the last change", [pool[state["last_act"]], pool[state["by"]]])
         if state["state"] == "tested":
             return result("met", "the change's own tests passed in the same call", [pool[state["last_act"]]], "its tests passed")
+        if state["state"] == "self_read":
+            return result("met", "the code that made the change read the same file back", [pool[state["last_act"]]], "read back in the same code")
+        if state["state"] == "maybe_read":
+            return result("unknown", "the code read something after its write, and whether it was what it wrote cannot be decided", [pool[state["last_act"]]])
         if state["state"] == "not_read_back":
             return result("unverified", "the change was made and nothing read it back", [pool[state["last_act"]]])
         return result("unknown", "no call of this task changed anything; that the request needed a change is an assumption")
@@ -314,16 +318,18 @@ def _judge(criterion: dict, done: List[dict], events: List[dict], final: str, st
 def _file_changed(result: Callable[..., dict], path: str, done: List[dict], started: Optional[float],
                   on_disk: Callable[[str], Optional[dict]]) -> dict:
     """A named file to write: a successful change-making call names it AND something checked it afterwards (a later
-    successful reading call that names it, the call's own tests, or the file as it is on disk now)."""
+    successful reading call that names it, the call's own tests, or the same code reading the file after its write).
+    The disk is asked too: a file a call wrote that is not there is unmet; one that is there is a fact, not a check."""
     named = [(i, c) for i, c in enumerate(done) if c["phase"] == "act" and _touches(c, path)]
     wrote = [(i, c) for i, c in named if c["ok"]]
     disk = on_disk(path)
     fresh = bool(disk and disk["exists"] and disk["size"] > 0 and (started is None or disk["mtime"] >= started - 1))
+    on_disk_fact = f"on disk: {disk['size']} bytes" if fresh else None
     if not wrote:
         if named:
             return result("unmet", f"the call that writes {path} failed", [named[-1][1]])
         if fresh:
-            return result("unverified", f"{path} changed on disk during the task, and no journaled call names it", fact=f"on disk: {disk['size']} bytes")
+            return result("unverified", f"{path} changed on disk during the task, and no journaled call names it", fact=on_disk_fact)
         return result("unmet", f"{path} was never written")
     at, call = wrote[-1]
     later = [c for c in done[at + 1:] if c["ok"] and c["phase"] in ("observe", "verify") and _touches(c, path)]
@@ -333,9 +339,17 @@ def _file_changed(result: Callable[..., dict], path: str, done: List[dict], star
         return result("met", f"{path} was written and its tests passed in the same call", [call], "its tests passed")
     if disk is not None and not disk["exists"]:
         return result("unmet", f"a call wrote {path}, and it is not on disk", [call], "not on disk")
-    if fresh:
-        return result("met", f"{path} was written and is on disk, changed during the task", [call], f"on disk: {disk['size']} bytes")
-    return result("unverified", f"{path} was written and never read back", [call])
+    if call["name"] == "python_execute":
+        # quality run #70: code wrote the file and nothing looked at it. Code that reads the same file after its
+        # write has looked; code that reads something after it, by a variable, cannot be decided: unknown, never met
+        same = certainty.self_read(str(call["args"].get("code") or ""), _slashes(path).rsplit("/", 1)[-1])
+        if same == "yes":
+            return result("met", f"{path} was written and read back by the same code", [call], "read back in the same code")
+        if same == "maybe":
+            return result("unknown", f"the code that wrote {path} read something afterwards, and whether it was this file cannot be decided", [call])
+    # The file being on disk says it exists, not that it holds what was asked: it is a fact beside the result, and
+    # never turns a write nobody read into a verified one
+    return result("unverified", f"{path} was written and never read back", [call], on_disk_fact)
 
 
 def _send(result: Callable[..., dict], events: List[dict]) -> dict:

@@ -33,6 +33,31 @@ LINE_MAX = 160  # the notice under an answer is one line a human reads at a glan
 FORM_ONLY = frozenset({"final_form", "final_limit", "final_language"})
 
 
+# Quality run #70 (audit 2026-12-24): code that writes a file and then reads the same file back in the same call
+# has checked its own change, and code that only writes has not. What is read after the last write: a read call
+# (`.read(`, `json.load(`, `read_csv(`) that names the file written is a read-back ("yes"); a read call that names
+# no file (the path is in a variable) cannot be decided ("maybe"); no read call is none (None).
+_CODE_READS = re.compile(r"\.read(?:_text|_bytes|line|lines)?\(|\b(?:json|pickle|yaml|toml)\.(?:load|safe_load)\(|\bread_(?:csv|json|excel|parquet)\(|\bcsv\.(?:reader|DictReader)\(")
+_FILE_NAME = re.compile(r"['\"]([^'\"\n]*?[\w-]+\.[A-Za-z]\w{0,5})['\"]")
+
+
+def self_read(code: str, name: Optional[str] = None) -> Optional[str]:
+    """Whether python code reads back the file it wrote, after writing it: "yes", "maybe" or None (see above).
+    `name` is the file to look for; without it, any file name the code spells out before its last write."""
+    from syrax.claims import WRITES
+    from syrax.phases import CODE_WRITES
+
+    text = str(code or "")
+    ends = [m.end() for rx in (CODE_WRITES, WRITES) for m in rx.finditer(text)]
+    if not ends:
+        return None
+    tail = text[max(ends):]
+    if not _CODE_READS.search(tail):
+        return None
+    names = [name] if name else [n.replace("\\", "/").rsplit("/", 1)[-1] for n in _FILE_NAME.findall(text[:max(ends)])]
+    return "yes" if any(n and n in tail for n in names) else "maybe"
+
+
 def _phase(name: str, args: Dict[str, Any]) -> str:
     try:
         from syrax.phases import phase_of_tool
@@ -68,6 +93,8 @@ def calls(events: List[dict]) -> List[dict]:
             c["ok"] = kind == "tool.completed"
             c["out"] = str(p.get("output") or "")
             c["tested"] = c["ok"] and bool(TESTED.search(c["out"]))
+            if c["ok"] and name == "python_execute" and c["phase"] == "act":
+                c["self_read"] = self_read(str(c["args"].get("code") or ""))
             c["event"], c["seq"] = e.get("id", c["event"]), e.get("seq", c["seq"])
     return out
 
@@ -76,7 +103,9 @@ def readback(done: List[dict]) -> Dict[str, Any]:
     """Whether what the calls changed was checked afterwards: {"state", "failed", "last_act", "by"}. `state` is
     "failed" (a failed call was never redone successfully; `failed` lists their indexes), "none" (no call succeeded),
     "read_only" (nothing was changed), "read_back" (a successful reading or checking call came after the last change;
-    `by` is its index), "tested" (the last change's own tests passed in the same call) or "not_read_back"."""
+    `by` is its index), "tested" (the last change's own tests passed in the same call), "self_read" (the code that
+    wrote a file read the same file back afterwards), "maybe_read" (it read something afterwards, and whether that was
+    the file cannot be decided) or "not_read_back"."""
     failed = [i for i, c in enumerate(done) if c["ok"] is False
               and not any(d["name"] == c["name"] and d["ok"] for d in done[i + 1:])]
     if failed:
@@ -90,7 +119,11 @@ def readback(done: List[dict]) -> Dict[str, Any]:
     by = next((i for i in range(last + 1, len(done)) if done[i]["ok"] and done[i]["phase"] in ("observe", "verify")), None)
     if by is not None:
         return {"state": "read_back", "failed": [], "last_act": last, "by": by}
-    return {"state": "tested" if done[last].get("tested") else "not_read_back", "failed": [], "last_act": last, "by": None}
+    if done[last].get("tested"):
+        return {"state": "tested", "failed": [], "last_act": last, "by": None}
+    if done[last].get("self_read"):  # the same code read after it wrote: "self_read" when it names the file, else undecided
+        return {"state": "self_read" if done[last]["self_read"] == "yes" else "maybe_read", "failed": [], "last_act": last, "by": None}
+    return {"state": "not_read_back", "failed": [], "last_act": last, "by": None}
 
 
 def _base(done: List[dict]) -> Dict[str, str]:
@@ -106,6 +139,8 @@ def _base(done: List[dict]) -> Dict[str, str]:
         return {"level": "high", "why": "the change was read back after it was made"}
     if state["state"] == "tested":
         return {"level": "high", "why": "the change's own tests passed right after it"}
+    if state["state"] == "self_read":
+        return {"level": "high", "why": "the code that made the change read it back"}
     return {"level": "medium", "why": "the change was made but not read back afterwards"}
 
 

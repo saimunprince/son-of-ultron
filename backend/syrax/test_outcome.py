@@ -74,7 +74,7 @@ TABLE = [
     # a file to write
     ("write the summary to /w/out.md", "file_changed", [CREATE + (True,), VIEW + (True,)], "Done.", None, "met", "written and read back"),
     ("write the summary to /w/out.md", "file_changed", [CREATE + (True,)], "Done.", None, "unverified", "never read back"),
-    ("write the summary to /w/out.md", "file_changed", [CREATE + (True,)], "Done.", {"exists": True, "size": 12, "mtime": 1003.0}, "met", "on disk: 12 bytes"),
+    ("write the summary to /w/out.md", "file_changed", [CREATE + (True,)], "Done.", {"exists": True, "size": 12, "mtime": 1003.0}, "unverified", "on disk: 12 bytes"),
     ("write the summary to /w/out.md", "file_changed", [CREATE + (True,)], "Done.", ABSENT, "unmet", "not on disk"),
     ("write the summary to /w/out.md", "file_changed", [CREATE + (True,)], "Done.", {"exists": True, "size": 12, "mtime": 10.0}, "unverified", "never read back"),
     ("write the summary to /w/out.md", "file_changed", [VIEW + (True,)], "Done.", ABSENT, "unmet", "never written"),
@@ -84,6 +84,20 @@ TABLE = [
      "Done.", None, "met", "written and read back"),
     ("write the summary to /w/out.md", "file_changed", [py("print(1)") + (True,)], "Done.", {"exists": True, "size": 3, "mtime": 1001.0}, "unverified", "no journaled call names it"),
     ("/w/out.md e hello likho", "file_changed", [VIEW + (True,), CREATE + (True,)], "Likha hoyeche.", None, "unverified", "never read back"),
+    # quality run #70: code wrote the file the request names, and no later call read or printed it
+    ("write the report to /w/report.json", "file_changed", [py("import json, os\nf = open(os.path.join(base, 'report.json'), 'w')\njson.dump(d, f)") + (True,)],
+     "Done.", {"exists": True, "size": 80, "mtime": 1003.0}, "unverified", "never read back"),
+    ("write the report to /w/report.json", "file_changed", [py("print(1)") + (True,), py("json.dump(d, open(os.path.join(base, 'report.json'), 'w'))") + (True,)],
+     "Done.", None, "unverified", "never read back"),
+    ("write the report to /w/report.json", "file_changed",
+     [py("p = os.path.join(base, 'report.json')\nwith open(p, 'w') as f:\n    json.dump(d, f)\nprint(open(os.path.join(base, 'report.json')).read())") + (True,)],
+     "Done.", None, "met", "read back in the same code"),
+    ("write the report to /w/report.json", "file_changed", [py("p = os.path.join(base, 'report.json')\nwith open(p, 'w') as f:\n    json.dump(d, f)\nprint(open(p).read())") + (True,)],
+     "Done.", None, "unknown", "cannot be decided"),
+    ("write the report to /w/report.json", "file_changed", [py("print(open('/w/report.json').read())\nopen('/w/report.json', 'w').write('x')") + (True,)],
+     "Done.", None, "unverified", "never read back"),  # read first, written after: no read-back
+    ("write the report to /w/report.json", "file_changed", [py("open(os.path.join(base, 'report.json'), 'w').write('x')") + (True,), py("print(open('/w/report.json').read())") + (True,)],
+     "Done.", None, "met", "written and read back"),
     # a file to read
     (f"summarize {HERE} in one line", "file_read", [VIEW_HERE + (True,)], "It says x.", None, "met", "was read"),
     (f"summarize {HERE} in one line", "file_read", [VIEW_HERE + (False,)], "It says x.", None, "unmet", "failed"),
@@ -251,12 +265,41 @@ def test_the_disk_is_asked_for_an_entry_never_for_contents(tmp_path):
     state = outcome.disk_state(str(f))
     assert state["exists"] and state["size"] == 5 and state["mtime"] > 0 and set(state) == {"exists", "size", "mtime"}
     assert outcome.disk_state("\0bad") is None
-    # the default check through assess: a file written during the task and still there is met by the disk alone
+    # the default check through assess: the disk says the file is there, which is a fact and not a read-back
     evs = events(("str_replace_editor", {"command": "create", "path": str(f), "file_text": "hello"}, True))
     for e in evs:
         e["ts"] = state["mtime"] - 5
     v = outcome.assess(understand.read(f"write the summary to {f}", None, TOOLS), evs, "Done.")
-    assert v["criteria"][0]["result"] == "met" and v["criteria"][0]["evidence"]["fact"] == "on disk: 5 bytes"
+    assert v["criteria"][0]["result"] == "unverified" and v["criteria"][0]["evidence"]["fact"] == "on disk: 5 bytes"
+    f.unlink()
+    assert outcome.assess(understand.read(f"write the summary to {f}", None, TOOLS), evs, "Done.")["criteria"][0]["result"] == "unmet"
+
+
+def test_quality_run_70_a_python_write_is_not_a_reading():
+    """deep2_data_pipeline: python_execute wrote report.json and nothing read it back; the certainty said "high, read
+    from 2 successful tool reading(s)" because the write was classed as a reading."""
+    from syrax import phases
+
+    write = "import json, os\nf = open(os.path.join(base, 'report.json'), 'w')\njson.dump(rows, f)\nf.close()"
+    for code in (write, "json.dump(d, fh)", "df.to_csv(p)", "open(p, mode='a')", "open(os.path.join(a, b), 'wb')", "open(p, 'w+')",
+                 "open(p, 'x')", "Path(p).write_text('x')", "Path(p).write_bytes(b'x')", "df.to_json(p)", "shutil.copy(a, b)", "shutil.move(a, b)"):
+        assert phases.phase_of_tool("python_execute", {"code": code}) == "act", code
+    for code in ("print(open(p).read())", "x = open(os.path.join(a, 'r.txt'))", "print(json.dumps(d))", "open(p, 'r').read()", "print(1 + 1)",
+                 "data = json.load(open(os.path.join(base, 'in.json'), 'rb'))"):
+        assert phases.phase_of_tool("python_execute", {"code": code}) == "observe", code
+    evs = events(py("print(open('/w/in.csv').read())") + (True,), py(write) + (True,))
+    assert certainty.assess(evs) == {"level": "medium", "why": "the change was made but not read back afterwards"}
+    judged, v = judge("build the report and write it to /w/report.json", evs, "Done.", {"exists": True, "size": 80, "mtime": 1004.0}, "file_changed")
+    assert judged["result"] == "unverified" and v["recovery"][0]["action"] == "read back /w/report.json to confirm the change"
+    assert [c["result"] for c in v["criteria"] if c["kind"] == "change_verified"] == ["unverified"]
+    again = "\nprint(open(os.path.join(base, 'report.json')).read())"
+    assert certainty.assess(events(py(write + again) + (True,))) == {"level": "high", "why": "the code that made the change read it back"}
+    by_variable = events(py("p = base + '/report.json'\nopen(p, 'w').write(text)\nprint(open(p).read())") + (True,))
+    # the path is in a variable: something was read after the write, and whether it was the file is not decidable
+    assert certainty.assess(by_variable) == {"level": "medium", "why": "the change was made but not read back afterwards"}
+    judged, _ = judge("fix the report", by_variable, "Done.", None, "change_verified")
+    assert judged["result"] == "unknown"  # it read something after its write: not decidable, never met
+    assert certainty.self_read("print(open('a.txt').read())") is None and certainty.self_read("open('a.txt', 'w').write('x')") is None
 
 
 def test_the_switch(monkeypatch):

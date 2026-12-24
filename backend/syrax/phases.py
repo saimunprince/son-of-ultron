@@ -22,7 +22,19 @@ not change it (devloop.JUDGES).
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
+
+# Quality run #70 (deep2_data_pipeline, audit 2026-12-24): python_execute wrote report.json with
+# `open(os.path.join(base, "report.json"), "w")`, nothing read it back, its revenue fields held concatenated text, and
+# the certainty said "high, read from 2 successful tool reading(s)". claims.changes_something reads a write by
+# guard.FILE_WRITE, whose `open(` stops at the first closing bracket, so a mode after a nested call was never seen:
+# the write was classed "observe". Code that opens a file for writing (any mode with w, a or x, after nested calls
+# too), dumps into a file handle, writes a table out or copies and moves files is a change, not a reading.
+CODE_WRITES = re.compile(
+    r"\bopen\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?,\s*(?:mode\s*=\s*)?[rbu]?['\"][wax][bt+]*['\"]"
+    r"|\.write_(?:text|bytes)\(|\.writelines\(|\b(?:json|pickle|yaml|toml|csv)\.(?:dump|safe_dump|writer|DictWriter)\("
+    r"|\.to_(?:csv|json|excel|parquet|pickle|html|feather)\(|\bshutil\.(?:copy\w*|move|rmtree|make_archive)\(")
 
 PHASES = ("understand", "plan", "act", "observe", "verify")
 VERIFY_TOOLS = frozenset({"release", "skill_test", "experiment", "compare_versions"})
@@ -56,6 +68,8 @@ def phase_of_tool(name: str, args: Dict[str, Any]) -> str:
         return "observe" if permissions.DECLARED[name] in (permissions.READ_ONLY, permissions.EXTERNAL_READ) else "act"
     if name == "desktop" and str(args.get("action") or "") in permissions.DESKTOP_READ:
         return "observe"
+    if name == "python_execute" and CODE_WRITES.search(str(args.get("code") or "")):
+        return "act"
     return "act" if changes_something(name, args) else "observe"
 
 
