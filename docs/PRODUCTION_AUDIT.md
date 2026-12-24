@@ -138,7 +138,8 @@ The retrieval fixture is an invented person, not the owner's memory. It measures
 
 ## 5. What this audit did not settle
 
-- **No quality run on the new code.** The 70-case run (last: #63, 88.6 %) needs the live instance on this code and
-  the free quotas; it is the first thing to do after the merge.
+- **Quality after the merge:** run #70 on the live instance, 95.7 % of 70 cases (#63: 88.6 %). The cases are in
+  [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md), section 17. One run; it shows nothing broke, not how much
+  was gained.
 - **The clarifying question was not tried live.** It is covered by tests only.
 - **Windows and macOS were not touched.**

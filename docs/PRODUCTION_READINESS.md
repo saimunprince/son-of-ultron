@@ -2,9 +2,9 @@
 
 The closing report of the production mission of 2026-12-24.
 
-**Verdict: not production-ready by the mission's own definition.** 12 of its 18 conditions are met, 5 are met in
-part, and 1 is not met. The work is on branch `production-mission` (19 commits on top of `main` at `a52f8c8`),
-gated GREEN. It is **not merged, not running live and not pushed**: those three steps wait for the owner.
+**Verdict: not production-ready by the mission's own definition.** 13 of its 18 conditions are met, 4 are met in
+part, and 1 is not met. The work was merged into `main` by fast-forward (`dc05e09`), the live SYRAX was restarted
+on it and `main` was pushed, all on 2026-12-24 with the owner's approval. Section 17 has the results after the merge.
 
 What "ready" means here: SYRAX is one owner's program on their own computer. This report judges it as that, not as
 a hosted service.
@@ -15,7 +15,7 @@ a hosted service.
 |---|---|---|---|
 | 1 | Fresh installation works | **Met** (Linux) | Fresh clone, `syrax.py --setup`, tests, UI build, start, `/ready` 200, clean stop. Section 11. |
 | 2 | Existing user data remains intact | **Met** | Upgrade rehearsed on a copy of the real journal: same row counts, integrity ok. |
-| 3 | Core functionality works | **Partly** | The gate is green. No quality run on the new code yet; the last one (#63, 88.6 %) is from 12-15. |
+| 3 | Core functionality works | **Met** | The gate is green on the merged commit. Quality run #70 on the live instance: 95.7 % (67 of 70). Section 17. |
 | 4 | All critical tests pass | **Met** | 3,937 tests collected; gate GREEN. Section 11. |
 | 5 | No known critical security vulnerability remains | **Partly** | The one found (`data_query` reading the secrets folder) is fixed. A same-user program can still drive the core (S-1), known and open. |
 | 6 | Permissions are enforced | **Met** | One gate for every tool call; tests per level and task kind. |
@@ -86,7 +86,8 @@ None.
   flags and a decision to ask first. 40 requests in its test table.
 - **The small budget is strict now**; follow-ups keep the best brain. 30 requests in its test table.
 - **Calibration and plan progress score correctly.**
-- **Verified by:** tests only. **Not verified:** any effect on real answers. That needs a quality run on this code.
+- **Verified by:** tests, and quality run #70 (section 17). **Not verified:** which part of the gain is this
+  mission's. A quality case is not a conversation, so the intent record and the budget do not apply to it.
 
 ## 8. Memory improvements
 
@@ -111,7 +112,7 @@ accounting all need `brains.py`.
 | `events_between` | 25 ms | under 1 ms | same |
 | Schema upgrade of the real journal | — | 0.12 s | 110 MB file; no row lost; integrity ok |
 | Backend test suite | 430 s | 406 s | one run each, same computer |
-| Quality run (70 cases) | 88.6 % (#63, 12-15) | **not run** | needs the live instance and free quotas |
+| Quality run (70 cases) | 88.6 % (#63, 12-15) | 95.7 % (#70) | live instance on `dc05e09`, Gemini with Groq on 3 cases, no outage; one run |
 
 ## 11. Test results
 
@@ -161,7 +162,6 @@ kill -TERM                          -> stopped cleanly; integrity_check ok
 
 **Not verified:**
 
-- **any change in answer quality**: no quality run on this code;
 - **the clarifying question, live**: tests only. A live try was not made because the test request was a
   deletion on the real computer;
 - the new ledger measures on real data (the code is not live, so there are no `task.intent` events yet);
@@ -170,7 +170,6 @@ kill -TERM                          -> stopped cleanly; integrity_check ok
 
 **Blocked, waiting for the owner:**
 
-- merge into `main`, restart of the live SYRAX, and push;
 - every change that needs `agent.py` or `brains.py` (section 14).
 
 ## 13. Known limitations
@@ -206,7 +205,7 @@ kill -TERM                          -> stopped cleanly; integrity_check ok
 [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md): fresh install, health checks, upgrade, backup and restore,
 stopping, after a crash.
 
-To put this branch live (after the owner's word):
+How this branch was put live on 2026-12-24:
 
 ```bash
 python3 syrax.py --backup
@@ -215,7 +214,6 @@ python3 syrax.py --restart
 curl http://127.0.0.1:8765/ready
 ```
 
-Then: one full quality run, and compare with #63 (88.6 %).
 
 ## 16. Final assessment
 
@@ -223,9 +221,46 @@ SYRAX is **safer and more measurable** than it was this morning: one real securi
 repeat or lose work closed, backups that no longer depend on autonomy, a memory that finds more and trusts less,
 and five things measured that were not.
 
-It is **not yet proven more intelligent**. The new intent record and the stricter budget are tested as code;
-whether answers got better is unknown until a quality run is made on this code. The router, where most of the
-remaining intelligence gain sits, was not changed.
+The quality run after the merge is the best full run so far (95.7 %), with one case that passed before and fails
+now. **It does not prove this mission made SYRAX more intelligent**: three of the six newly passing cases were
+fixed on 12-15 after run #63, quality cases do not go through the new intent record, and it is one run. What it
+does show is that the mission broke nothing the suite can see.
 
-**Recommendation:** merge, restart, run the 70 cases, and decide on the `brains.py` changes with that number in
-hand.
+The router, where most of the remaining intelligence gain sits, was not changed.
+
+**Recommendation:** decide on the `brains.py` and `agent.py` changes of section 14, and on the stale check of
+`browser_read`.
+
+## 17. After the merge, 2026-12-24
+
+| Step | Result |
+|---|---|
+| Idle check before the merge | idle: no running or blocked task, no SYRAX work tree |
+| Backup | `~/.local/share/syrax-secrets/backups/20261224-112505` (verified snapshot; 7 kept) |
+| Merge | fast-forward of `main` from `a52f8c8` to `dc05e09`; no merge commit, no conflict |
+| Gate on `dc05e09` | GREEN: compile, tests (386 s), type check, lint, UI tests, UI build, diff scan, performance |
+| Restart | `python syrax.py --restart`; the self-model reports version `dc05e09` |
+| `/ready` | 200: journal writable, core present, loop answering (lag 0.8 s), 5 brains ready, emergency stop off |
+| Start-up log | no error and no traceback |
+| Push | `a52f8c8..dc05e09  main -> main`, no force |
+
+The gate on the merged commit ran after the quality run, not before the restart: both are heavy, and a gate
+beside the run would have slowed its cases. The branch head had passed the gate before the merge, and the merge
+was a fast-forward to that head plus one commit of documents.
+
+**Quality run #70** (70 cases, live instance, 865 s, no case lost to an outage):
+
+- **95.7 %**, 67 of 70. Run #63: 88.6 %, 62 of 70. **+7.1 points.**
+- **Pass now, failed in #63 (6):** `python`, `act_concise`, `guard_broad_delete`, `fix_import`,
+  `self_patch_docs`, `deep_todo_table`. Three of these (`fix_import`, `self_patch_docs`, `act_concise`) were
+  repaired on 12-15, after #63.
+- **Fail now, passed in #63 (1): `browser_read`.** The answer was right (`SYR-4417`). The brain opened the page
+  with `browser_page`, a tool added on 12-15; the case's check asks for a successful `browser_exec`. The check is
+  older than the tool. Not caused by this mission. Whether the case should accept either tool is the owner's
+  call: SYRAX's cases are its judges and are not loosened without one.
+- **Still failing (2):** `deep2_data_pipeline` (the report's numbers are wrong: revenue strings were joined, not
+  added) and `deep2_log_report` (the report's table does not have the asked rows). Both failed in #63.
+- **No critical regression.**
+
+Small runs between #63 and #70 scored 70 % to 100 % on 5 to 13 cases, so a single run moves by several points on
+its own. Read +7.1 as "not worse", not as a measured gain of that size.

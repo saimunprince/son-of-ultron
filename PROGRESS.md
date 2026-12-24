@@ -6,22 +6,22 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Now (2026-12-24, +0600)
 
-- **Stage:** the production mission of 12-24 is on branch `production-mission`, gated GREEN, **not merged and not
-  pushed yet**: it waits for the owner's word. Its audit, what was fixed and the verdict:
-  [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md), [docs/CHANGELOG.md](docs/CHANGELOG.md),
-  [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
-- **Quality:** run #63, 88.6 % of 70 cases (2026-12-15). No run on the new code yet: it is the first thing to do
-  after the merge.
+- **Stage:** the production mission of 12-24 is merged (`main` = `dc05e09`), live and pushed. Its audit, what was
+  fixed and the verdict: [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md),
+  [docs/CHANGELOG.md](docs/CHANGELOG.md), [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
+- **Quality:** run #70, 95.7 % of 70 cases (2026-12-24, on the mission's code); #63 was 88.6 %. One case that
+  passed before fails now (`browser_read`: right answer, the case's check names an older tool); two still fail
+  (`deep2_data_pipeline`, `deep2_log_report`).
 - **Memory retrieval, measured for the first time:** MRR 0.561 before, 0.723 now, 0.845 with the local embedding
   model (`python -m syrax.membench`).
 - **Connectors:** news feeds and the notes search work; the calendar, mail and GitHub notifications are built and
   wait for the owner's files in the secrets folder.
-- **Live SYRAX:** still runs on `main` (the code of 12-20) as a login service, autonomy level 5, emergency stop off.
+- **Live SYRAX:** runs on `main` (`dc05e09`) as a login service, autonomy level 5, emergency stop off; `/ready` 200.
 - **Open:** see Open below.
 
 ## Done
 
-### 2026-12-24: production mission (on branch `production-mission`)
+### 2026-12-24: production mission
 
 A full audit of the repository in four parts, then fixes for what it found. Each fix has a test. The details per
 finding are in [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md).
@@ -44,6 +44,7 @@ finding are in [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md).
 - **One intent record per request** (new `understand.py`): what the owner said, what SYRAX assumed, what is
   ambiguous. For an ambiguous request that would change something ("delete the old files") SYRAX is told to ask
   one short question first. Covered by tests; **not yet tried live**.
+- **After the merge:** gate GREEN on `dc05e09`, restart clean, `/ready` 200, pushed, quality run #70 at 95.7 %.
 - **The small budget and the lighter brain no longer catch real work**: questions about the present, long
   answers, the owner's own machine, short instructions ("update the readme"), and follow-ups ("yes, go ahead").
 - **Memory:** an inference cannot become the owner's word through a stray "remember"; rules and preferences
@@ -1794,9 +1795,8 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
 ## Open
 
 - **Needs the owner:**
-  - **The production mission:** say whether to merge `production-mission` into `main`, restart the live SYRAX on
-    it and push. Then: approve or refuse the changes that need `agent.py` / `brains.py`
-    (docs/PRODUCTION_READINESS.md, section 14).
+  - **The production mission:** approve or refuse the changes that need `agent.py` / `brains.py`
+    (docs/PRODUCTION_READINESS.md, section 14), and say whether the `browser_read` case may accept `browser_page`.
   - **More free brain keys** (Cerebras, GitHub Models, Mistral, OpenRouter, Upstage): Gemini's free quota runs out
     several times a day. Keys go in through the UI's brain panel, never in chat or git.
   - **The Windows PC:** `git pull`, then "test SYRAX" again for this round (docs/hostchecks/TEST_PLAN.md).
