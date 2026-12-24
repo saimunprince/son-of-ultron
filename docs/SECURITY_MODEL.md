@@ -12,7 +12,7 @@ address. The threats it is built against:
 2. **Text that is not the owner's telling SYRAX what to do**: a web page, a file, a mail, a tool's output
    (prompt injection).
 3. **SYRAX changing its own safety rules** while improving itself.
-4. **Secrets leaving the computer**: brain keys, tokens, the owner's names.
+4. **Secrets leaving the computer**: brain keys, tokens, the owner's names, the owner's private memory.
 5. **Another page or device on the network reaching the core.**
 
 Not defended against: another program that can read the owner's files (it can read the core's token; see
@@ -79,6 +79,11 @@ the owner's approval.
 - The owner's names are replaced by stand-ins on the way to a brain that is not on this computer
   (`privatename.py`).
 - Memory refuses to store anything that looks like a password, key or token.
+- The owner's private memory (facts and observations about them, sensitive rules, earlier conversations, their
+  notes) is replaced by a stand-in on the way to a brain that is not on this computer (`privacy.py`, enforced at
+  the router's one provider call, so a failover to a cloud brain is covered). Rules and preferences that say how
+  SYRAX must behave are sent. `SYRAX_MEMORY_CLOUD=strict|all|none`; see MEMORY_ARCHITECTURE.md, section 7.
+- A brain is "on this computer" only when its provider is of the local tier at this machine's own address.
 
 ## 7. Who may talk to the core
 
@@ -124,6 +129,10 @@ restored once aside to prove it would come back.
 | S-4 | Code the owner asks to run (`python_execute` in a conversation) can read files in the owner's home. | It runs for the owner; narrowing it breaks ordinary requests. |
 | S-5 | A DNS answer that changes between the check and the request is not caught. | Needs a pinned connection. |
 | S-6 | A Banglish "remember" phrase vouches for any text the model passes. | The stored sentence is English and cannot be compared. |
-| S-7 | The owner's memory block is built into the prompts of SYRAX's own work and so reaches cloud brains. | Needs a change in `agent.py`. |
+| S-7 | Closed 2026-12-24. The memory block of SYRAX's own work holds no fact about the owner, and private memory is withheld from cloud brains at the provider call (`privacy.py`). | What remains is S-10 to S-13. |
+| S-10 | The owner's own request, and the current conversation's earlier messages, go as typed to whichever brain answers. A private fact typed into a request reaches that brain. | The brain cannot answer a request it does not receive. `privacy.needs_local` lets the routing prefer the local brain; using it is the routing's part. |
+| S-11 | A brain's paraphrase of a private row is not recognised; only the row's own words, email addresses and long numbers are. Images are not screened. | Recognising a paraphrase needs a model; none is asked while a request is sent. |
+| S-12 | Tools that read the journal (`journal_query`, `data_query`, `self_inspect`) can put earlier requests and answers into a cloud brain's context. The background lane's router is not wrapped. | Those files were outside the 2026-12-24 change. The lane has no memory in its prompt and no memory tool. |
+| S-13 | `meaning.py` sends fact texts to the embedding model at `SYRAX_OLLAMA_URL`; when that address is another machine, they leave this computer. | The default address is this machine. `autofacts.py` refuses another machine unless `SYRAX_OLLAMA_TRUSTED=1`; `meaning.py` does not check yet. |
 | S-8 | Windows confinement leaves reads and the network open. macOS has none. | Not tested in this mission. |
 | S-9 | `/upload` and `/stt` read the whole body before the size check. | Reachable only from the allowed origin. |

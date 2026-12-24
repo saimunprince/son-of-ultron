@@ -18,7 +18,12 @@ Limits. A name that is also a common word is replaced wherever it stands as a wo
 reads the same after the swap back, but the model saw the stand-in. A name inside an image or a screenshot is not
 covered, nor is what other tools send on the owner's request (a web search for their own name, online speech
 recognition and the online voice). The idea of keeping the name local comes from OpenUltron (Apache-2.0); this code
-is SYRAX's own."""
+is SYRAX's own.
+
+On this computer (audit 2026-12-24). `is_local` is the one test of whether a brain is on this computer, used here
+and by privacy.py (the owner's private memory). It was "the provider's tier is local"; the local provider's address
+comes from SYRAX_OLLAMA_URL, and an Ollama on another machine is not this computer, so the address must also be this
+machine's own (`on_this_computer`), unless the owner says that machine is theirs with SYRAX_OLLAMA_TRUSTED=1."""
 
 from __future__ import annotations
 
@@ -38,6 +43,28 @@ _cache: Tuple[float, List[str]] = (-1.0, [])
 
 def enabled() -> bool:
     return os.getenv("SYRAX_PRIVATE_NAME", "1") != "0"
+
+
+def on_this_computer(url: str) -> bool:
+    """True when `url` names this machine (localhost, 127.x.x.x, ::1), or the owner vouches for the machine it
+    names (SYRAX_OLLAMA_TRUSTED=1, read on every call)."""
+    if os.getenv("SYRAX_OLLAMA_TRUSTED", "0") == "1":
+        return True
+    from urllib.parse import urlsplit
+
+    try:
+        host = (urlsplit(url if "//" in str(url) else f"//{url}").hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("localhost", "::1") or host.startswith("127.") or host.endswith(".localhost")
+
+
+def is_local(pid: str) -> bool:
+    """True when the brain `pid` runs on this computer: a provider of the local tier at an address of this machine."""
+    from syrax.brains import PROVIDERS
+
+    p = PROVIDERS.get(pid)
+    return p is not None and p.tier == "local" and on_this_computer(getattr(p, "base_url", "") or "")
 
 
 def parse(text: str) -> List[str]:
@@ -135,12 +162,7 @@ def install(router: Any, known: Optional[Callable[[], List[str]]] = None, local:
     if getattr(router, "_private_name", False) or inner is None:  # None: not a brain router (a test's stand-in)
         return False
     known = known or names
-    if local is None:
-        def local(pid: str) -> bool:
-            from syrax.brains import PROVIDERS
-
-            p = PROVIDERS.get(pid)
-            return p is not None and p.tier == "local"
+    local = local or is_local
 
     async def call(pid: str, messages: List[dict], *args: Any, **kwargs: Any):
         who = known()

@@ -892,6 +892,9 @@ class Core:
         from syrax import privatename
 
         privatename.install(router)  # the owner's names never go to a brain that is not on this computer (once)
+        from syrax import privacy
+
+        privacy.install(router)  # nor does the owner's private memory (audit 2026-12-24; once)
         if not hasattr(router, "full_max_tokens"):
             router.full_max_tokens = router.max_tokens  # the router's own limit, kept once
         router.max_tokens = min(router.full_max_tokens, spend["max_tokens"] or router.full_max_tokens)  # per task: never leaks

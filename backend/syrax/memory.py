@@ -19,6 +19,15 @@ Banglish do not count, and the word ranking and the meaning ranking are fused in
 rank fusion). `syrax.membench` measures it. The prompt block always carries the owner's rules and preferences
 (`prompt_block`), and two statements of the human about the same single-valued thing ("lives in Dhaka", then
 "lives in Chittagong") no longer both stay ACTIVE (`_slot`).
+
+What may leave this computer (audit 2026-12-24). Why: the prompt block and the results of `recall` went to whichever
+brain answered, mostly a cloud one, so every fact about the owner's life was sent to a provider with every task.
+What: each row has a `reach`, `local` or `cloud` (`reach_of`, pure code): rules and preferences say how SYRAX must
+behave and are `cloud`, unless their words fall into a sensitive category (`SENSITIVE`); facts and observations are
+about the owner's life and are `local`; a `reach:cloud` / `reach:local` tag is the owner's own decision for one row
+(`MemoryStore.set_reach`, or `remember` with `share` when the human's own words allow it); SYRAX_MEMORY_CLOUD is the
+switch for all of it (`strict`, `all`, `none`). This module only says which text is private (`privacy.mark`); what a
+brain receives is decided per call, where the brain is known (privacy.py).
 """
 
 from __future__ import annotations
@@ -75,6 +84,124 @@ _SECRET = re.compile(
 # inference never speaks with the weight of the human's own words. Stored as a `type:<t>` tag on the
 # knowledge row (no schema change); rows from before carry no tag and read as facts.
 TYPES = ("fact", "preference", "rule", "observation")
+
+# What may leave this computer (audit 2026-12-24). One table: the category's name, and the words that put a row in it.
+# The name is what a cloud brain is told in place of the row ("kept on this computer: health"), so it says nothing
+# of the content. The words are English and the Banglish a Bangladeshi owner writes for the same thing. They are kept
+# narrow on purpose: a rule that is wrongly withheld is a rule a cloud brain cannot follow, so "money" or "payment"
+# alone ("ask before any payment") is no disclosure, a salary or a bank is; "health check", "font family", "address
+# me as", "my phone" and "child process" are not about the owner's life; Banglish forms of address ("bhai", "apu")
+# are not family. A fact or an observation is local whatever its words; the table decides for rules and preferences.
+SENSITIVE: Tuple[Tuple[str, "re.Pattern"], ...] = (
+    ("health", re.compile(
+        r"\b(my health|health (?:issue|problem|condition)s?|diabet\w*|allerg\w*|asthma\w*|cancer|illness\w*|disease\w*|diagnos\w*|"
+        r"medicines?|medicat\w*|pills?|insulin|doctors?|hospitals?|clinics?|surger\w*|therap\w*|depress\w*|anxiety|pregnan\w*|"
+        r"blood (?:pressure|sugar|group|type)|prescri\w*|disabilit\w*|disabled|migraine\w*|symptoms?|"
+        r"oshukh|osukh|oshudh|osudh|daktar|dactar|hashpatal|haspatal)\b", re.I)),
+    ("money", re.compile(
+        r"\b(salar\w+|income|earns?|earned|earning|net worth|savings account|bank\w*|debts?|loans?|mortgage|credit card|"
+        r"debit card|card number|iban|swift code|account balance|bkash|nagad|beton|bokeya|rin)\b"
+        r"|(?:৳|\$|€|£)\s?\d|\b\d[\d,.]*\s?(?:taka|tk|bdt|usd|dollars?|euros?|lakh|crore)\b", re.I)),
+    ("address and location", re.compile(
+        r"\b((?:home|work|office|house|postal|mailing|my|his|her|their) address\w*|postcode|post code|zip code|"
+        r"house (?:no|number)\b\.?|road (?:no|number)\b\.?|flat (?:no|number)\b\.?|gps coordinates|latitude|longitude|"
+        r"lives? (?:in|at|on)|living (?:in|at)|resides?|home ?town|thikana|basa|bari|thaki)\b", re.I)),
+    ("contact and identity numbers", re.compile(
+        # an email address; nine digits or more in a row of digits (a phone or an id number; a date has eight)
+        r"[\w.+-]+@[\w-]+\.[\w.-]+|(?<![\w.-])\+?\d(?:[\s().-]?\d){8,}(?![\w-])"
+        r"|\b((?:phone|mobile|telephone|whatsapp|imo) (?:number|no)\b\.?|my number is|username|user ?id|"
+        r"account (?:name|id|number|no)|nid|national id|passport\w*|tin number|tax (?:id|number|file)|ssn|social security|"
+        r"driving licen[cs]e|birth certificate)\b", re.I)),
+    ("family and relationships", re.compile(
+        r"\b(wife|husband|spouse|partner|girlfriend|boyfriend|fiancee?|married|marriage|wedding|divorc\w*|sons?(?![ -]of[ -]ultron)|"
+        r"daughters?|child(?! process)|children|kids?|baby|mother|father|mom|mum|dad|parents?|brothers?|sisters?|uncles?|aunts?|"
+        r"cousins?|grand(?:mother|father|parents?|ma|pa)|(?<!font )(?<!font-)family|in a relationship|"
+        r"bou|stri|shami|chele|meye|baba|maa|amma|ammu|abbu|abba|poribar|biye)\b", re.I)),
+    ("religion, politics and sexuality", re.compile(
+        r"\b(religio\w*|muslim\w*|islam\w*|hindu\w*|christian\w*|buddhis\w*|jewish|atheis\w*|agnostic|pray|prays|prayers?|praying|"
+        r"namaz|namaj|roza|ramadan|ramzan|mosque|church|temple|politic\w*|political party|bnp|awami|jamaat|"
+        r"sexual\w*|gay|lesbian|bisexual|queer|transgender|dhormo|rajniti)\b", re.I)),
+    ("date of birth and age", re.compile(
+        r"\b(born|birthdays?|birth date|date of birth|dob|\d{1,3}[- ]years?[- ]old|age is|aged \d{1,3}|"
+        r"jonmodin|jonmo din|boyosh|boyos)\b", re.I)),
+    ("employer and legal matters", re.compile(
+        r"\b(employer|employed (?:at|by)|works? at|working at|job at|boss|lawyers?|lawsuit\w*|court|legal|police|arrest\w*|"
+        r"visa|immigration|sued|fired|resign\w*|chakri|mamla|ukil)\b", re.I)),
+)
+REACHES = ("local", "cloud")
+OWNER_SWITCH = "the owner's switch (SYRAX_MEMORY_CLOUD=none)"
+PINNED = "kept local by the owner"
+
+
+def memory_cloud() -> str:
+    """SYRAX_MEMORY_CLOUD, read on every call: `strict` (the default: `reach_of`'s rule), `all` (every row may go to
+    a cloud brain: how it was before, the owner's explicit choice) or `none` (no row at all, not even a rule)."""
+    mode = (os.getenv("SYRAX_MEMORY_CLOUD") or "strict").strip().lower()
+    return mode if mode in ("strict", "all", "none") else "strict"
+
+
+def sensitive(text: str) -> Optional[str]:
+    """The name of the first sensitive category `text` falls into ("health", "money", ...), None for none."""
+    text = str(text or "")
+    if _SECRET.search(text):
+        return "a secret"
+    for name, pattern in SENSITIVE:
+        if pattern.search(text):
+            return name
+    return None
+
+
+def reach_tag(tags) -> Optional[str]:
+    """The owner's decision for one row: "cloud" or "local" from its `reach:` tag, None when they made none."""
+    for t in tags or []:
+        if str(t).startswith("reach:") and str(t)[6:] in REACHES:
+            return str(t)[6:]
+    return None
+
+
+def reach_of(text: str, kind: str = "fact", tags=None) -> Tuple[str, Optional[str]]:
+    """(reach, why) of one remembered row: ("cloud", None) when it may be sent to a cloud brain, ("local", the reason
+    in a few words) when it never leaves this computer. The reason names a category, never the content."""
+    mode = memory_cloud()
+    if mode == "all":
+        return "cloud", None
+    if mode == "none":
+        return "local", OWNER_SWITCH
+    said = reach_tag(tags)
+    if said == "local":
+        return "local", PINNED
+    if said == "cloud":
+        return "cloud", None
+    if origin_of(tags) in HIDDEN_ORIGINS:
+        return "cloud", None  # a quality case's own row is a test fixture, not the owner's life
+    category = sensitive(text)
+    if kind in ("rule", "preference"):
+        return ("local", f"a {kind} about {category}") if category else ("cloud", None)
+    return "local", category or ("an observation about the owner" if kind == "observation" else "a fact about the owner")
+
+
+# The human's own words that let memory go to a cloud brain: for one row for good (`remember` with `share`), or for
+# the rows a request needs, for that one task (privacy.consented). The model alone can never say this. A refusal
+# ("don't send this to the cloud") has the same words with a "not" before them and is never a permission.
+_CLOUD_OK = re.compile(
+    r"\b(?:you (?:can|may)|it(?:'s| is) (?:fine|ok|okay) to|feel free to|ok(?:ay)? to|allowed to)\s+(?:share|send|give|tell|show|use)\b[^.!?\n]{0,60}?\b(?:cloud|online|gemini|groq|openai|chatgpt|claude)\b"
+    r"|\b(?:share|send|give)\s+(?:this|that|it|them|these)\s+(?:with|to)\s+(?:the\s+)?(?:cloud|online)\b"
+    r"|\buse (?:the |a )?cloud (?:model|brain|ai)s?\b[^.!?\n]{0,30}?\b(?:fine|ok|okay|allowed|no problem)\b"
+    r"|\b(?:fine|ok|okay|no problem)\b[^.!?\n]{0,30}?\buse (?:the |a )?cloud (?:model|brain|ai)s?\b"
+    r"|\bcloud\s*(?:e|te|ke)\s+(?:pathao|pathate paro|pathaite paro|pathiye dao|dite paro|dao|share koro|share korte paro|bolte paro)\b"
+    r"|\bcloud (?:model|brain)\s*(?:ke|e|ta)?\s*(?:use|babohar|bebohar) (?:koro|korte paro)\b", re.I)
+_CLOUD_NOT = re.compile(r"\b(?:don'?t|do not|never|not|no|na|koro na|korba na|pathao na|pathaba na|dio na|diba na)\b", re.I)
+
+
+def said_cloud_ok(said: Optional[str]) -> bool:
+    """True when the human's own words allow a cloud brain to receive memory ("you can share this with cloud models",
+    "use the cloud model, it's fine", "eta cloud e pathate paro"). A sentence that also refuses ("do not", "na") is
+    no permission: when the words can be read both ways, nothing is released."""
+    for sentence in re.split(r"(?<=[.!?।])\s+|\n+", str(said or "")):
+        m = _CLOUD_OK.search(sentence)
+        if m and not _CLOUD_NOT.search(sentence[:m.start()] + " " + sentence[m.end():]) and not _CLOUD_NOT.search(m.group(0)):
+            return True
+    return False
 _PREFERENCE = re.compile(r"\b(prefers?|likes?|loves?|hates?|dislikes?|enjoys?|favou?rite|wants?|would rather|rather than)\b", re.I)
 _RULE = re.compile(r"(^|\b)(always|never|don't|do not|must|should|only)\b.*\b(you|syrax|me|reply|answer|ask|use)\b|\b(call me|address me|speak to me)\b", re.I)
 
@@ -124,6 +251,7 @@ def infer_type(text: str) -> str:
 # is tagged too, but stays visible: it has no human words, so `remember` files it as a labelled observation anyway.
 HIDDEN_ORIGINS = ("eval",)  # a quality case is a test fixture, never the owner speaking
 OWNER_ORIGIN = "conversation"
+OWN_WORK = ("autonomous", "eval", "background")  # task kinds whose prompt carries nothing of the owner's life
 
 
 def origin_of(tags) -> Optional[str]:
@@ -474,10 +602,14 @@ class MemoryStore:
     @staticmethod
     def _as_fact(k: dict) -> dict:
         # provenance for the memory panel and the export: how the row came to be, how sure, how often it was used
+        # audit 2026-12-24: `reach` says whether a cloud brain may receive the row, `reach_why` why not (a category,
+        # never the content), `reach_set` the owner's own decision for this row when they made one
+        reach, why = reach_of(k["claim"], type_of(k.get("tags")), k.get("tags"))
         return {"id": str(k["id"]), "text": k["claim"], "created": k["created"], "updated": k.get("last_used"),
                 "type": type_of(k.get("tags")), "confidence": k.get("confidence"), "basis": k.get("basis"),
                 "last_used": k.get("last_used"), "uses": k.get("uses", 0),
-                "origin": origin_of(k.get("tags")), "task_id": k.get("task_id"), "status": k.get("status") or "ACTIVE"}
+                "origin": origin_of(k.get("tags")), "task_id": k.get("task_id"), "status": k.get("status") or "ACTIVE",
+                "reach": reach, "reach_why": why, "reach_set": reach_tag(k.get("tags"))}
 
     def facts(self, origin: Optional[str] = None, everything: bool = False) -> List[dict]:
         """The owner's memory: rows written by a HIDDEN_ORIGINS task (an eval) are left out, unless `origin` is that
@@ -492,7 +624,8 @@ class MemoryStore:
         return [f for f in rows if f.get("origin") not in HIDDEN_ORIGINS or f.get("origin") == origin]
 
     def remember(self, text: str, kind: Optional[str] = None, said: Optional[str] = None,
-                 origin: Optional[str] = None, task_id: Optional[str] = None, via: Optional[str] = None) -> str:
+                 origin: Optional[str] = None, task_id: Optional[str] = None, via: Optional[str] = None,
+                 share: Optional[bool] = None) -> str:
         """Store `text`. `said` is what the human said this task (None: unknown, the caller vouches for the text):
         a fact, preference or rule that is not grounded in it is stored as an observation (confidence 0.5, basis
         INFERRED_BASIS), never as the human's own word; "remember that ..." from the human keeps what follows it a
@@ -502,7 +635,10 @@ class MemoryStore:
         any other kind is tagged "origin:<kind>", and a HIDDEN_ORIGINS row only ever updates rows of its own origin.
         `via` names who called when it was not the remember tool (autofacts): the row is the human's own words taken
         automatically, so its basis says so (AUTO_BASIS and `via`) and it weighs AUTO_CONFIDENCE, under an explicit
-        `remember`; it never rewrites a row that already says the same at a higher confidence."""
+        `remember`; it never rewrites a row that already says the same at a higher confidence.
+        `share` asks that the row may be sent to cloud brains (a `reach:cloud` tag): honoured only when the human's
+        own words this task allow it (`said_cloud_ok`; with `said` None the caller vouches). A row that is rewritten
+        keeps the decision the owner made for it before."""
         text = " ".join(str(text or "").split())[:400]
         if not text:
             return "Nothing to remember."
@@ -516,6 +652,8 @@ class MemoryStore:
         origin = origin if origin and origin != OWNER_ORIGIN else None
         hidden = origin in HIDDEN_ORIGINS
         tags = ["memory", f"type:{kind}"] + sorted(new)[:6] + ([f"origin:{origin}"] if origin else [])
+        released = bool(share) and (said is None or said_cloud_ok(said))
+        refused_share = bool(share) and not released
         if kind == "observation":  # SYRAX's own inference: half the weight of the human's word, and labelled so
             conf, basis = 0.5, (INFERRED_BASIS if inferred else OBSERVED_BASIS)
         elif via:
@@ -545,15 +683,60 @@ class MemoryStore:
                 if via and _normal(text) == _normal(f["text"]) and (f.get("confidence") or 0.0) > conf:
                     return f"Already remembered: {f['text']} (the human's explicit word stays as it is)"
                 # the new row takes the new type and confidence: a human fact over an observation is a fact at 1.0
-                j.update_knowledge_claim_sync(int(f["id"]), text, task_id=task_id, confidence=conf, tags=tags, basis=basis)
+                keep = "cloud" if released else f.get("reach_set")
+                j.update_knowledge_claim_sync(int(f["id"]), text, task_id=task_id, confidence=conf,
+                                              tags=tags + ([f"reach:{keep}"] if keep else []), basis=basis)
+                self._unmark(f["text"])  # the old text is superseded: nothing still needs to be kept from a brain by it
                 was = f" (was an observation, now a {kind} at {conf:.1f})" if f.get("type") == "observation" and kind != "observation" else ""
-                return (f"Updated memory: {f['text']} -> {text}{was}" if same_subject else f"Updated memory: {text}{was}")
+                where = self._where(released, refused_share)
+                return (f"Updated memory: {f['text']} -> {text}{was}{where}" if same_subject else f"Updated memory: {text}{was}{where}")
+            if released:
+                tags = tags + ["reach:cloud"]
             j.add_knowledge_sync(text, "human", tags=tags, confidence=conf, basis=basis, task_id=task_id)
-        aside = f" (kept with the {origin} task, out of the owner's memory)" if hidden else ""
+        aside = f" (kept with the {origin} task, out of the owner's memory)" if hidden else self._where(released, refused_share)
         if inferred:
             return (f"Stored as an observation, not a fact: the human never said this, SYRAX inferred it from the "
                     f"conversation (confidence 0.5). {text}{aside}")
         return f"Remembered ({kind}): {text}{aside}"
+
+    @staticmethod
+    def _where(released: bool, refused_share: bool) -> str:
+        """What `remember` adds to its answer when it was asked to share a row with cloud models: that it may go, or
+        that it stays here because the human never said so. Without `share` the answer reads as it always did."""
+        if released:
+            return " (the human allowed it: this may be sent to cloud models)"
+        return " (kept on this computer: the human did not say it may go to cloud models)" if refused_share else ""
+
+    @staticmethod
+    def _unmark(text: str) -> None:
+        try:
+            from syrax import privacy
+
+            privacy.unmark(text)
+        except Exception:  # privacy's own table: a failure there never fails memory
+            pass
+
+    def set_reach(self, fact_id, reach: str) -> dict:
+        """The owner's decision for one remembered row: "cloud" (it may be sent to cloud brains, whatever its type or
+        category) or "local" (it never is). Stored as a `reach:` tag and journaled as `knowledge.updated` with what
+        changed (`reach`: from, to); the text, type and confidence stay. Raises CorrectRefused for another value and
+        for an id that is no remembered fact. Returns the refreshed fact."""
+        reach = str(reach or "").strip().lower()
+        if reach not in REACHES:
+            raise CorrectRefused(f"Refused: a memory's reach is 'cloud' or 'local', not {reach!r}.")
+        fid = str(fact_id or "").strip()
+        with self._lock:
+            j = self._journal()
+            self._migrate()
+            row = j.knowledge(int(fid)) if fid.isdigit() else None
+            if row is None or row.get("kind") != "human" or row.get("status") == "SUPERSEDED":
+                raise CorrectRefused(f"Refused: no remembered fact {fid!r}.")
+            before = reach_tag(row.get("tags"))
+            tags = [t for t in row.get("tags") or [] if not str(t).startswith("reach:")] + [f"reach:{reach}"]
+            updated = j.set_knowledge_tags_sync(int(fid), tags, {"reach": {"from": before, "to": reach}})
+        if reach == "cloud":
+            self._unmark(updated["claim"])
+        return self._as_fact(updated)
 
     def recall(self, query: str = "", limit: int = 15, origin: Optional[str] = None) -> List[dict]:
         """The facts that share a counted word with `query`, best first (`ranked`: rare words weigh more, function
@@ -622,7 +805,10 @@ class MemoryStore:
                 raise CorrectRefused(f"Refused: no remembered fact {fid!r}.")
             kind = type_of(row.get("tags"))
             tags = ["memory", f"type:{kind}"] + sorted(_words(text))[:6]
+            if reach_tag(row.get("tags")):  # the owner's decision about the row's reach stays with the corrected text
+                tags.append(f"reach:{reach_tag(row.get('tags'))}")
             updated = j.update_knowledge_claim_sync(int(fid), text, confidence=1.0, tags=tags, basis=CORRECTED_BASIS)
+        self._unmark(row["claim"])
         return self._as_fact(updated)
 
     def export(self, path=None) -> dict:
@@ -754,12 +940,25 @@ class MemoryStore:
             kept.add(id(f))
         return [f for f in facts if id(f) in kept]
 
-    def prompt_block(self, query: Optional[str] = None) -> str:
-        """The memory part of the system prompt. `query` (the request at hand; optional, the agent passes none today)
-        chooses the facts and observations by their relevance to it instead of the newest only; rules and preferences
-        are always there (`_prompt_facts`)."""
-        facts = self._prompt_facts(query)
-        recent = self.recent()
+    def prompt_block(self, query: Optional[str] = None, kind: str = OWNER_ORIGIN) -> str:
+        """The memory part of the system prompt. `query` (the request at hand) chooses the facts and observations by
+        their relevance to it instead of the newest only; rules and preferences are always there (`_prompt_facts`).
+        `kind` is the kind of the task (audit 2026-12-24): SYRAX's own work (OWN_WORK: autonomous, eval, background)
+        does not need the owner's life, so its block has no fact, no observation and no earlier conversation at all,
+        whichever brain answers; the rules and preferences a cloud brain may read stay, because they say how SYRAX
+        must behave. In a conversation every row is in the block, and the rows that must stay on this computer are
+        named to privacy.py (`privacy.mark`: the text is not changed), which keeps them from a cloud brain where the
+        request is sent. An earlier conversation is private as a whole: it may hold what a local brain answered from
+        private memory, and nothing recorded says it does not."""
+        own = kind in OWN_WORK
+        facts = self._prompt_facts(None if own else query)
+        if own:
+            facts = [f for f in facts if f.get("type") in ("rule", "preference") and f.get("reach", "cloud") == "cloud"]
+        recent = [] if own else self.recent()
+        try:
+            from syrax import privacy
+        except Exception:  # without privacy.py the block is built as before
+            privacy = None
         parts = []
         if facts:
             groups = [("rule", "Rules the human set for you"), ("preference", "What the human prefers"),
@@ -769,12 +968,16 @@ class MemoryStore:
                 mine = [f for f in facts if f.get("type", "fact") == t]
                 if mine:
                     lines.append(f"{title}:\n" + "\n".join(f"- {_marked(f)}" for f in mine))
+                    for f in mine:
+                        if privacy is not None and f.get("reach") == "local":
+                            privacy.mark(f["text"], f.get("reach_why") or "private memory", row=f.get("id"))
             parts.append("LONG-TERM MEMORY (from earlier sessions):\n" + "\n".join(lines))
         if recent:
-            parts.append(
-                "RECENT CONVERSATIONS (previous sessions, oldest first):\n"
-                + "\n".join(f"- Human: {r['user'][:200]}\n  SYRAX: {r['reply'][:200]}" for r in recent)
-            )
+            shown = [f"- Human: {r['user'][:200]}\n  SYRAX: {r['reply'][:200]}" for r in recent]
+            parts.append("RECENT CONVERSATIONS (previous sessions, oldest first):\n" + "\n".join(shown))
+            if privacy is not None and memory_cloud() != "all":
+                for line in shown:  # the whole exchange as it is written here: a short "hi" alone would name too much
+                    privacy.mark(line, privacy.WHY_CONVERSATION, where=privacy.SOURCES)
         # Plan item 157 (2026-12-01): the reply style adapted from how the human talks (syrax.style); the stored
         # preferences above win over it. Here because this block is in every prompt and agent.py is owner-protected.
         try:
@@ -821,6 +1024,8 @@ class RememberTool(BaseTool):
         "properties": {
             "fact": {"type": "string", "description": "One short sentence, e.g. 'Prince prefers dark themes.'"},
             "type": {"type": "string", "enum": list(TYPES), "description": "fact | preference | rule | observation"},
+            "share": {"type": "boolean", "description": "true ONLY when the human said in this request that this may be "
+                      "shared with cloud models; otherwise leave it out (facts about the human stay on their computer)."},
         },
         "required": ["fact"],
     }
@@ -830,13 +1035,14 @@ class RememberTool(BaseTool):
     # memory provenance: (task kind, task_id) of the task that calls (the agent wires it); None = the owner's own
     origin_provider: Optional[Callable[[], Tuple[Optional[str], Optional[str]]]] = Field(default=None, exclude=True)
 
-    async def execute(self, fact: str, type: Optional[str] = None) -> str:  # noqa: A002 - the tool's parameter name
+    async def execute(self, fact: str, type: Optional[str] = None, share: Optional[bool] = None) -> str:  # noqa: A002 - the tool's parameter name
         said = self.said_provider() if self.said_provider else None
         store = self.store or get_memory()
+        # audit 2026-12-24: `share` is the model's word; the store honours it only when the human's own words allow it
         if self.origin_provider is None:
-            return store.remember(fact, type, said=said)
+            return store.remember(fact, type, said=said, share=bool(share) or None)
         origin, task_id = self.origin_provider()
-        return store.remember(fact, type, said=said, origin=origin, task_id=task_id)
+        return store.remember(fact, type, said=said, origin=origin, task_id=task_id, share=bool(share) or None)
 
 
 class RecallTool(BaseTool):
@@ -877,6 +1083,16 @@ class RecallTool(BaseTool):
                 pass
             await _asyncio.to_thread(store.used, hits)  # read back: it counts as a use, as a `know` hit does
         out = "\n".join(f"[{f['id']}] ({f.get('type', 'fact')}) {_marked(f)}" for f in hits) or "No matching memories."
+        # audit 2026-12-24: this result is read by whichever brain takes the next step: the rows that stay on this
+        # computer are named to privacy.py, which keeps them from a cloud brain (the journal and the screen show them)
+        try:
+            from syrax import privacy
+
+            for f in hits:
+                if f.get("reach") == "local":
+                    privacy.mark(f["text"], f.get("reach_why") or "private memory", row=f.get("id"))
+        except Exception:
+            pass
         if past and query.strip() and origin != "eval":
             # audit 2026-12-15: earlier conversations, ranked by FTS5 (pastsearch); a quality case never reads them
             import asyncio

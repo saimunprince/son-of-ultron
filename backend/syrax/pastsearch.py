@@ -7,7 +7,11 @@ answer unless a fact happened to be stored. The journal already holds every conv
 nothing to keep in step. A few thousand rows index in well under a second.
 
 Only finished conversations are searched (never SYRAX's own work or a quality case), newest first among equals.
-The caller runs `search` in a worker thread (RecallTool does)."""
+The caller runs `search` in a worker thread (RecallTool does).
+
+Audit 2026-12-24: what `render` shows is the owner's earlier words and SYRAX's answers to them, and it is read by
+whichever brain takes the next step. Each hit is named to privacy.py as private (the text is not changed), which
+keeps it from a brain that is not on this computer."""
 
 from __future__ import annotations
 
@@ -97,7 +101,12 @@ def _cut(text: str) -> str:
 def render(hits: List[dict]) -> str:
     if not hits:
         return "No past conversation matches."
+    from syrax import memory, privacy
+
     lines = [NOTE]
     for h in hits:
-        lines.append(f"- {h['when']} (task {h['task_id']})\n  asked: {h['asked']}\n  answered: {h['answered'] or '(no answer recorded)'}")
+        said = f"asked: {h['asked']}\n  answered: {h['answered'] or '(no answer recorded)'}"
+        if memory.memory_cloud() != "all":  # the whole exchange as it is written here, like the prompt block's
+            privacy.mark(said, privacy.WHY_CONVERSATION, where=privacy.SOURCES)
+        lines.append(f"- {h['when']} (task {h['task_id']})\n  {said}")
     return "\n".join(lines)

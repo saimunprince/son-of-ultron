@@ -106,6 +106,13 @@ def ask_local(said: str) -> Optional[str]:
     """The local model's answer (JSON text), or None when Ollama is not there. Never a cloud brain."""
     base = os.getenv("SYRAX_OLLAMA_URL", "http://127.0.0.1:11434/v1").rstrip("/")
     url = (base[:-3] if base.endswith("/v1") else base) + "/api/chat"
+    # audit 2026-12-24: "never a cloud brain" held only while SYRAX_OLLAMA_URL named this machine; an Ollama on
+    # another machine is not asked about the owner's words, unless the owner vouches for it (SYRAX_OLLAMA_TRUSTED=1)
+    from syrax import privatename
+
+    if not privatename.on_this_computer(base):
+        logger.info("autofacts: SYRAX_OLLAMA_URL is not this computer; the owner's words are not sent there")
+        return None
     body = {"model": _model(), "stream": False, "format": "json", "think": False, "options": {"temperature": 0, "num_predict": 300},
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Message: " + said}]}
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})

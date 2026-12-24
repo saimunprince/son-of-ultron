@@ -366,6 +366,19 @@ def render(found: Dict[str, Any], query: str) -> str:
     return "\n".join(lines)
 
 
+def _private(output: str, head: int) -> str:
+    """Audit 2026-12-24: a note is the owner's own file, and this result is read by whichever brain takes the next
+    step. Everything after the first `head` lines (the mark that it is data, and the line that repeats the query) is
+    named to privacy.py as private, file names included; the text is not changed, and a brain that is not on this
+    computer gets a stand-in for it. `head` 0 (nothing found) marks nothing. SYRAX_MEMORY_CLOUD=all sends it as before."""
+    from syrax import memory, privacy
+
+    if head and memory.memory_cloud() != "all":
+        body = "\n".join(output.split("\n")[head:])
+        privacy.mark_lines(body, privacy.WHY_NOTES)
+    return output
+
+
 class NotesTool(BaseTool):
     name: str = "notes"
     description: str = (
@@ -414,10 +427,10 @@ class NotesTool(BaseTool):
                 if not query.strip():
                     return ToolResult(error="search needs a query")
                 found = await asyncio.to_thread(search, live, query, limit)
-                return ToolResult(output=redact.mask(render(found, query)))
+                return ToolResult(output=_private(redact.mask(render(found, query)), 2 if found["hits"] else 0))
             if action == "read":
                 text = await asyncio.to_thread(read, live, file, start)
-                return ToolResult(output=redact.mask(redact.UNTRUSTED_LOCAL + "\n" + text))
+                return ToolResult(output=_private(redact.mask(redact.UNTRUSTED_LOCAL + "\n" + text), 1))
             return ToolResult(error="action must be search, read, list, add or remove")
         except (ValueError, OSError) as e:
             return ToolResult(error=f"notes: {str(e)[:300]}")

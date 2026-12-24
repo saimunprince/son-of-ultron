@@ -1792,6 +1792,27 @@ class Journal:
                 "previous_id": previous_id})
         return self.knowledge(knowledge_id)
 
+    def set_knowledge_tags_sync(self, knowledge_id: int, tags: List[str], change: Optional[dict] = None) -> Optional[dict]:
+        """Replace a row's tags and leave its text, confidence and basis as they are (audit 2026-12-24: memory.set_reach,
+        the owner's decision whether a remembered row may be sent to cloud brains). Journaled as `knowledge.updated`
+        with `change` (what changed, e.g. {"reach": {"from": None, "to": "cloud"}}) and without `previous`: the text
+        was not rewritten, so this is no correction (rise.human_corrections counts those). A SUPERSEDED row is not
+        changed."""
+        ts = _now()
+        with self._txn() as cur:
+            row = cur.execute("SELECT * FROM knowledge WHERE id=?", (knowledge_id,)).fetchone()
+            if row is None:
+                return None
+            old = self._knowledge_dict(row)
+            if old["status"] == "SUPERSEDED":
+                raise JournalError(f"knowledge {knowledge_id} is SUPERSEDED by {old['superseded_by']}: it is not changed")
+            new_tags = sorted({str(t).lower() for t in tags if t})
+            cur.execute("UPDATE knowledge SET tags=? WHERE id=?", (_dumps(new_tags), knowledge_id))
+            self._insert_event(cur, ts, None, "knowledge.updated", {
+                "knowledge_id": knowledge_id, "kind": old["kind"], "claim": old["claim"][:160], "type": _memory_type(new_tags),
+                "confidence": old["confidence"], **dict(change or {})})
+        return self.knowledge(knowledge_id)
+
     def forget_knowledge_sync(self, ids: List[int], reason: str = "human asked", task_id: Optional[str] = None) -> List[dict]:
         """Delete knowledge rows (the human's right to be forgotten); the deletion itself is journaled. The earlier
         versions of a forgotten human fact (SUPERSEDED rows a correction left, superseded_by it) go with it, named in

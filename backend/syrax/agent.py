@@ -657,10 +657,19 @@ class SyraxAgent(Manus):
         self.unproven = None
         # Fresh persona + long-term memory for every task.
         base = SYRAX_PERSONA.format(directory=config.workspace_root)
+        # audit 2026-12-24: the facts are chosen by the request's words, and SYRAX's own work (autonomous, eval) gets
+        # no fact about the owner's life at all; what a cloud brain may receive is decided per call (privacy.py)
         try:
-            block = get_memory().prompt_block()
+            block = get_memory().prompt_block(query=self.task_goal or None, kind=self.task_kind)
         except Exception:
             block = ""
+        try:
+            from syrax import privacy
+
+            await privacy.begin_task(self.task_id_provider() if self.task_id_provider else None, self.task_kind,
+                                     self.human_words(), get_memory(), router=self.llm)
+        except Exception as e:  # the marks the block and the tools set still keep private memory from a cloud brain
+            logger.warning(f"privacy: the task was not announced ({e})")
         from syrax.desktop import local_clock
 
         # 2026-10-28 live: the brain invented a clock time ("18:03" at 15:18); nothing in the prompt said the time.
