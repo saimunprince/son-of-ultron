@@ -10,7 +10,7 @@ SYRAX is a local autonomous agent built as three layers: the agent foundation ([
 │   components/Syrax.tsx · Stage.tsx · HistoryView.tsx · SelfPanel.tsx      │
 │   lib/syraxClient.ts (ClientMessage → / ← ServerEvent, backoff reconnect)  │
 └──────────────────────────────┬────────────────────────────────────────────┘
-                               │ WebSocket /ws · HTTP /stt /tts /voice /self /health
+                               │ WebSocket /ws /live · HTTP /token /stt /tts /upload /voice /self /health /ready
 ┌──────────────────────────────▼────────────────────────────────────────────┐
 │ FastAPI server (backend/syrax/server.py)             ws://127.0.0.1:8765  │
 │   lifespan: open journal → crash recovery → optional auto-resume          │
@@ -75,7 +75,7 @@ Each component below uses its exact name from [`system_map.json`](system_map.jso
 
 ### WebSocket server + Session
 - **Status:** CURRENT ([map](SYSTEM_MAP.md#websocket-server--session))
-- **Purpose:** FastAPI app: `/ws` sessions, `/stt`, `/tts`, `/voice`, `/self`, `/health`; lifespan opens the journal (running recovery), optionally auto-resumes, starts the autonomy loop if enabled.
+- **Purpose:** FastAPI app: `/ws` sessions, the `/live` voice socket, `/token`, `/stt`, `/tts`, `/upload`, `/voice`, `/self`, `/health` (liveness) and `/ready` (readiness: journal writable, core, event loop, a brain); lifespan opens the journal (running recovery), optionally auto-resumes, starts the autonomy loop if enabled.
 - **Entry point:** [`server.py`](../backend/syrax/server.py): `app`, `lifespan`, `Session.boot/handle/close`, `ws_endpoint`, `main` (uvicorn on `SYRAX_HOST:SYRAX_PORT`).
 - **Important files:** `server.py` only; tests in `test_bridge.py`, `test_voice.py`, `test_submit_race.py`, `test_stop_source.py`.
 - **Dependencies:** fastapi, uvicorn, `syrax.core`, `syrax.journal`, `syrax.brains`, `syrax.voice`, `syrax.briefing`.
@@ -321,7 +321,7 @@ Each component below uses its exact name from [`system_map.json`](system_map.jso
 - **Inputs:** `--dev`, `--setup`, `--gate`, `--install-service`, `--uninstall-service`, `--status`, `--stop`, hidden `--service`; env `SYRAX_PORT`, `SYRAX_UI_PORT`, `SYRAX_OPEN_UI`.
 - **Outputs:** two processes in their own process groups (`python -m syrax.server`, `npx next start|dev`), `syrax.pid`, `syrax.log` (service mode outside systemd).
 - **Persistence:** the login service definition; `syrax.pid`, `syrax.log` at the repo root.
-- **Failure behavior:** either child exiting makes the launcher stop the other and exit; systemd restarts after 5 s on failure, launchd on unsuccessful exit; on Windows the task or `SYRAX.vbs` starts SYRAX again at the next login (no restart-on-failure supervisor). A service start that finds the ports busy steps aside quietly.
+- **Failure behavior:** the two children are not equal (`syrax.py:supervise`). When the core exits, the launcher stops the UI and exits. When the UI exits, the launcher starts it again and the core keeps running; after 5 UI restarts in 10 minutes it stops restarting the UI and the core runs on without it. After a launcher exit systemd restarts after 5 s on failure, launchd on unsuccessful exit; on Windows the task or `SYRAX.vbs` starts SYRAX again at the next login (no restart-on-failure supervisor). A service start that finds the ports busy steps aside quietly.
 
 ## 4. Supporting modules
 
@@ -392,4 +392,4 @@ All CURRENT and tested (`test_<name>.py` beside each). Since 2026-10-12 every mo
 | Tool | Error text returned to the model, `tool_result{ok:false}` → `tool.failed` journaled, the agent decides the next step; timeouts kill the python child; repeated identical calls are refused as loops. | `agent.py:execute_tool`, `tools.py` |
 | Autonomy cycle | Derivation or cycle exceptions are logged and the loop continues at the next interval; a busy core yields `BUSY` and the objective returns to `OPEN`. | `autonomy.py` |
 | Dev loop release | `BLOCKED` gate or rejected review → rollback to the snapshot, `rollback.created`; a task ending with uncommitted self-edits is rolled back by the core so a restart never loads half-finished code. | `devloop.py`, `core.py:_clean_repo_after_task` |
-| Launcher / child process | If the backend or UI exits, `syrax.py` stops the other and exits; systemd restarts it after 5 s, launchd on unsuccessful exit; on Windows the Task Scheduler task or `SYRAX.vbs` in the Startup folder starts it again at the next login. | `syrax.py:launch/install_service` |
+| Launcher / child process | If the backend exits, `syrax.py` stops the UI and exits. If the UI exits, `syrax.py` restarts it (at most 5 times in 10 minutes, then it leaves the UI down) and the backend keeps running either way. After the launcher exits, systemd restarts it after 5 s, launchd on unsuccessful exit; on Windows the Task Scheduler task or `SYRAX.vbs` in the Startup folder starts it again at the next login. | `syrax.py:supervise/launch/install_service` |

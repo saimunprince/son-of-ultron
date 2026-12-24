@@ -4,7 +4,10 @@ Read this on a fresh machine: how to set SYRAX up again, what to back up before
 wiping an OS, and the operating rules that proved necessary. What exists and
 how well it is verified lives in the documents linked below.
 
-**2026-09-30 — moved to Windows 11.** The OS was wiped; the repo now runs
+**Current (since 2026-10-28):** SYRAX runs on Linux again, on the owner's main PC. Windows is no longer the daily
+machine: it is tested through the host checks in [`hostchecks/TEST_PLAN.md`](hostchecks/TEST_PLAN.md).
+
+**History, 2026-09-30 — moved to Windows 11** (written then; it describes that move, not today). The OS was wiped; the repo then ran
 natively on Windows (no WSL). What changed: `syrax/sysinfo.py` answers RAM,
 load, battery and uptime on both platforms; `desktop.py` has a Windows backend
 (Start Menu apps, `os.startfile`, media/volume keys, PIL screenshots,
