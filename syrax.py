@@ -12,6 +12,9 @@
     python syrax.py --testhere          the host check and the release gate, one report (docs/hostchecks/TEST_PLAN.md)
     python syrax.py --backup            verified copy of the journal, config and keys into <secrets folder>/backups
     python syrax.py --restore DIR       put a backup folder back (SYRAX must be stopped)
+    python syrax.py --open              open the UI in your browser, paired with this SYRAX (the token in the link)
+    python syrax.py --token             print the token a script needs to talk to the core
+    python syrax.py --lock              rewrite backend/requirements.lock from the venv (after a passing test run)
 
 Missing pieces are installed on first run: the backend venv (uv or venv),
 Python requirements, frontend node_modules, and config.toml from the example.
@@ -28,6 +31,8 @@ import argparse
 from contextlib import contextmanager
 import json
 import os
+import platform
+import re
 import shutil
 import signal
 import socket
@@ -127,6 +132,137 @@ def run(cmd: List[str], cwd: Path = ROOT, check: bool = True, **kw) -> subproces
 
 
 # ——— setup ———
+# Audit 2026-12-24: backend/requirements.lock (the exact versions the suite last passed with) was installed by
+# nothing, so two installs a week apart got different packages. setup() installs from it now, when it is for this
+# machine. The rule, in lock_problem(): the lock's header carries a marker line
+#     # syrax-lock: platform=linux machine=x86_64 python=3.12
+# and the lock is used only when all three name this platform, this processor and the venv's Python, and when it pins
+# every package the requirements files declare. It is a list of exact versions taken from one working environment
+# (wheels for one platform among them), not a resolution for every platform, so anywhere else, with no marker, or
+# with a package it does not pin, the installer says why and installs from requirements-syrax.txt as it always did.
+LOCK_MARKER = re.compile(r"^#\s*syrax-lock:\s*(.+?)\s*$", re.M)
+REQUIREMENT_FILES = ("requirements-syrax.txt", "requirements.txt")
+
+
+def lock_target(text: str) -> Optional[dict]:
+    """What a lock says it is for: {"platform", "machine", "python"}; None with no marker or an incomplete one."""
+    m = LOCK_MARKER.search(text)
+    if not m:
+        return None
+    fields = dict(part.split("=", 1) for part in m.group(1).split() if "=" in part)
+    return fields if {"platform", "machine", "python"} <= set(fields) else None
+
+
+def this_machine(python: str) -> dict:
+    """The same three facts about this computer; `python` is the venv's version ("3.12")."""
+    kind = "windows" if WINDOWS else "macos" if MACOS else "linux" if sys.platform.startswith("linux") else sys.platform
+    return {"platform": kind, "machine": platform.machine().lower().replace("amd64", "x86_64"), "python": python}
+
+
+def _requirement_name(line: str) -> str:
+    return re.sub(r"[-_.]+", "-", re.split(r"[<>=!~\[; ]", line, maxsplit=1)[0]).lower()
+
+
+def _requirement_lines(path: Path) -> List[str]:
+    out = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line and not line.startswith("-"):
+            out.append(line)
+    return out
+
+
+def lock_problem(backend: Path, machine: dict) -> Optional[str]:
+    """Why the lock is not used on this computer; None when it is."""
+    lock = backend / "requirements.lock"
+    try:
+        text = lock.read_text(encoding="utf-8")
+    except OSError:
+        return "there is no requirements.lock"
+    target = lock_target(text)
+    if target is None:
+        return "requirements.lock does not say which platform it is for"
+    for key in ("platform", "machine", "python"):
+        if target[key] != machine.get(key):
+            return f"requirements.lock is for {key} {target[key]}, this is {machine.get(key) or 'unknown'}"
+    pinned = {_requirement_name(line) for line in _requirement_lines(lock) if "==" in line}
+    try:
+        declared = {_requirement_name(line) for name in REQUIREMENT_FILES for line in _requirement_lines(backend / name)}
+    except OSError as e:
+        return f"a requirements file could not be read ({type(e).__name__})"
+    missing = sorted(declared - pinned)
+    if missing:
+        return f"requirements.lock does not pin {', '.join(missing[:5])}"
+    return None
+
+
+def requirements_choice(backend: Path, machine: dict) -> tuple:
+    """(the file to install from, why the lock is not it or None)."""
+    problem = lock_problem(backend, machine)
+    return (backend / "requirements.lock", None) if problem is None else (backend / "requirements-syrax.txt", problem)
+
+
+def requirements_cmd(uv: Optional[str], py: Path, source: Path) -> List[str]:
+    if uv:
+        return [uv, "pip", "install", "--python", str(py), "-r", str(source)]
+    return [str(py), "-m", "pip", "install", "-q", "-r", str(source)]
+
+
+def _mtime(path: Path) -> str:
+    try:
+        return str(path.stat().st_mtime_ns)
+    except OSError:
+        return "-"
+
+
+def requirements_stamp(backend: Path) -> str:
+    """What the last install was made from: the three files' change times. A changed lock reinstalls."""
+    return ":".join(_mtime(backend / name) for name in (*REQUIREMENT_FILES, "requirements.lock"))
+
+
+def requirements_current(saved: str, backend: Path) -> bool:
+    """The venv was installed from these files. A stamp from before 2026-12-24 names the two requirements files only:
+    when those still match, the environment is the working one the lock was written from, so it is not reinstalled
+    during an upgrade (the caller writes the new stamp); a later change to the lock does reinstall."""
+    new = requirements_stamp(backend)
+    return saved == new or (saved.count(":") == 1 and saved == new.rsplit(":", 1)[0])
+
+
+def frontend_install_cmd(npm: str, frontend: Path) -> List[str]:
+    """`npm ci` installs exactly what package-lock.json names and never rewrites it; it needs that file. It is only
+    ever run when node_modules is absent (it would delete one), which is the one case setup() installs in."""
+    how = "ci" if (frontend / "package-lock.json").is_file() and not (frontend / "node_modules").exists() else "install"
+    return [npm, how, "--no-audit", "--no-fund"]
+
+
+def venv_python_version(py: Path) -> str:
+    try:
+        out = subprocess.run([str(py), "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out if re.fullmatch(r"\d+\.\d+", out) else ""
+
+
+def install_requirements(py: Path) -> None:
+    source, why_not = requirements_choice(BACKEND, this_machine(venv_python_version(py)))
+    uv = which("uv")
+    if why_not is None:
+        say("installing Python requirements from requirements.lock, the exact versions the tests last passed with "
+            "(first run takes a few minutes)...")
+        try:
+            run(requirements_cmd(uv, py, source), cwd=BACKEND)
+            return
+        except subprocess.CalledProcessError:
+            # a pinned version that was withdrawn, or has no build for this computer after all: the old way still works
+            say("the locked versions could not be installed; installing from requirements-syrax.txt instead "
+                "(versions may differ from the tested set)")
+            source = BACKEND / "requirements-syrax.txt"
+    else:
+        say(f"installing Python requirements from requirements-syrax.txt ({why_not}; versions are the newest the "
+            "ranges allow, not a tested set; first run takes a few minutes)...")
+    run(requirements_cmd(uv, py, source), cwd=BACKEND)
+
 
 def setup(verbose: bool = True) -> None:
     """Install whatever is missing. Safe to run every time."""
@@ -143,27 +279,68 @@ def setup(verbose: bool = True) -> None:
         if not py.exists():
             die("venv creation failed")
     marker = VENV / ".syrax-requirements"
-    req = BACKEND / "requirements-syrax.txt"
-    stamp = f"{req.stat().st_mtime_ns}:{(BACKEND / 'requirements.txt').stat().st_mtime_ns}"
-    if not marker.exists() or marker.read_text().strip() != stamp:
-        say("installing Python requirements (first run takes a few minutes)...")
-        uv = which("uv")
-        if uv:
-            run([uv, "pip", "install", "--python", str(py), "-r", str(req)], cwd=BACKEND)
-        else:
-            run([str(py), "-m", "pip", "install", "-q", "-r", str(req)], cwd=BACKEND)
-        marker.write_text(stamp)
+    saved = marker.read_text().strip() if marker.exists() else ""
+    if not saved or not requirements_current(saved, BACKEND):
+        install_requirements(py)
+    if saved != requirements_stamp(BACKEND):
+        marker.write_text(requirements_stamp(BACKEND))
     if not (FRONTEND / "node_modules").is_dir():
         npm = which("npm")
         if not npm:
             die("Node.js is not installed (npm not found). Install Node 22+ from https://nodejs.org and rerun.")
-        say("installing frontend packages (npm install)...")
-        run([npm, "install", "--no-audit", "--no-fund"], cwd=FRONTEND)
+        cmd = frontend_install_cmd(npm, FRONTEND)
+        say(f"installing frontend packages (npm {cmd[1]})...")
+        run(cmd, cwd=FRONTEND)
     if not CONFIG.exists():
         shutil.copy(CONFIG_EXAMPLE, CONFIG)
         say(f"created {CONFIG.relative_to(ROOT)} from the example (no key needed to boot)")
     if verbose:
         say("setup complete")
+
+
+LOCK_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9._+!-]+$")
+
+
+def lock_text(frozen: List[str], machine: dict, today: str) -> str:
+    """The lock file for a list of installed packages (`pip freeze`). ValueError names a line that is not an exact
+    version from the package index (an editable install, a local path): such a line cannot be reproduced elsewhere."""
+    lines = sorted({line.strip() for line in frozen if line.strip()}, key=str.lower)
+    bad = [line for line in lines if not LOCK_LINE.match(line)]
+    if bad:
+        raise ValueError(f"not an exact version from the package index: {bad[0]}")
+    if not lines:
+        raise ValueError("the environment lists no package")
+    head = (f"# The exact versions installed in backend/.venv on {today}, written by `python syrax.py --lock`.\n"
+            "# Write it only from an environment the full test suite has just passed in. syrax.py installs from this file\n"
+            "# when the marker below names the computer it runs on, and from requirements-syrax.txt anywhere else.\n"
+            f"# syrax-lock: platform={machine['platform']} machine={machine['machine']} python={machine['python']}\n")
+    return head + "\n".join(lines) + "\n"
+
+
+def write_lock() -> int:
+    """`--lock`: requirements.lock rewritten from what the venv holds now. Installs and downloads nothing."""
+    py = venv_python()
+    if not py.exists():
+        say("there is no backend venv yet: run python syrax.py --setup first")
+        return 1
+    uv = which("uv")
+    cmd = [uv, "pip", "freeze", "--python", str(py)] if uv else [str(py), "-m", "pip", "freeze"]
+    done = subprocess.run(cmd, cwd=str(BACKEND), capture_output=True, text=True)
+    if done.returncode != 0:
+        say(f"could not list the installed packages: {done.stderr.strip()[-300:]}")
+        return 1
+    machine = this_machine(venv_python_version(py))
+    try:
+        text = lock_text(done.stdout.splitlines(), machine, time.strftime("%Y-%m-%d"))
+    except ValueError as e:
+        say(f"requirements.lock was not changed: {e}")
+        return 1
+    lock = BACKEND / "requirements.lock"
+    lock.write_text(text, encoding="utf-8", newline="\n")
+    problem = lock_problem(BACKEND, machine)
+    say(f"wrote {lock.relative_to(ROOT)}: {text.count('==')} packages for {machine['platform']} {machine['machine']}, "
+        f"Python {machine['python']}" + (f". Note: {problem}" if problem else ""))
+    return 0
 
 
 def check_config() -> None:
@@ -353,6 +530,45 @@ def _ws_token() -> str:
         if tok:
             return tok
     return ""
+
+
+def pairing_link(token: str, ui_port: Optional[int] = None) -> str:
+    """The UI's address with the token in the fragment (audit 2026-12-24, backend/syrax/auth.py). The part after `#`
+    is never sent to a server, so neither the UI's server nor its log sees it; the page reads it once, keeps it in
+    this browser's storage and removes it from the address bar. Always `localhost`: a browser keeps storage per
+    origin, and http://127.0.0.1:3000 would be another one."""
+    from urllib.parse import quote
+
+    return f"http://localhost:{ui_port or UI_PORT}/#token={quote(token, safe='')}"
+
+
+def _pairing_token() -> str:
+    """The token for the owner's browser: read from its file, created (auth.token) when no core has made it yet."""
+    tok = _ws_token()
+    if tok:
+        return tok
+    try:
+        _secrets()
+        from syrax import auth
+
+        return auth.token()
+    except (ImportError, OSError):
+        return ""
+
+
+def open_ui(opener: Optional[Callable[[str], bool]] = None, announce: Optional[Callable[[str], None]] = None) -> bool:
+    """Open the UI in the owner's browser, paired. The link carries the token, so it is handed to the browser and
+    never written to the service log: `announce` is given it only when no browser could be opened (`--open` prints
+    it for the human to open by hand; a service start passes nothing and stays silent)."""
+    tok = _pairing_token()
+    link = pairing_link(tok) if tok else f"http://localhost:{UI_PORT}"
+    try:
+        opened = bool((opener or webbrowser.open)(link))
+    except Exception:  # webbrowser.Error with no browser at all, an OSError from a broken one
+        opened = False
+    if not opened and announce is not None:
+        announce(link)
+    return opened
 
 
 def _stop_url() -> str:
@@ -770,9 +986,9 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
         comps.append(core)
         comps.append(Component("ui", ui_cmd, FRONTEND, log))
         say(f"core  : ws://127.0.0.1:{BACKEND_PORT}/ws")
-        say(f"orb UI: http://localhost:{UI_PORT}")
+        say(f"orb UI: http://localhost:{UI_PORT}  (a browser that has not been paired yet: python syrax.py --open)")
         PID_FILE.write_text(str(os.getpid()))
-        open_ui = opens_ui_at_start(service, os.getenv("SYRAX_OPEN_UI"), _uptime_s)
+        open_at_start = opens_ui_at_start(service, os.getenv("SYRAX_OPEN_UI"), _uptime_s)
         started = time.time()
         core_started, answered_at = started, None
         settled = commit is None  # nothing left to watch: recorded as known-good, or the fallback answered
@@ -827,10 +1043,11 @@ def launch(dev: bool, service: bool, watch: bool = False) -> int:
             elif action == "give_up_ui":
                 say(f"ui exited {UI_MAX_RESTARTS} times in {UI_RESTART_WINDOW_S // 60} min; the core keeps running without it.")
                 ui_given_up = True
-            if open_ui and time.time() - started < 120 and both_answer():
+            if open_at_start and time.time() - started < 120 and both_answer():
                 # the browser UI is the only face: the desktop app was removed 2026-12-02 (owner's call)
-                webbrowser.open(f"http://localhost:{UI_PORT}")
-                open_ui = False
+                # audit 2026-12-24: opened with the token in the fragment, so this browser is paired (auth.py)
+                open_ui()
+                open_at_start = False
     finally:
         shutdown()
         if PID_FILE.exists() and PID_FILE.read_text().strip() == str(os.getpid()):
@@ -1016,7 +1233,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="host check and release gate on this computer, one report in docs/hostchecks (extras: hands, camera)")
     ap.add_argument("--backup", action="store_true", help="copy the journal, brains, memory and config into the secrets folder's backups (verified, 7 kept)")
     ap.add_argument("--restore", metavar="DIR", help="put a backup folder back into backend/config; refuses while SYRAX runs")
-    ap.add_argument("--token", action="store_true", help="print the token a non-browser client needs for /ws, /live and the voice endpoints")
+    ap.add_argument("--token", action="store_true", help="print the token every client of the core needs (a script sends it as ?token= on /ws and /live, X-SYRAX-Token on HTTP)")
+    ap.add_argument("--open", action="store_true", help="open the UI in your browser, paired with this SYRAX (prints the link when no browser can be opened)")
+    ap.add_argument("--lock", action="store_true", help="rewrite backend/requirements.lock from the venv's installed versions (after a passing test run)")
     ap.add_argument("--phone", choices=("on", "off", "show"), help="the phone page (watch + emergency stop only, on the home WiFi): turn it on or off, or print its link; on/off take effect at the next restart")
     ap.add_argument("--stop", action="store_true", help="stop the running SYRAX")
     ap.add_argument("--restart", action="store_true", help="stop, then start in the background")
@@ -1024,7 +1243,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--self-restart", action="store_true", help=argparse.SUPPRESS)  # set by --respawn: not a human's restart
     ap.add_argument("--service", action="store_true", help=argparse.SUPPRESS)  # set by the login service
     a = ap.parse_args(argv)
-    if a.token or a.phone or a.backup or a.restore:
+    if a.token or a.open or a.phone or a.backup or a.restore:
         migrate_secrets()  # these read or copy the keys and tokens (skipped while a SYRAX runs)
     if a.token:
         sys.path.insert(0, str(BACKEND))
@@ -1032,6 +1251,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         print(auth.token())
         return 0
+    if a.open:
+        # the link carries the token: printed only here, to the human who asked, and only when no browser opened
+        if not open_ui(announce=lambda link: print(f"Open this link in the browser on this computer (keep it private):\n{link}")):
+            return 0
+        print("Opened the SYRAX UI in your browser, paired." + ("" if port_in_use(UI_PORT) else
+              f" Nothing answers on port {UI_PORT} yet: start SYRAX (python syrax.py), then reload the page."))
+        return 0
+    if a.lock:
+        return write_lock()
     if a.phone:
         sys.path.insert(0, str(BACKEND))
         from syrax import phone

@@ -1,6 +1,8 @@
 # The exact versions SYRAX's suite last passed with on Linux (Python 3.12), written 2026-12-15 from the working
-# environment (audit 2026-12-15: requirements.txt has no exact pins). Not used by the installer: requirements.txt
-# and requirements-syrax.txt stay the source. To reproduce a known-good set: pip install -r requirements.lock
+# environment (audit 2026-12-15: requirements.txt has no exact pins). requirements.txt and requirements-syrax.txt stay
+# the source of what is needed. Since 2026-12-24 syrax.py installs from this file when the marker below names the
+# computer it runs on, and from requirements-syrax.txt anywhere else. `python syrax.py --lock` rewrites it.
+# syrax-lock: platform=linux machine=x86_64 python=3.12
 aiofiles==24.1.0
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
