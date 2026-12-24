@@ -32,13 +32,20 @@ Unmeasurable values (no battery, no /proc) are never treated as pressure.
 
 ## Journal maintenance (real idle work)
 
-When a cycle finds no open objective and maintenance is due (once per 24 h,
-`meta.last_maintenance`), `Journal.maintain(retain_days=30)`:
+Since 2026-12-24 a housekeeping loop of its own (`housekeeping.py`, started by the
+server; `SYRAX_HOUSEKEEPING=0` switches it off) runs the daily backup and this
+maintenance whenever they are due and SYRAX is idle, whatever autonomy does. Before,
+both ran only inside an idle autonomy cycle, so with autonomy off they never ran.
+An idle cycle still calls the same function; whoever comes second finds nothing due.
+
+When maintenance is due (once per 24 h, `meta.last_maintenance`),
+`Journal.maintain(retain_days=30)`:
 
 - for tasks that ended more than 30 days ago: deletes `think` and `brain.*`
   events and empties the saved checkpoint context;
 - keeps task rows, tool/ask/final/checkpoint events, verifications, knowledge,
   objectives and skills;
+- removes the stored vectors of texts no fact holds any more;
 - truncates the WAL (`PRAGMA wal_checkpoint(TRUNCATE)`);
 - journals `maintenance.completed` with measured counts and sizes.
 

@@ -473,6 +473,9 @@ figures.
 | `SYRAX_CYCLE_INTERVAL` | `120` seconds between autonomous cycles |
 | `SYRAX_AUTOPUSH` | `0` (set `1` to let `release` push its commits) |
 | `SYRAX_QUIET_HOURS` | unset (e.g. `23-7`: no autonomous cycles in that window) |
+| `SYRAX_HOUSEKEEPING` | `1` (set `0` to switch off the daily backup and journal pruning loop) |
+| `SYRAX_UNDERSTAND` | `1` (set `0` to switch off the intent record and the clarifying note) |
+| `SYRAX_MEANING_STORE` | `1` (set `0` to keep fact vectors in memory only) |
 | `NEXT_PUBLIC_SYRAX_WS` | `ws://127.0.0.1:8765/ws` |
 
 The agent executes code on this machine. The server binds to localhost only and

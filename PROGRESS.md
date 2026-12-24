@@ -4,21 +4,65 @@ The short, current page: where SYRAX stands now, what was done, what is next. Up
 Detail lives in [docs/AUDIT_2026-10-28.md](docs/AUDIT_2026-10-28.md) (findings and the open list), the commit
 messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
-## Now (2026-12-20, +0600)
+## Now (2026-12-24, +0600)
 
-- **Quality:** run #63, 88.6 % of 70 cases (2026-12-15).
-- **Connectors:** news feeds and the notes search work now; the calendar, mail and GitHub notifications are built
-  and wait for the owner's files in the secrets folder (see Done).
-- **Stage:** a full audit ran on 12-15 (security, reliability, code and tests, and a comparison with current agent
-  systems). Its fixes are gated GREEN and merged in five rounds (see Done, 2026-12-15); what is left is in Known limits.
-- **Live SYRAX:** runs on `main` as a login service, browser UI only, autonomy level 5, emergency stop off. It restarts
-  itself into new code through systemd. Ollama runs with a 16,384-token context. The generated documents now publish
-  weekly.
-- **Last 14 days (journal):** 562 tasks, 534 ended SUCCESS; tool calls failed 7.7 %; 1,114 brain failovers against
-  2,169 answers (Gemini's free quota and a Cerebras key answering 402); quality runs between 70 % and 100 %.
+- **Stage:** the production mission of 12-24 is on branch `production-mission`, gated GREEN, **not merged and not
+  pushed yet**: it waits for the owner's word. Its audit, what was fixed and the verdict:
+  [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md), [docs/CHANGELOG.md](docs/CHANGELOG.md),
+  [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
+- **Quality:** run #63, 88.6 % of 70 cases (2026-12-15). No run on the new code yet: it is the first thing to do
+  after the merge.
+- **Memory retrieval, measured for the first time:** MRR 0.561 before, 0.723 now, 0.845 with the local embedding
+  model (`python -m syrax.membench`).
+- **Connectors:** news feeds and the notes search work; the calendar, mail and GitHub notifications are built and
+  wait for the owner's files in the secrets folder.
+- **Live SYRAX:** still runs on `main` (the code of 12-20) as a login service, autonomy level 5, emergency stop off.
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-24: production mission (on branch `production-mission`)
+
+A full audit of the repository in four parts, then fixes for what it found. Each fix has a test. The details per
+finding are in [docs/PRODUCTION_AUDIT.md](docs/PRODUCTION_AUDIT.md).
+
+- **Baseline first:** the gate on `main` before any change: 3,711 tests passed, 1 failed (a real, small defect:
+  the launcher's Python was not put first on `PATH` when it stood further back; fixed).
+- **Security:** `data_query` could read the secrets folder (keys, backups) and the owner's home for SYRAX's own
+  work. Closed in the tool and in the permission gate.
+- **A resume no longer repeats what already ran:** calls completed after the last saved point are listed, the
+  task needs the owner's confirmation, and the resumed agent is told not to repeat them.
+- **A failed send counts as "may have gone out"** unless the error proves nothing left; a mail draft is marked
+  before sending.
+- **Backups and journal pruning run without autonomy** (new `housekeeping.py`). Before, with autonomy off there
+  was never a backup.
+- **`/ready`** checks the journal, the core, the event loop and the brains; `/health` stays the liveness answer.
+- **A restart is not recorded as the owner's stop** any more; the owner's uncommitted edits are safe when the
+  list of changed files cannot be read.
+- **Journal:** two indexes (the two most used queries: 25 ms → under 1 ms on the real journal); a newer file is
+  refused by older code; the TODAY replay shows the newest events of a busy day.
+- **One intent record per request** (new `understand.py`): what the owner said, what SYRAX assumed, what is
+  ambiguous. For an ambiguous request that would change something ("delete the old files") SYRAX is told to ask
+  one short question first. Covered by tests; **not yet tried live**.
+- **The small budget and the lighter brain no longer catch real work**: questions about the present, long
+  answers, the owner's own machine, short instructions ("update the readme"), and follow-ups ("yes, go ahead").
+- **Memory:** an inference cannot become the owner's word through a stray "remember"; rules and preferences
+  never leave the prompt; recall weighs rare words and fuses words with meaning; fact vectors are kept across
+  restarts; every fact is searched, not the newest 300; a new city replaces the old one; automatic facts weigh
+  less than an explicit "remember"; `know` hides a quality run's fixtures.
+- **Measured now:** a memory retrieval benchmark (new `membench.py`) and six ledger measures (failures by origin,
+  routing held and success, simple-budget overrun, ambiguous requests and how they ended).
+- **Two scoring bugs:** calibration scored the first prediction, not the last; a plan ending in an unchecked step
+  could never be finished.
+- **UI:** a frozen core is noticed (45 s liveness timeout); a page error no longer blanks the page; the reset
+  notice says the conversation is cleared and memory is kept.
+- **Install:** verified in a fresh clone (setup, tests, UI build, start, `/ready`, clean stop). The upgrade was
+  rehearsed on a copy of the real journal: 0.12 s, no row lost. CI runs the type check; `setup.py` reads the
+  requirement files.
+- **Documents:** eight new ones (audit, cognitive engine, memory, routing, learning, security model, deployment,
+  testing, changelog, readiness) and four stale statements corrected.
+- **Not done, and why:** everything that needs `agent.py` or `brains.py` (capability profiles, escalation to a
+  stronger brain, tokens per task, the memory block in own-work prompts); see the readiness report.
 
 ### 2026-12-20, afternoon: a third boot animation
 
@@ -1750,6 +1794,9 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
 ## Open
 
 - **Needs the owner:**
+  - **The production mission:** say whether to merge `production-mission` into `main`, restart the live SYRAX on
+    it and push. Then: approve or refuse the changes that need `agent.py` / `brains.py`
+    (docs/PRODUCTION_READINESS.md, section 14).
   - **More free brain keys** (Cerebras, GitHub Models, Mistral, OpenRouter, Upstage): Gemini's free quota runs out
     several times a day. Keys go in through the UI's brain panel, never in chat or git.
   - **The Windows PC:** `git pull`, then "test SYRAX" again for this round (docs/hostchecks/TEST_PLAN.md).
@@ -1762,6 +1809,7 @@ The owner had ChatGPT read a SYRAX log from the office PC. Checked against the r
   - **Offline Bengali speech:** `SYRAX_WHISPER_MODEL=small`, a 460 MB download.
   - **Try the new parts:** say "watch me", cover the lens with a palm while SYRAX speaks; "reset style".
 - **Known limits:**
+  - Production mission 2026-12-24, still open: the list in docs/PRODUCTION_READINESS.md (known limits, risks).
   - Audit 2026-12-15, still open: CI runs by hand and on pull requests, not on every push; a request made
     during the weekly publish still runs beside it; the carry-out rule judges length, not content.
   - Ollama (qwen3 4B on the CPU) takes about 3 minutes for a 9,000-token request and is weak at finding a fact in
