@@ -1,0 +1,5 @@
+# How SYRAX says a name. Copy this file to pronounce.txt (same folder) and write your own pairs:
+#   as written = as spoken
+# Whole words only; capital letters do not matter. Only the voice changes, never the text on the screen.
+nginx = engine x
+SQLite = S Q lite

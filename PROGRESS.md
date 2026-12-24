@@ -26,6 +26,12 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
 
 ## Done
 
+### 2026-12-24, late: how a name is said
+
+- `backend/config/pronounce.txt` (the owner's, not in git; `pronounce.example.txt` shows the form): one pair per
+  line, `as written = as spoken`. Whole words, capital letters ignored, the longer entry first, one pass. Only what
+  the voice is given changes; the text on the screen stays. No file, nothing changes. Tests: `test_pronounce.py` (7).
+
 ### 2026-12-24, late: quiet mode (meeting, recording, gaming, do not disturb)
 
 - Quiet hours were by the clock only. Now also by what the human does (`quietmode.py`, tool `quiet_mode`):

@@ -30,6 +30,7 @@ backend/logs/
 *.log
 backend/.syrax-browser/
 backend/config/memory.json
+backend/config/pronounce.txt
 backend/config/history.jsonl
 backend/config/*.tmp
 # memory exports (memory_export / python -m syrax.memory --export): the human's facts, never committed

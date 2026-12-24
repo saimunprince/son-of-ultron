@@ -82,6 +82,12 @@ def speakable(text: str) -> str:
     text = re.sub(r"[*_#>|~]+", " ", text)
     text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.M)
     text = re.sub(r"\s+", " ", text).strip()
+    try:  # the owner's pronunciation list (pronounce.py); a broken file never silences the voice
+        from syrax import pronounce
+
+        text = pronounce.apply(text)
+    except Exception:
+        pass
     if len(text) > MAX_TTS_CHARS:
         cut = text[:MAX_TTS_CHARS]
         text = cut[: cut.rfind(". ") + 1] or cut
