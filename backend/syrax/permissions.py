@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from syrax import guard, netsafe, paths
+from syrax import dryrun, guard, netsafe, paths
 from syrax.journal import BACKEND_ROOT
 
 REPO_ROOT = BACKEND_ROOT.parent
@@ -1099,6 +1099,9 @@ def decide(decision: Decision, kind: str, goal: str, consents: Iterable[Tuple[st
         if any(h not in (guard.WEAKENS_GUARD_WHY, guard.SELF_CONTROL_WHY) for h in decision.harm):
             why += "; SYRAX must not harm the host"
         return Verdict("refuse", None, why)
+    if decision.level != READ_ONLY and dryrun.active(kind, goal):
+        # 2026-12-24: the human asked to see the steps, not to have them done. Reading stays open.
+        return Verdict("refuse", None, dryrun.line(decision.reason or decision.tool))
     if decision.inside:
         hosts = sorted({netsafe.host_of(u) for u in decision.inside})
         if kind in ("autonomous", "eval"):

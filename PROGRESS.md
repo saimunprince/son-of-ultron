@@ -18,11 +18,34 @@ messages, and [SYRAX_STATUS.md](SYRAX_STATUS.md) (the older measured snapshot).
   wait for the owner's files in the secrets folder.
 - **Live SYRAX:** runs on `main` (`41f81a0`), autonomy level 5, emergency stop off; `/ready` 200. A forged Origin
   without the token gets 401. The browser must be paired once: `python syrax.py --open`.
+- **New this evening:** a dry run ("dry run: ..." shows the steps and does nothing) and SYRAX letting go of the
+  keyboard and mouse while the human uses them; see Done.
 - **Next:** the owner pairs the browser and looks at the pairing screen (nobody has clicked it yet); a full
   quality run on the live instance; ideas from OpenJarvis wait for the owner's pick.
 - **Open:** see Open below.
 
 ## Done
+
+### 2026-12-24, evening: a dry run, and SYRAX lets go when the human takes the mouse
+
+Two ideas taken from reading other open assistants (ideas only, no code): what SYRAX did not have yet.
+
+- **Dry run.** "dry run: open Notepad and type hello" (also "without actually doing it", "don't actually delete
+  anything", "just show me what you would do"): SYRAX reads what it needs (screenshot, `find_text`, files, a search)
+  and names each step; nothing is done. The rule sits at the gate (`permissions.decide`, `dryrun.py`): in a dry run
+  every call that is not read-only is refused with "DRY RUN, nothing was done. This step would have been: ...", for
+  every tool (the desktop, the editor, `python_execute`, skills, the browser, memory). It reads the human's own
+  words only: SYRAX's own work has no dry run, and words on a page cannot turn it on or off. Harm to the host is
+  still named as harm. `SYRAX_DRY_RUN=1` makes every conversation a dry run.
+- **SYRAX lets go of the keyboard and mouse while the human uses them** (`handsyield.py`). Before each typing or
+  clicking step the input idle time is read (GNOME's idle monitor, Windows' `GetLastInputInfo`). Input that came
+  after SYRAX's own last step is the human's: SYRAX waits until they have been still for 2 s and says that it
+  waited; when they are still busy after 8 s the step is not done and the answer says so. The first step of a run
+  is never held. Where the idle time cannot be read nothing is held; the corner failsafe stays.
+  `SYRAX_HANDS_YIELD=0` turns it off.
+- **Already there, so not built again:** checking each step on the screen. Every typing, key and click step
+  already answers with the window in front and whether the screen changed (2026-11-26).
+- Tests: `test_dryrun.py` (35).
 
 ### 2026-12-24, second round: security, privacy, brains, verification
 

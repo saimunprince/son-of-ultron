@@ -43,6 +43,7 @@ os.environ["SYRAX_ESCALATION"] = "0"
 os.environ["SYRAX_APP_USAGE"] = "0"
 # 2026-12-20: the self-model does not open a connection to measure the network in a test (selfmodel.network)
 os.environ["SYRAX_NET_CHECK"] = "0"
+os.environ["SYRAX_HANDS_YIELD"] = "0"  # the real idle monitor is not read in tests; test_handsyield turns it on with its own reader
 # 2026-12-24: a test server never starts the housekeeping loop (housekeeping.py: the real daily backup and the
 # journal's pruning); its own tests call tick() by hand
 os.environ["SYRAX_HOUSEKEEPING"] = "0"

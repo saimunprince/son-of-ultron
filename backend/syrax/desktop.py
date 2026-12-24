@@ -810,7 +810,8 @@ class DesktopControl(BaseTool):
         "(on Windows Microsoft Store apps such as WhatsApp included), never a file search. On Windows also: type text into the focused window "
         "(type_text), press keys (hotkey, e.g. ctrl+c, alt+tab), click at screen pixels (click) or on what the screen shows by its words (click_text: a button, menu, tab, link or text; find_text only says where it is), switch dark mode "
         "(dark_mode) and turn the display off (display_off); the human stops typing and clicking by moving the "
-        "mouse to the top-left corner. To delete the human's own files, use trash: it goes to the Recycle Bin and can be restored. camera takes one photo with the webcam when the human asks to be seen; you see the photo. view shows you an image or a video file (target: its path; a file the human dropped or pasted is in uploads): you see the picture, or six frames of the video. phone uses the human's Android phone (connected over adb, its apps already signed in, WhatsApp too) the way a human does: value status, screen (you see a picture), ui (what the screen shows and where, with x,y), tap (target: the words on it, e.g. Send, or 'x,y' in the picture's pixels), type (target: the text; English letters only), key (target: back, home, recents, enter, delete...), swipe (target: up, down, left, right), open (target: an app name or a link, e.g. https://wa.me/8801XXXXXXXXX?text=Hi opens that WhatsApp chat with the text written). Read the screen again after every step to see what happened. (Use the browser_* tools only when YOU need to read or operate a web page.)"
+        "mouse to the top-left corner, and SYRAX waits or lets go when the human uses the keyboard or mouse between its steps."
+        " When the human asks for a dry run, each step is refused with what it would have been: list the steps, do nothing. To delete the human's own files, use trash: it goes to the Recycle Bin and can be restored. camera takes one photo with the webcam when the human asks to be seen; you see the photo. view shows you an image or a video file (target: its path; a file the human dropped or pasted is in uploads): you see the picture, or six frames of the video. phone uses the human's Android phone (connected over adb, its apps already signed in, WhatsApp too) the way a human does: value status, screen (you see a picture), ui (what the screen shows and where, with x,y), tap (target: the words on it, e.g. Send, or 'x,y' in the picture's pixels), type (target: the text; English letters only), key (target: back, home, recents, enter, delete...), swipe (target: up, down, left, right), open (target: an app name or a link, e.g. https://wa.me/8801XXXXXXXXX?text=Hi opens that WhatsApp chat with the text written). Read the screen again after every step to see what happened. (Use the browser_* tools only when YOU need to read or operate a web page.)"
     )
     parameters: dict = {
         "type": "object",
@@ -1401,12 +1402,15 @@ class DesktopControl(BaseTool):
 
     # ——— hands (Windows: syrax/wininput.py; Linux GNOME: syrax/linuxinput.py): SYSTEM level, a human conversation only ———
     async def _hands(self, fn, *args) -> ToolResult:
-        from syrax import linuxinput, wininput, x11input
+        from syrax import handsyield, linuxinput, wininput, x11input
 
         try:
-            return ToolResult(output=await asyncio.to_thread(fn, *args))
+            waited = await asyncio.to_thread(handsyield.before)  # the human took the mouse or keyboard: wait, or let go
+            out = await asyncio.to_thread(fn, *args)
+            handsyield.done()
+            return ToolResult(output=f"{out}{waited}")
         except (ValueError, RuntimeError, OSError, wininput.Stopped, linuxinput.Stopped, x11input.Stopped) as e:
-            return ToolResult(error=str(e))
+            return ToolResult(error=str(e))  # handsyield.Yielded is a RuntimeError
 
     @staticmethod
     async def _glance() -> Optional[object]:
