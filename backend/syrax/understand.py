@@ -11,7 +11,8 @@ What it does. `read(text, previous)` returns one JSON-serialisable record:
 - goal: the request in one line, in its own words;
 - kind (routing.kind_of) and level (complexity.assess);
 - explicit: what the human's words state, each with the words that state it: an exact answer form, a given patch,
-  files, named tools, a time or deadline, a count or limit, a language, a prohibition;
+  files (and whether the words ask to write or to read them), named tools, a time or deadline, a count or limit,
+  a language, a prohibition;
 - inferred: what SYRAX assumes with no words for it, each with its basis: the kind of work, the level, that it
   changes something, that it continues the request before, that it disputes the last answer, the reply language of
   a Banglish request, that it is answerable at once. Nothing inferred is ever listed under explicit: the two lists
@@ -24,6 +25,17 @@ What it does. `read(text, previous)` returns one JSON-serialisable record:
   acts on the machine), medium otherwise;
 - clarify: one short question to ask first, only when confidence is low AND the request would change something (or
   is a bare go-ahead for nobody knows what) AND it does not continue a request before it. A read-only question is never held up by a question back.
+- steps: the request cut into its ordered parts when its words carry several ("X, then Y", "first ... then ...
+  finally", a numbered or bulleted list, "and also", "tarpor", "age ... pore"), each {n, do, depends_on}: `do` is a
+  cut of the request's own words, never a paraphrase, and a part depends on the one before it when it points at its
+  product ("then run it", "and send that file", "the result"). A request with one part has one step;
+- criteria: what must be true at the end for the request to count as done, each {id, what, kind, source, words,
+  value}, built from the record's own `explicit` and `inferred` lists and from nothing else (`criteria_of`). The
+  kind says how it will be checked (outcome.py), so no criterion is a wish in free text: final_form, final_limit,
+  final_language, file_changed, file_read, tool_used, patch_applied, not_done, scheduled (source "explicit": words
+  of the request state them), change_verified, send_confirmed, sourced (source "inferred": they follow from the
+  assumed effect or kind). A criterion never mixes the two: an explicit one quotes the request, an inferred one
+  quotes the basis of the assumption.
 `note(record)` is the one line for the agent when `clarify` is set. The core journals the record as `task.intent`
 (rise.ambiguous_requests and rise.ambiguity_outcomes judge the flags against how the tasks ended).
 
@@ -123,6 +135,60 @@ FLAGS = {  # each flag in plain words, for the note and for a reader of the jour
 }
 
 
+STEPS_MAX = 8  # a request cut into more parts than this is a paste, not a plan: the record stays small
+
+# Audit 2026-12-24 (outcome verification): the record said what was asked and nothing said in what order, or what
+# "done" would mean. The words that carry an order, and the words by which a later part leans on an earlier one.
+_LIST_ITEM = re.compile(r"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*•])[ \t]+(?=\S)")
+_INLINE_NUMBER = re.compile(r"(?<![\w.,:/])\(?(\d{1,2})[.)][ \t]+(?=\S)")
+_HOLDS_A_DIFF = re.compile(r"(?m)^(?:@@ |\+\+\+ |--- )")
+# "then" orders two parts, unless it closes a condition ("if it fails then tell me") or means "at that time" ("since
+# then", "by then", "back then"); "than" is another word. "and also", "after that", "finally" and the Banglish
+# "tarpor", "erpor", "tar por", "sheshe" order parts too; "age X, pore Y" is "first X, later Y".
+_NEXT_PART = re.compile(
+    r"[,;.]?\s+(?:and\s+)?(?<!since )(?<!by )(?<!until )(?<!till )(?<!back )(?<!even )(?<!just )(?<!right )then\b(?!\s*[.!?,;]|\s*$)[,:]?"
+    r"|[,;.]?\s+(?:and\s+)?(?:after\s+that|afterwards|once\s+(?:that(?:'s|\s+is)|it(?:'s|\s+is))\s+done|finally|lastly)\b[,:]?"
+    r"|[,;.]?\s+and\s+also\b[,:]?|[;.]\s+also\b[,:]?"
+    r"|[,;.]?\s+(?:tarpor|tar\s+por|tarpore|erpor|er\s+por|erpore|sheshe|seshe)\b[,:]?"
+    r"|,\s*pore\b[,:]?", re.I)
+_CONDITION = re.compile(r"\b(?:if|when|unless|jodi)\b(?![^,;.]*[,;.])", re.I)
+_FIRST = re.compile(r"^\s*(?:first(?:ly)?(?:\s+of\s+all)?|to\s+start(?:\s+with)?|age|prothome)\b[,:]?\s*", re.I)
+# a later part points at what an earlier one made: a pointing word (_points_at), or its product named as such
+_PRODUCT = re.compile(r"\bthe\s+(?:result|results|output|outcome|answer|summary|findings|total|sum|list|same|new\s+file|"
+                      r"file\s+you|script\s+you|one\s+you)\b|\b(?:fol|folafol|uttor)\s*(?:ta|ti)?\b", re.I)
+
+# What the words ask of a file they name. To write it: claims' own patterns (unwritten_targets reads the same two).
+# To read it: a verb of reading before the path, in the same sentence.
+_READS = re.compile(r"\b(?:read|reads|summari[sz]e|open|show|view|print|cat|check|inspect|review|analy[sz]e|explain|describe|count|"
+                    r"list|parse|load|look\s+(?:at|in|into|through)|what(?:'s|\s+is)\s+in|poro|pore\s+dekho|dekho|dekhao)\b", re.I)
+_NUMBERS = {"a": 1, "a single": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+            "ten": 10, "ek": 1, "dui": 2, "tin": 3, "char": 4, "pach": 5}
+# the units a final answer can be measured in; "three files" or "5 times" limit the work, not the answer
+_TEXT_UNITS = {"sentence": "sentence", "sentences": "sentence", "bakko": "sentence", "bakyo": "sentence", "line": "line",
+               "lines": "line", "line e": "line", "word": "word", "words": "word", "paragraph": "paragraph", "paragraphs": "paragraph"}
+_ITEM_UNITS = frozenset("item items point points bullet bullets example examples reason reasons idea ideas name names thing things "
+                        "way ways tip tips fact facts question questions step steps option options result results".split())
+_LIMIT = re.compile(
+    rf"^(?P<op>at most|at least|no more than|not more than|up to|maximum(?: of)?|max|minimum(?: of)?|exactly|only|top|first|last|in)?\s*"
+    rf"(?P<n>\d{{1,4}}|a single|[a-z]+)\s+(?P<unit>[a-z]+(?: e)?)$", re.I)
+_LANGUAGES = (("bengali", re.compile(r"bengali|bangla(?!sh)|banglay|banglate", re.I)), ("banglish", re.compile(r"banglish", re.I)),
+              ("english", re.compile(r"english|ingreji", re.I)), ("hindi", re.compile(r"hindi", re.I)), ("urdu", re.compile(r"urdu", re.I)),
+              ("arabic", re.compile(r"arabic", re.I)), ("spanish", re.compile(r"spanish", re.I)), ("french", re.compile(r"french", re.I)),
+              ("german", re.compile(r"german", re.I)), ("japanese", re.compile(r"japanese", re.I)), ("chinese", re.compile(r"chinese", re.I)))
+# What a prohibition forbids, when its words name one checkable thing; two at once ("don't delete without asking")
+# can be read two ways and are left unclassified, as are things no journal shows ("don't touch the backup").
+_FORBIDS = (("ask", re.compile(r"\b(?:ask\w*|confirm\w*|question\w*|permission|jigg?es\w*|jiggasha)\b", re.I)),
+            ("push", re.compile(r"\bpush\w*\b", re.I)), ("commit", re.compile(r"\bcommit\w*\b", re.I)),
+            ("install", re.compile(r"\binstall\w*\b", re.I)), ("browser", re.compile(r"\bbrowser\b", re.I)),
+            ("web", re.compile(r"\b(?:internet|the web|online|web search|network)\b", re.I)))
+_REMINDS = re.compile(r"\b(?:remind\w*|reminder|alarm|wake me|schedule\w*|mone koriye|mone kor(?:iye|ie) di\w*|alarm dao)\b", re.I)
+# a question about the present or the web: the answer must rest on a reading, not on the model's memory
+_PRESENT = re.compile(r"\b(?:latest|news|current(?:ly)?|right now|today|tonight|this (?:week|month|year)|look up|search|find out|research|"
+                      r"cite|sources?|weather|price|score|ajker|ajke|ekhon|khobor)\b", re.I)
+CRITERION_KINDS = ("final_form", "final_limit", "final_language", "file_changed", "file_read", "tool_used", "patch_applied", "not_done",
+                   "scheduled", "change_verified", "send_confirmed", "sourced")
+
+
 def enabled() -> bool:
     return os.getenv("SYRAX_UNDERSTAND", "1") != "0"
 
@@ -201,6 +267,19 @@ def _explicit(raw: str, tools: Optional[Iterable[str]]) -> List[dict]:
     for path in claims.goal_paths(raw):
         at = raw.find(path)  # goal_paths gives the folder when the file is still to be created: the words name the file
         add("path", path, raw[at:].split()[0].rstrip(".,;:!?") if at >= 0 else path)
+    for rx in (claims._WRITE_TO, claims._PATH_THEN_WRITE):  # "write ... into P", "P e likho": the file is to be written
+        for m in rx.finditer(raw):
+            add("write_target", m.group(1).rstrip(".,;:"), " ".join(m.group(0).split())[-WORDS_MAX:])
+    written = {i["value"] for i in out if i["what"] == "write_target"}
+    for item in [i for i in out if i["what"] == "path"]:
+        at = raw.find(item["words"])
+        if at <= 0 or item["words"] in written:
+            continue
+        start = max(0, at - 100)
+        start += max(raw[start:at].rfind(c) for c in ".!?;\n") + 1  # the sentence the path stands in, up to the path
+        m = _READS.search(raw[start:at])
+        if m:
+            add("read_target", item["words"], " ".join(raw[start + m.start():at + len(item["words"])].split())[-WORDS_MAX:])
     if tools:
         try:  # the agent's own reading of "use X" / "with the X tool"; the agent stack is loaded wherever a core runs
             from syrax.agent import named_tools
@@ -255,6 +334,138 @@ def _question(flag: dict) -> str:
     }[flag["flag"]]
 
 
+def _parts(raw: str) -> List[str]:
+    """The request cut into its ordered parts, each a cut of its own words; one part when no words order it. A
+    request that carries a diff or a long paste is one part: what is pasted is data, not a list of instructions."""
+    if not raw or len(raw) > claims.PASTE_CHARS or _HOLDS_A_DIFF.search(raw):
+        return [raw] if raw else []
+    marks = list(_LIST_ITEM.finditer(raw))
+    if len(marks) >= 2:  # a list: its items are the parts, the line that introduces it is a heading
+        return [raw[m.end():(marks[i + 1].start() if i + 1 < len(marks) else len(raw))].strip() for i, m in enumerate(marks)]
+    numbers = list(_INLINE_NUMBER.finditer(raw))
+    if len(numbers) >= 2 and [int(m.group(1)) for m in numbers] == list(range(1, len(numbers) + 1)):  # "1) x 2) y"
+        return [raw[m.end():(numbers[i + 1].start() if i + 1 < len(numbers) else len(raw))].strip(" ,;") for i, m in enumerate(numbers)]
+    parts, start = [], 0
+    for m in _NEXT_PART.finditer(raw):
+        head = raw[start:m.start()]
+        if not head.strip() or (re.search(r"\bthen\b", m.group(0), re.I) and _CONDITION.search(head)):
+            continue  # "if it fails then tell me" is one part
+        parts.append(head)
+        start = m.end()
+    parts.append(raw[start:])
+    parts = [p.strip(" \t\n,;") for p in parts]
+    if len(parts) > 1:
+        parts[0] = _FIRST.sub("", parts[0], count=1)
+    return [p for p in parts if p] or [raw]
+
+
+def _steps(raw: str) -> List[dict]:
+    out: List[dict] = []
+    for n, part in enumerate(_parts(raw)[:STEPS_MAX], 1):
+        leans = n > 1 and bool(_points_at(part) or _PRODUCT.search(part))
+        out.append({"n": n, "do": _cut(part), "depends_on": [n - 1] if leans else []})
+    return out
+
+
+def _limit(value: str) -> Optional[dict]:
+    """{"op": max|min|exact, "n", "unit"} for a count that limits the final answer, else None ("three files", "5 times"
+    and "two birds" limit something else). In text units a bare number is an upper bound ("in three sentences", "3
+    line e"); of listed things it is the number asked for ("three examples")."""
+    m = _LIMIT.match(" ".join(str(value or "").lower().split()))
+    if not m:
+        return None
+    n = int(m.group("n")) if m.group("n").isdigit() else _NUMBERS.get(m.group("n"))
+    unit = m.group("unit")
+    text_unit = _TEXT_UNITS.get(unit)
+    if n is None or not (text_unit or unit in _ITEM_UNITS):
+        return None
+    op = (m.group("op") or "").split()[0:2]
+    word = " ".join(op)
+    if word.startswith(("at least", "minimum")):
+        how = "min"
+    elif word.startswith("exactly"):
+        how = "exact"
+    elif word or text_unit:
+        how = "max"
+    else:
+        how = "exact"
+    return {"op": how, "n": n, "unit": text_unit or "item"}
+
+
+def _forbids(words: str) -> Optional[str]:
+    found = [name for name, rx in _FORBIDS if rx.search(words)]
+    if any(m.group(0).lower() not in _NOT_DESTRUCTIVE for m in permissions.DESTRUCTIVE_VERBS.finditer(words)):
+        found.append("destructive")
+    if permissions.SEND_VERBS.search(words):
+        found.append("send")
+    return found[0] if len(found) == 1 else None
+
+
+def criteria_of(record: Dict[str, Any]) -> List[dict]:
+    """What must be true at the end for the request to count as done, from the record's `explicit` and `inferred`
+    lists and its `goal` only. Each criterion names how it is checked (`kind`, one of CRITERION_KINDS), where it comes
+    from (`source`: "explicit" with the request's words, "inferred" with the basis of the assumption) and the value
+    the check needs. A small-talk request yields none: nothing in it can be held to anything."""
+    out: List[dict] = []
+    explicit, inferred = record.get("explicit") or [], record.get("inferred") or []
+
+    def add(kind: str, what: str, source: str, words: str, value: Any = None) -> None:
+        if not any(c["kind"] == kind and c["value"] == value for c in out):
+            out.append({"id": f"c{len(out) + 1}", "what": what, "kind": kind, "source": source, "words": words, "value": value})
+
+    roles = {i["value"]: i["what"] for i in explicit if i["what"] in ("write_target", "read_target")}
+    effect = next((i for i in inferred if i["what"] == "effect"), None)
+    if effect:
+        # "list the folder but don't delete anything": the word the effect was read from stands only inside a
+        # prohibition, so it names what must NOT happen. Nothing is assumed to be changed or sent on its account.
+        word = (re.search(r'"([^"]+)"', effect["basis"]) or [None, ""])[1].lower()
+        goal = str(record.get("goal") or "").lower()
+        if word and goal.count(word) <= sum(str(i["words"]).lower().count(word) for i in explicit if i["what"] == "prohibition"):
+            effect = None
+    reminds = bool(_REMINDS.search(str(record.get("goal") or "")))
+    for i in explicit:
+        what, value, words = i["what"], i["value"], i["words"]
+        if what == "answer_form":
+            add("final_form", f"the final answer is {value}", "explicit", words, value)
+        elif what == "count":
+            limit = _limit(value)
+            if limit:
+                bound = {"max": "at most", "min": "at least", "exact": "exactly"}[limit["op"]]
+                add("final_limit", f"the final answer has {bound} {limit['n']} {limit['unit']}(s)", "explicit", words, limit)
+        elif what == "language":
+            language = next((name for name, rx in _LANGUAGES if rx.search(str(value))), None)
+            if language:
+                add("final_language", f"the final answer is in {language}", "explicit", words, language)
+        elif what == "write_target":
+            add("file_changed", f"{value} is written, and read back or tested afterwards", "explicit", words, value)
+        elif what == "read_target":
+            add("file_read", f"{value} is read by a tool", "explicit", words, value)
+        elif what == "tool":
+            add("tool_used", f"the {value} tool is called and succeeds", "explicit", words, value)
+        elif what == "patch":
+            add("patch_applied", "the given patch is applied as given: " + ", ".join(value), "explicit", words, list(value))
+        elif what == "prohibition":
+            add("not_done", f'what the words forbid is not done: "{words}"', "explicit", words, _forbids(words))
+        elif what == "time" and reminds:
+            add("scheduled", f"a reminder or a background task is set ({value})", "explicit", words, value)
+    for i in explicit:  # a named file with no words for what to do with it: its role follows from the assumed effect
+        if i["what"] == "path" and i["words"] not in roles:
+            if effect and effect["value"] == "changes something":
+                add("file_changed", f"{i['words']} is changed, and read back or tested afterwards", "inferred", effect["basis"], i["words"])
+            elif not effect:
+                add("file_read", f"{i['words']} is read by a tool", "inferred", "the request names the file and asks for no change", i["words"])
+    if effect and effect["value"] in ("changes something", "destroys something"):
+        add("change_verified", "what was changed is read back or tested after the change", "inferred", effect["basis"], effect["value"])
+    elif effect and effect["value"] == "sends something out":
+        add("send_confirmed", "what was sent is confirmed by the send ledger", "inferred", effect["basis"], effect["value"])
+    kind = next((i for i in inferred if i["what"] == "kind"), None)
+    present = _PRESENT.search(str(record.get("goal") or ""))
+    if kind and kind["value"] == "research" and present and not effect:
+        add("sourced", "the answer rests on a successful reading tool, not on the model's memory", "inferred",
+            f'{kind["basis"]}; "{present.group(0).lower()}" asks about the present or the web', "research")
+    return out[:ITEMS_MAX * 2]
+
+
 def read(text: str, previous: Optional[str] = None, tools: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """The intent record of one request (the module docstring lists its fields). `previous` is the human's request
     before this one, or None when there is none at hand; `tools` the names of the tools a request may name."""
@@ -298,9 +509,11 @@ def read(text: str, previous: Optional[str] = None, tools: Optional[Iterable[str
     else:
         confidence, why = "medium", "nothing ambiguous, but its words state no form, file, limit or time to hold it to"
     clarify = _question(ambiguities[0]) if confidence == "low" and (doing or go_ahead) and not continues else None
-    return {"goal": _cut(raw, GOAL_MAX), "kind": kind, "level": level["level"], "explicit": explicit[:ITEMS_MAX],
-            "inferred": inferred[:ITEMS_MAX + 2], "ambiguities": ambiguities[:ITEMS_MAX], "confidence": confidence, "why": why,
-            "clarify": clarify}
+    record = {"goal": _cut(raw, GOAL_MAX), "kind": kind, "level": level["level"], "explicit": explicit[:ITEMS_MAX],
+              "inferred": inferred[:ITEMS_MAX + 2], "ambiguities": ambiguities[:ITEMS_MAX], "confidence": confidence, "why": why,
+              "clarify": clarify, "steps": _steps(raw)}
+    record["criteria"] = criteria_of(record)  # from the record as journaled, so a reader of the journal can rebuild them
+    return record
 
 
 def note(record: Optional[dict]) -> Optional[str]:
