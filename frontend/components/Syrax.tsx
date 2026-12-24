@@ -225,6 +225,7 @@ export default function Syrax() {
   const [historyTasks, setHistoryTasks] = useState<TaskSummary[] | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [replayEvents, setReplayEvents] = useState<JournalEvent[] | null>(null);
+  const [replayCut, setReplayCut] = useState(false); // the day held more events than one replay carries
   const consoleTabRef = useRef<ConsoleTab>("live");
   const [stage, setStage] = useState<PresentationElement[]>([]);
   const [selfModel, setSelfModel] = useState<SelfModelSummary | null>(null);
@@ -634,6 +635,7 @@ export default function Syrax() {
         }
         case "replay":
           setReplayEvents(e.events);
+          setReplayCut(e.truncated === true);
           break;
         case "task":
           if (e.event === "started" && e.task_id) runningTaskRef.current = e.task_id;
@@ -1633,6 +1635,7 @@ export default function Syrax() {
         )}
         {consoleOpen && consoleTab === "today" && (
           <div className="console-feed">
+            {replayEvents !== null && replayCut && <div className="entry entry-notice">A busy day: only the newest {replayEvents.length} events are shown.</div>}
             {replayEvents === null ? <div className="entry entry-notice">Reading the journal…</div> : <ReplayView events={replayEvents} />}
           </div>
         )}

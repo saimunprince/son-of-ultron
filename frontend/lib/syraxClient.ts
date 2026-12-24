@@ -516,7 +516,7 @@ export type ServerEvent =
   | { type: "task_events"; task_id: string; events: JournalEvent[] }
   | { type: "verifications"; verifications: Verification[] }
   | ({ type: "task_detail"; task_id: string } & TaskDetail)
-  | { type: "replay"; since: number; until: number | null; events: JournalEvent[] }
+  | { type: "replay"; since: number; until: number | null; events: JournalEvent[]; truncated?: boolean }
   | ({ type: "code"; event: "changed"; path?: string; command?: string; files?: Record<string, string>; stat?: string; head?: string } & Journaled)
   | ({ type: "commit"; event: "created" | "failed"; commit?: string; files?: string[]; summary?: string; verification_id?: number; error?: string } & Journaled)
   | ({ type: "rollback"; event: "created"; reason: string; restored: string[]; removed: string[]; clean: boolean; snapshot: string } & Journaled)

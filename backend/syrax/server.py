@@ -906,8 +906,9 @@ class Session:
                 until = float(msg["until"]) if msg.get("until") is not None else None
             except (TypeError, ValueError):
                 since, until = time.time() - 86400, None
-            events = await asyncio.to_thread(journal.events_between, since, until)
-            await self.send({"type": "replay", "since": since, "until": until, "events": events})
+            # audit 2026-12-24: a day with more events than the limit now shows its newest ones, and says it was cut
+            events, cut = await asyncio.to_thread(journal.events_between_cut, since, until)
+            await self.send({"type": "replay", "since": since, "until": until, "events": events, "truncated": cut})
         elif kind == "verifications":
             limit = _limit(msg.get("limit"), 20)
             rows = await asyncio.to_thread(journal.verifications, limit)
