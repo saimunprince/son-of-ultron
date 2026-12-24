@@ -791,11 +791,7 @@ class Core:
             await self.journal.record("task.started", {"goal": redact.mask(said or goal), "kind": kind}, task_id=task_id)
         from syrax import tools as _tools
 
-        # python_execute confines SYRAX's own work with a kernel write boundary (tools.confinement, 2026-10-28)
-        _tools.TASK_KIND, _tools.WRITE_ROOTS = kind, ()
-        if kind == "eval" and getattr(getattr(self, "quality", None), "ws", None):
-            # a quality case's confined python writes its own case folder (audit 2026-11-01, F6)
-            _tools.WRITE_ROOTS = (self.quality.ws,)
+        self._confine(kind)
         from syrax import permissions as _permissions
 
         # the operator's autonomy level bounds what own work may do (permissions.level_needed), read fresh per task
@@ -862,6 +858,19 @@ class Core:
             return None
         self._launch(goal, said)
         return task_id
+
+    def _confine(self, kind: str) -> None:
+        """What python_execute may write for a task of this kind, set as the task starts, new or resumed.
+        python_execute confines SYRAX's own work with a kernel write boundary (tools.confinement, 2026-10-28) that
+        reads ``tools.TASK_KIND`` and ``tools.WRITE_ROOTS``. Audit 2026-12-24: a resume set neither, so a resumed
+        task ran under whatever the task before it had left there: a conversation resumed after own work was
+        confined like own work, and its python could not write the human's files."""
+        from syrax import tools as _tools
+
+        _tools.TASK_KIND, _tools.WRITE_ROOTS = kind, ()
+        if kind == "eval" and getattr(getattr(self, "quality", None), "ws", None):
+            # a quality case's confined python writes its own case folder (audit 2026-11-01, F6)
+            _tools.WRITE_ROOTS = (self.quality.ws,)
 
     async def _prepare(self, running: Running, said: Optional[str], max_steps: Optional[int] = None) -> None:
         """What a task gets right before its coroutine starts, new or resumed (``_begin`` and ``resume`` both come
@@ -1376,6 +1385,7 @@ class Core:
             agent.inherited_intents.setdefault(intent.key(external.get("tool"), external["args_hash"]), {**external, "done": False})
         await self.journal.mark_resumed(task_id, session_id)
         await asyncio.to_thread(self.devloop.begin_task)
+        self._confine(kind)  # as a fresh start does: never the boundary the task before it left behind
         steps = list((cp or {}).get("completed_steps") or [])
         # the agent's memory is the checkpoint's context (above), not the human context kept aside for own work
         await self._prepare(Running(task_id=task_id, goal=task["goal"], session_id=session_id, kind=kind, steps=steps, tools_run=len(steps)), None)

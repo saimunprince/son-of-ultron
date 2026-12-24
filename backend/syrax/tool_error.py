@@ -13,9 +13,17 @@ import re
 # misuse: wrong, missing or invalid arguments (including a query naming a column that does not exist)
 # not_found: the file, path, module or app the call names is not there
 # external: the network or a remote service failed (connection, HTTP 4xx/5xx, rate limit)
-# crash: a Python exception or traceback inside the tool or the code it ran
+# environment: this machine cannot do it right now, whatever the arguments (a locked database, a full disk, no file handles left)
+# crash: a Python exception or traceback inside the tool or the code it ran, or a worker the system killed
 # other: none of the above
-CLASSES = ("refused", "timeout", "mismatch", "misuse", "not_found", "external", "crash", "other")
+#
+# Audit 2026-12-24. Three kinds of failure were in the wrong class, and each sends a retry the wrong way. A call with
+# a wrong or extra argument ("TypeError: f() got an unexpected keyword argument", "missing 1 required positional
+# argument") was `crash`, though the arguments are what to fix: `misuse`. "database is locked", "No space left on
+# device" and "Too many open files" were `crash` or `other`, though no change to the call helps and waiting or
+# freeing room does: the new class `environment`. A worker killed by the system (exit -9, "Killed", MemoryError)
+# was `other`: `crash`.
+CLASSES = ("refused", "timeout", "mismatch", "misuse", "not_found", "external", "environment", "crash", "other")
 
 _RULES = (
     ("timeout", re.compile(
@@ -30,7 +38,9 @@ _RULES = (
         r"invalid `?\w+`? parameter|invalid (?:json|arguments?)|failed to parse (?:the )?arguments|"
         r"missing (?:required )?argument|no such column|no such table|ambiguous column|bad json path|"
         r"paths must be repository-relative|cite at least one|needs a [\w ]+ in|is not a pdf|"
-        r"only the `?view`? command can be used")),
+        r"only the `?view`? command can be used|"
+        r"unexpected keyword argument|missing \d+ required (?:positional|keyword-only) arguments?|"
+        r"takes (?:no|\d+|from \d+ to \d+) positional arguments? but \d+ (?:was|were) given|got multiple values for (?:keyword )?argument")),
     ("not_found", re.compile(
         r"(?i)no such file|does not exist|FileNotFoundError|ModuleNotFoundError|no module named|"
         r"no installed app matches|nothing to open|no file at|\bnot found\b")),
@@ -39,9 +49,14 @@ _RULES = (
         r"server disconnected|\bHTTP(?: error)? ?[45]\d\d\b|status(?: code)?:? [45]\d\d\b|"
         r"\b[45]\d\d (?:client|server) error|rate.?limit|too many requests|getaddrinfo failed|"
         r"name or service not known|SSLError")),
+    ("environment", re.compile(
+        r"(?i)database (?:is|table is) locked|no space left on device|\bENOSPC\b|disk (?:is )?full|disk quota exceeded|"
+        r"too many open files|\bEMFILE\b|\bENFILE\b")),
     ("crash", re.compile(
         r"Traceback \(most recent call last\)|\b[A-Z]\w*(?:Error|Exception|Interrupt)\b: ?|"
-        r"returned non-zero exit status|codec can't decode")),
+        r"returned non-zero exit status|codec can't decode|"
+        r"\bMemoryError\b|\bexit(?:ed)?(?: with)?(?: code| status)?:? -9\b|\bexitcode[ =:]+-9\b|\bsignal 9\b|\bSIGKILL\b|(?m:(?:^|['\"])Killed\b)|"
+        r"\bwas killed\b|\bout of memory\b")),
 )
 
 

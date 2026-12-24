@@ -5,13 +5,20 @@ journal with SQL; a human's spreadsheet export or database meant guessing throug
 into an in-memory SQLite table named `data`; a SQLite file opens read-only (mode=ro). One SELECT/WITH runs, at most
 MAX_ROWS rows come back. Without sql the file is profiled: rows, per column the guessed type, empty cells, distinct
 values, min and max, and duplicate rows. SYRAX's own config folder (journal) and its
-secrets folder (keys, tokens, backups) are never read here."""
+secrets folder (keys, tokens, backups) are never read here.
+
+Audit 2026-12-24: a query had no time limit (journal_query has had one since 2026-12-15: a model-written correlated
+subquery ran 72 s there), so a cross join over a large export ran until the task's deadline. A query is stopped
+after MAX_QUERY_S and a profile after MAX_PROFILE_S, by SQLite's progress handler, and the error says how to narrow
+it. Loading and querying run in a worker thread (`asyncio.to_thread` in `execute`), so the event loop is never
+held; a load is bounded by MAX_BYTES and MAX_LOAD_ROWS."""
 
 from __future__ import annotations
 
 import csv
 import re
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -21,6 +28,8 @@ MAX_ROWS = 50
 MAX_CELL = 200
 MAX_LOAD_ROWS = 200_000
 MAX_BYTES = 100 * 2**20
+MAX_QUERY_S = 5.0  # as journal_query.MAX_QUERY_S
+MAX_PROFILE_S = 20.0  # a profile is a handful of full scans per column
 _READ_ONLY = re.compile(r"^\s*(select|with)\b", re.I)
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|replace|drop|alter|create|attach|detach|pragma|vacuum|reindex)\b", re.I)
 
@@ -92,15 +101,33 @@ def open_data(path: str) -> sqlite3.Connection:
         return db
 
 
-def query(path: str, sql: str) -> str:
+def _bound(db: sqlite3.Connection, limit_s: float) -> None:
+    """Stop whatever runs on this connection once `limit_s` has passed (SQLite asks the handler every 20000 steps;
+    a non-zero answer interrupts the statement, which raises OperationalError "interrupted")."""
+    deadline = time.monotonic() + limit_s
+    db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 20000)
+
+
+def _stopped(e: sqlite3.OperationalError, limit_s: float, what: str) -> ValueError:
+    if "interrupt" not in str(e).lower():
+        raise e
+    return ValueError(f"the {what} ran longer than {limit_s:g} s and was stopped: add a WHERE or a LIMIT, select fewer columns, "
+                      "and avoid a join with no condition or a subquery that runs once per row")
+
+
+def query(path: str, sql: str, limit_s: Optional[float] = None) -> str:
     sql = (sql or "").strip().rstrip(";")
     if not _READ_ONLY.match(sql) or _FORBIDDEN.search(sql) or ";" in sql:
         raise ValueError("only one read-only SELECT/WITH statement")
     db = open_data(path)
+    limit_s = MAX_QUERY_S if limit_s is None else limit_s
     try:
+        _bound(db, limit_s)
         cur = db.execute(sql)
         names = [d[0] for d in cur.description or []]
         rows = cur.fetchmany(MAX_ROWS + 1)
+    except sqlite3.OperationalError as e:
+        raise _stopped(e, limit_s, "query") from None
     finally:
         db.close()
     more = len(rows) > MAX_ROWS
@@ -138,10 +165,12 @@ def _type_of(values: List[str]) -> str:
     return "text"
 
 
-def profile(path: str) -> str:
+def profile(path: str, limit_s: Optional[float] = None) -> str:
     """The data-quality report of the file's first table (`data` for a CSV)."""
     db = open_data(path)
+    limit_s = MAX_PROFILE_S if limit_s is None else limit_s
     try:
+        _bound(db, limit_s)
         table = db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchone()
         if not table:
             raise ValueError("no table in this file")
@@ -160,6 +189,8 @@ def profile(path: str) -> str:
                 lo, hi = db.execute(f"SELECT MIN(CAST([{c}] AS REAL)), MAX(CAST([{c}] AS REAL)) FROM [{t}] WHERE TRIM(CAST([{c}] AS TEXT)) != ''").fetchone()
                 span = f", min {lo:g}, max {hi:g}"
             lines.append(f"- {c}: {kind}, {empty} empty ({(100 * empty / n if n else 0):.0f}%), {distinct} distinct{span}")
+    except sqlite3.OperationalError as e:
+        raise _stopped(e, limit_s, "profile") from None
     finally:
         db.close()
     return "\n".join(lines)

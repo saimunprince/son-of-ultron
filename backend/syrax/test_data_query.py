@@ -58,3 +58,39 @@ def test_the_tool_reports_errors_instead_of_raising(csv_file):
     assert out.output.startswith("PROFILE of people.csv")
     bad = asyncio.run(Q.DataQueryTool().execute(path="/nope/x.csv"))
     assert bad.error and "no file at" in bad.error
+
+
+def test_a_query_that_runs_too_long_is_stopped_and_says_how_to_narrow_it(tmp_path, monkeypatch):
+    """Audit 2026-12-24: data_query had no time limit; a join with no condition ran until the task's deadline."""
+    p = tmp_path / "n.csv"
+    p.write_text("n\n" + "\n".join(str(i) for i in range(3000)) + "\n", encoding="utf-8")
+    endless = "SELECT COUNT(*) FROM data a, data b, data c WHERE a.n + b.n + c.n < 0"
+    with pytest.raises(ValueError, match=r"the query ran longer than 0\.2 s and was stopped: add a WHERE or a LIMIT"):
+        Q.query(str(p), endless, limit_s=0.2)
+    assert Q.query(str(p), "SELECT COUNT(*) FROM data").splitlines()[1] == "3000"  # an ordinary query is untouched
+    with pytest.raises(sqlite3.OperationalError, match="no such column"):  # any other error stays what it is
+        Q.query(str(p), "SELECT nope FROM data")
+    with pytest.raises(ValueError, match="the profile ran longer than 0 s"):
+        Q.profile(str(p), limit_s=0.0)
+    assert Q.MAX_QUERY_S == 5.0 and Q.MAX_PROFILE_S >= Q.MAX_QUERY_S
+    monkeypatch.setattr(Q, "MAX_QUERY_S", 0.2)
+    out = asyncio.run(Q.DataQueryTool().execute(path=str(p), sql=endless))  # through the tool: a failed result, not a hang
+    assert out.error and "was stopped" in out.error
+
+
+def test_loading_and_querying_never_hold_the_event_loop(tmp_path, monkeypatch):
+    p = tmp_path / "n.csv"
+    p.write_text("n\n1\n", encoding="utf-8")
+    import threading
+
+    seen = []
+    real = Q.open_data
+
+    def spy(path):
+        seen.append(threading.current_thread() is threading.main_thread())
+        return real(path)
+
+    monkeypatch.setattr(Q, "open_data", spy)
+    asyncio.run(Q.DataQueryTool().execute(path=str(p), sql="SELECT n FROM data"))
+    asyncio.run(Q.DataQueryTool().execute(path=str(p)))
+    assert seen == [False, False]  # the load and the query run in a worker thread

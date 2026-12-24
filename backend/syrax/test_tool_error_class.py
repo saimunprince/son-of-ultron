@@ -68,6 +68,22 @@ TABLE = [
     ("python_execute", OBS.format("python_execute") + "{'observation': 'SyntaxError: invalid syntax (<string>, line 2)', "
      "'success': False}", False, "crash"),
     ("skill_test", "Traceback (most recent call last):\n  File \"skill.py\", line 3, in run\n    1/0\n", False, "crash"),
+    # audit 2026-12-24: a wrong or extra argument is misuse, not a crash of the tool
+    ("notes", OBS.format("notes") + "Error: TypeError: NotesTool.execute() got an unexpected keyword argument 'title'", False, "misuse"),
+    ("remind", OBS.format("remind") + "Error: RemindTool.execute() missing 1 required positional argument: 'action'", False, "misuse"),
+    ("python_execute", OBS.format("python_execute") + "{'observation': 'TypeError: f() takes 1 positional argument but 2 were given', "
+     "'success': False}", False, "misuse"),
+    # environment: no change to the call helps; waiting or freeing room does
+    ("remember", OBS.format("remember") + "Error: sqlite3.OperationalError: database is locked", False, "environment"),
+    ("str_replace_editor", OBS.format("str_replace_editor") + "Error: OSError: [Errno 28] No space left on device", False, "environment"),
+    ("python_execute", OBS.format("python_execute") + "{'observation': 'OSError: [Errno 24] Too many open files', 'success': False}",
+     False, "environment"),
+    # a worker the system killed is a crash
+    ("python_execute", OBS.format("python_execute") + "{'observation': 'Error: the python_execute worker exited with code -9 before "
+     "returning a result', 'success': False}", False, "crash"),
+    ("csv_stats", OBS.format("csv_stats") + "Error: `csv_stats` stopped (exit code -9) before returning a result", False, "crash"),
+    ("python_execute", OBS.format("python_execute") + "{'observation': 'Killed', 'success': False}", False, "crash"),
+    ("python_execute", OBS.format("python_execute") + "{'observation': 'MemoryError', 'success': False}", False, "crash"),
     # other
     ("python_execute", OBS.format("python_execute") + "{'observation': '', 'success': False}", False, "other"),
     ("wallpaper", "wallpaper: Windows refused the wallpaper", False, "other"),
