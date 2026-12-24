@@ -10,6 +10,7 @@ managed from the SYRAX UI.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -86,6 +87,59 @@ def _count_text(text: str) -> int:
     if not _ENC:
         return len(text) // 4 + 1
     return len(_ENC.encode(text, disallowed_special=()))
+
+
+# Token accounting (audit 2026-12-24). The provider's own usage numbers were added to two in-memory totals and never
+# journaled, so no task, brain or day could be given its tokens. Each response's numbers are now kept exactly as the
+# provider reported them (usage_of) and travel on the step's `brain.answered` event. A provider that reports none gets
+# no silent estimate: `usage` says "estimated" (the prompt only, from this module's counter, and only when that counter
+# already ran to fit the request, so nothing is counted for the sake of the record) or "none". _SPENT collects the
+# responses of the step in flight; a caller outside a step (a review, the BRAIN panel's test) collects nothing.
+_SPENT: contextvars.ContextVar = contextvars.ContextVar("syrax_brain_spent", default=None)
+
+
+def _whole(n: Any) -> Optional[int]:
+    return int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0 else None
+
+
+def usage_of(resp: Any) -> Optional[Dict[str, int]]:
+    """The token numbers of one chat completion as its provider reported them: prompt_tokens and completion_tokens,
+    and cached_tokens / reasoning_tokens where the response carries them (prompt_tokens_details,
+    completion_tokens_details). None when the response reports no usage, or only zeros (a prompt is never empty)."""
+    u = getattr(resp, "usage", None)
+    if u is None:
+        return None
+    prompt, completion = _whole(getattr(u, "prompt_tokens", None)), _whole(getattr(u, "completion_tokens", None))
+    if prompt is None or completion is None or (prompt == 0 and completion == 0):
+        return None
+    out = {"prompt_tokens": prompt, "completion_tokens": completion}
+    cached = _whole(getattr(getattr(u, "prompt_tokens_details", None), "cached_tokens", None))
+    reasoning = _whole(getattr(getattr(u, "completion_tokens_details", None), "reasoning_tokens", None))
+    if cached is not None:
+        out["cached_tokens"] = cached
+    if reasoning is not None:
+        out["reasoning_tokens"] = reasoning
+    return out
+
+
+def accounting(spent: Optional[List[dict]]) -> Dict[str, Any]:
+    """The token fields of a `brain.answered` event from the responses of its step, the answering one last. The
+    responses before it were thrown away (an empty reply, a loop, another model of the pool): their provider-reported
+    tokens were spent all the same, and are given apart as `discarded_*`."""
+    if not spent:
+        return {"usage": "none", "prompt_tokens": None, "completion_tokens": None}
+    out = dict(spent[-1])
+    out.update(discarded(spent[:-1]))
+    return out
+
+
+def discarded(spent: Optional[List[dict]]) -> Dict[str, int]:
+    """What the responses that did not become the answer cost, where their provider said: {} when there were none."""
+    if not spent:
+        return {}
+    told = [u for u in spent if u.get("usage") == "provider"]
+    return {"discarded_responses": len(spent), "discarded_prompt_tokens": sum(u["prompt_tokens"] for u in told),
+            "discarded_completion_tokens": sum(u["completion_tokens"] for u in told)}
 
 
 MIN_COMPLETION = 1024
@@ -1040,6 +1094,8 @@ class BrainRouter(LLM):
         if not chain:
             raise BrainError("No brain enabled. Open BRAIN in the UI and add a key.")
 
+        spent: List[dict] = []
+        _SPENT.set(spent)  # this step runs in its own asyncio task (ask_tool's wait_for): the list is this step's alone
         wait_rounds = 0
         local_tried = False
         pause_left = BRAIN_PAUSE_S
@@ -1059,6 +1115,7 @@ class BrainRouter(LLM):
                     held = True  # a stronger brain is back soon: wait for it below rather than ask this one
                     break
                 formatted = self._format(messages, system_msgs, PROVIDERS[pid].vision)
+                spent.clear()
                 try:
                     started = time.monotonic()
                     try:
@@ -1100,7 +1157,7 @@ class BrainRouter(LLM):
                     self._penalize(pid, e, reason)
                     failures.append(f"{PROVIDERS[pid].label}: {reason}")
                     logger.warning(f"brain {pid} failed: {reason}")
-                    await self._emit({"type": "brain", "event": "failover", "provider": pid, "reason": reason})
+                    await self._emit({"type": "brain", "event": "failover", "provider": pid, "reason": reason, **discarded(spent)})
                     continue
                 self.health[pid] = Health(last_ok=time.time(), last_model=self.last_model.get(pid) or self.store.model(pid))
                 if self.active != pid:
@@ -1114,6 +1171,7 @@ class BrainRouter(LLM):
                         "label": PROVIDERS[pid].label,
                         "model": self.last_model.get(pid) or self.store.model(pid),
                         "ms": round((time.monotonic() - started) * 1000),
+                        **accounting(spent),
                     }
                 )
                 return msg
@@ -1336,6 +1394,16 @@ class BrainRouter(LLM):
         finally:
             await client.close()
 
+        spent = _SPENT.get()
+        if spent is not None:  # before the reply is judged: a reply thrown away below was paid for too
+            told = usage_of(resp)
+            if told is not None:
+                spent.append({"usage": "provider", **told})
+            elif p.max_request_tokens:  # the counter ran in fit(): its texts are cached, so this counts nothing anew
+                sent = await asyncio.to_thread(lambda: count_tokens(params["messages"]) + count_tokens(params.get("tools") or []))
+                spent.append({"usage": "estimated", "prompt_tokens": sent, "completion_tokens": None})
+            else:
+                spent.append({"usage": "none", "prompt_tokens": None, "completion_tokens": None})
         if not resp.choices or not resp.choices[0].message:
             raise BrainError("empty response")
         msg = resp.choices[0].message
