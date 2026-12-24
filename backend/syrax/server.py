@@ -73,6 +73,7 @@ from app.logger import logger
 from syrax import auth, browser, presence, redact, style, voice, watch
 from syrax import brains as brains_mod
 from syrax.brains import PROVIDERS, get_router
+from syrax import core as core_mod
 from syrax.core import get_core
 from syrax import permissions
 from syrax import startup
@@ -128,6 +129,7 @@ async def lifespan(_: FastAPI):
 
     # if the event loop ever blocks, the stacks of every thread are kept (live 2026-10-12: two silent stalls)
     watchdog = stallwatch.Watchdog(asyncio.get_running_loop(), journal).start()
+    app.state.watchdog = watchdog  # /ready reads when the loop last answered it (audit 2026-12-24)
     from syrax.devloop import install_git_safety
 
     install_git_safety()  # every git this process starts runs with hooks and fsmonitor off (audit 2026-10-28)
@@ -180,6 +182,12 @@ async def lifespan(_: FastAPI):
     from syrax import alerts
 
     alert_loop = asyncio.create_task(alerts.loop(journal))  # spoken warnings when the machine is in trouble
+    from syrax import housekeeping
+
+    # Audit 2026-12-24: the daily backup and the journal's pruning ran only inside an autonomy cycle with no open
+    # objective, so with autonomy off, the emergency stop on or an objective always open there was never a backup.
+    # They have a loop of their own now, whatever autonomy does (SYRAX_HOUSEKEEPING=0 keeps it off).
+    housekeeping_loop = asyncio.create_task(housekeeping.loop(core)) if housekeeping.enabled() else None
     from syrax import proactive
 
     checkin_loop = asyncio.create_task(proactive.loop(journal))  # speaks up when it has something useful
@@ -210,6 +218,9 @@ async def lifespan(_: FastAPI):
         with contextlib.suppress(Exception):
             await asyncio.wait_for(phone_task, 5)
     watchdog.stop()
+    app.state.watchdog = None
+    if housekeeping_loop is not None:
+        housekeeping_loop.cancel()
     if release_check is not None:  # a check cut by the shutdown runs again at the next boot (its attempt count)
         release_check.cancel()
     if telegram_bridge is not None:
@@ -383,13 +394,106 @@ async def emergency_stop(core, note: str = "", who: str = "operator", session: O
     await core.broadcast({"type": "autonomy_status", **await asyncio.to_thread(core.autonomy.status)})
 
 
+# Readiness (audit 2026-12-24). /health answered "online" whatever the state, and the launcher, the known-good mark and
+# the release check read it as "SYRAX works". /health stays what it is, liveness: the process answers. /ready checks:
+#   journal  open, owned by this process and writable (a write of one `meta` key; never an event row)
+#   core     the core object exists; its agent is built on the first task, so "not built yet" is stated, not a failure
+#   loop     the stall watchdog (stallwatch.py) had its last answer from the event loop recently. A loop that is
+#            stalled right now cannot answer this request at all: the caller's own time limit is that check
+#   brains   at least one brain is switched on, has its key and is not resting after a failure
+#   estop    the emergency stop, reported only: a stopped SYRAX still answers its owner
+# Two answers, on purpose. `ready` = journal, core and loop: SYRAX can serve its UI and record what happens. A fresh
+# install has no brain, and the owner pastes the keys in the UI, so a missing brain must not keep the launcher from
+# opening it. `can_work` = ready and a brain that can take a call now. The status is 200 when `ready`, else 503.
+# No auth and nothing private: booleans, counts and short reason codes only.
+READY_CHECK_TIMEOUT_S = 2.0  # each check that touches the disk, run off the event loop
+READY_PROBE_KEY = "ready_probe"  # the meta key the write probe sets (the time of the last probe)
+
+
+def _ready_core() -> dict:
+    core = core_mod._core  # never built from here: a probe must not start the core
+    if core is None:
+        return {"ok": False, "reason": "missing"}
+    return {"ok": True, "agent": "built" if getattr(core, "agent", None) is not None else "not built yet",
+            "busy": bool(getattr(core, "busy", False))}
+
+
+def _ready_loop() -> dict:
+    dog = getattr(app.state, "watchdog", None)
+    if dog is None:  # no lifespan (a test client without one): nothing measures the loop, and it is answering now
+        return {"ok": True, "watched": False}
+    lag = round(max(0.0, time.monotonic() - dog.last_answer), 1)
+    # the watchdog asks every check_s; three missed answers in a row is a loop that is held for long stretches
+    stalled = dog.stalled_since is not None or lag > 3 * dog.check_s
+    return {"ok": not stalled, "watched": True, "lag_s": lag, **({"reason": "stalled"} if stalled else {})}
+
+
+def _ready_brains() -> dict:
+    try:
+        providers = get_router().describe()["providers"]
+    except Exception as e:
+        return {"ok": False, "reason": "unavailable", "error": type(e).__name__}
+    n = {k: sum(1 for p in providers if p["status"] == k) for k in ("ready", "cooldown")}
+    reason = None if n["ready"] else ("all_cooling" if n["cooldown"] else "none_configured")
+    return {"ok": reason is None, "ready": n["ready"], "cooldown": n["cooldown"], **({"reason": reason} if reason else {})}
+
+
+def _journal_state() -> dict:
+    """Memory only: the journal this process holds is open, its own and not read-only."""
+    from syrax import journal as journal_mod
+
+    j = journal_mod._journal
+    if j is None:
+        return {"ok": False, "reason": "closed"}
+    if getattr(j, "read_only", False) or not getattr(j, "_owner", False):
+        return {"ok": False, "reason": "read_only"}
+    return {"ok": True}
+
+
+def _probe_journal() -> tuple:
+    """Blocking (a thread runs it): the write probe, then the emergency stop's state from the same journal."""
+    from syrax import estop
+
+    journal = get_journal()
+    state = _journal_state()
+    if state["ok"]:
+        journal.set_meta(READY_PROBE_KEY, str(int(time.time())))
+        state["writable"] = True
+    return state, estop.active(journal)
+
+
+def _readiness(checks: dict) -> dict:
+    reasons = [f"{name}:{c.get('reason') or 'failed'}" for name, c in checks.items() if c.get("ok") is False]
+    ready = all(checks[k]["ok"] for k in ("journal", "core", "loop"))
+    return {"ready": ready, "can_work": ready and bool(checks["brains"]["ok"]), "checks": checks, "reasons": reasons}
+
+
+@app.get("/ready")
+async def ready():
+    stopped = None
+    try:
+        journal, stopped = await asyncio.wait_for(asyncio.to_thread(_probe_journal), READY_CHECK_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        journal = {"ok": False, "reason": "timeout"}
+    except Exception as e:  # a full disk, a locked or broken file: the class is named, never the path or the text
+        logger.warning(f"/ready: the journal write probe failed: {type(e).__name__}: {e}")
+        journal = {"ok": False, "reason": "not_writable", "error": type(e).__name__}
+    out = _readiness({"journal": journal, "core": _ready_core(), "loop": _ready_loop(), "brains": _ready_brains(),
+                      "estop": {"active": stopped}})
+    return out if out["ready"] else Response(json.dumps(out), status_code=503, media_type="application/json")
+
+
 @app.get("/health")
 async def health():
     router = get_router()
     from syrax import attention
 
     # 2026-12-01: whether the human is at the computer, as the proactive loop last saw it (memory only, no I/O)
-    return {"name": "SYRAX", "status": "online", "brain": router.active, "attention": attention.last()}
+    # Audit 2026-12-24: `ready` is the memory-only part of /ready (no write probe, no emergency stop: both read the
+    # disk), so this stays cheap; `status` stays "online" (liveness: the process answers), as its readers expect.
+    summary = _readiness({"journal": _journal_state(), "core": _ready_core(), "loop": _ready_loop(), "brains": _ready_brains()})
+    return {"name": "SYRAX", "status": "online", "brain": router.active, "attention": attention.last(),
+            "ready": {k: summary[k] for k in ("ready", "can_work", "reasons")}}
 
 
 # Jobs that belong to the core, not to the browser tab that asked for them
@@ -631,13 +735,17 @@ class Session:
             # one (60 more cases, every brain out of quota); only a restart ended it. A stop ends the run too.
             for run in list(QUALITY_RUNS):
                 run.cancel()
-            await self.core.cancel()
+            # Audit 2026-12-24: the launcher's stop ended the task as "aborted by human" and the ledger counted a human
+            # stop nobody made. It carries its own reason and class (core.SHUTDOWN_REASON, "shutdown") now.
+            await (self.core.cancel(core_mod.SHUTDOWN_REASON) if shutdown else self.core.cancel())
             if shutdown:  # the launcher kills the process once the task has ended, not before
                 await asyncio.shield(self.core.wait())
                 await self.send({"type": "stopped", "queue_held": self.core.queue_held()})
         elif kind == "reset":
             await self.core.reset()
-            await self.send({"type": "notice", "text": "Memory wiped."})
+            # Audit 2026-12-24: this said "Memory wiped.", but a reset clears the conversation only (core.reset);
+            # what SYRAX remembers about its owner (the knowledge rows, memory.py) is kept, and the notice says so.
+            await self.send({"type": "notice", "text": "Conversation cleared. What I remember about you is kept."})
         elif kind == "history":
             limit = _limit(msg.get("limit"), 20)
             tasks = await asyncio.to_thread(journal.tasks, limit)

@@ -10,7 +10,8 @@ Now, when SYRAX boots on the commit its own last release created, a quick check 
 commit, with no brain call, bounded by CHECK_BUDGET_S:
   1. imports: a fresh interpreter imports every syrax module the release changed (tests excepted), plus syrax.server,
      and compiles every other Python file it changed, from the live tree (IMPORT_TIMEOUT_S);
-  2. health: this server's own /health answers as SYRAX (polled up to HEALTH_WAIT_S).
+  2. health: this server's own /health answers as SYRAX and its /ready says ready (polled up to HEALTH_WAIT_S;
+     audit 2026-12-24: /health says "online" whatever the state, /ready checks the journal, the core and the loop).
 It journals release.checked {commit, ok, checks, seconds, attempt, action}. A failed check reverts the commit through
 revert.revert_commit, the same release path (the full gate and a second brain's review decide), when all hold:
   - the emergency stop is off and the autonomy level is 3 or more (the level the quality revert needs);
@@ -36,6 +37,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -149,17 +151,53 @@ def _get_health(url: str) -> Optional[dict]:
         return None
 
 
+def ready_url(health: str) -> str:
+    return health[: -len("/health")] + "/ready" if health.endswith("/health") else health.rstrip("/") + "/ready"
+
+
+def _get_ready(url: str) -> Optional[tuple]:
+    """(status, body) from /ready: 200 or 503 with its JSON, 404 from a server that has no /ready; None when it
+    could not be asked at all."""
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            return r.status, json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8", "replace"))
+        except Exception:
+            return e.code, None
+    except Exception:
+        return None
+
+
 async def check_health(url: Optional[str] = None, wait: float = HEALTH_WAIT_S, every: float = HEALTH_EVERY_S,
-                       get: Callable[[str], Optional[dict]] = _get_health) -> Dict[str, Any]:
-    """This server's /health answers as SYRAX within `wait` seconds."""
+                       get: Callable[[str], Optional[dict]] = _get_health,
+                       ready: Optional[Callable[[str], Optional[tuple]]] = None) -> Dict[str, Any]:
+    """This server's /health answers as SYRAX within `wait` seconds, and its /ready says it is ready.
+
+    Audit 2026-12-24: /health alone said "online" whatever the state. `ready` (to serve: journal, core, event loop),
+    not `can_work`: a release is not reverted because the brains are out of quota. A server with no /ready (404) is
+    judged by /health as before. A caller that passes its own `get` and no `ready` asks /health only."""
     url = url or health_url()
+    if ready is None and get is _get_health:
+        ready = _get_ready
     deadline = time.monotonic() + wait
+    why = f"{url} did not answer as SYRAX within {wait:.0f} s"
     while True:
         body = await asyncio.to_thread(get, url)
         if isinstance(body, dict) and body.get("name") == "SYRAX":
-            return {"name": "health", "ok": True, "detail": f"{url} answered ({body.get('status')})"}
+            if ready is None:
+                return {"name": "health", "ok": True, "detail": f"{url} answered ({body.get('status')})"}
+            got = await asyncio.to_thread(ready, ready_url(url))
+            status, said = got if got else (None, None)
+            if status == 404:
+                return {"name": "health", "ok": True, "detail": f"{url} answered ({body.get('status')}); it has no /ready"}
+            if status == 200 and isinstance(said, dict) and said.get("ready") is True:
+                return {"name": "health", "ok": True, "detail": f"{url} answered ({body.get('status')}) and /ready says ready"}
+            reasons = ", ".join(str(r) for r in (said or {}).get("reasons") or []) if isinstance(said, dict) else ""
+            why = f"{ready_url(url)} did not say ready within {wait:.0f} s ({reasons or f'status {status}'})"[:300]
         if time.monotonic() >= deadline:
-            return {"name": "health", "ok": False, "detail": f"{url} did not answer as SYRAX within {wait:.0f} s"}
+            return {"name": "health", "ok": False, "detail": why}
         await asyncio.sleep(every)
 
 

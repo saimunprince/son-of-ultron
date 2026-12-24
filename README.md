@@ -350,7 +350,7 @@ before; the core serves no page of its own. A connection with no Origin
 `/live` and the writing endpoints (`/stt`, `/tts`, `/upload`): pass it as
 `?token=…` on the socket URL or the `X-SYRAX-Token` header. The token is
 `ws.token` in the secrets folder (created on first use, owner-only, outside the repository);
-`python syrax.py --token` prints it. `/health` stays readable, as do the story
+`python syrax.py --token` prints it. `/health` and `/ready` (booleans, counts and reason codes only) stay readable, as do the story
 sections of `/self` (`identity`, `behavior`, `capabilities`, `performance`,
 `weaknesses`, `proposals`, `brains`); `/voice` and the `/self` sections that describe
 this machine and checkout (`summary`, `structure`, `runtime`, `all`) follow the same

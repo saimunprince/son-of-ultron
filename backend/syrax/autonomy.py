@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional
 from app.logger import logger
 
 from syrax import resources
-from syrax import backup, calibrate, contracts, estop, followup, plan
+from syrax import calibrate, contracts, estop, followup, plan
 from syrax.journal import ALL_OBJECTIVES, BACKEND_ROOT, Journal, JournalError
 
 REPO_ROOT_PATH = BACKEND_ROOT.parent
@@ -1488,23 +1488,18 @@ class Autonomy:
                     await ghinbox.refresh(self.journal)  # the unread GitHub notifications for the briefing, once a day
                 except Exception as e:
                     logger.warning(f"github inbox refresh failed: {e}")
-            try:
-                # the evidence copies itself once a day (verified; backup.KEEP kept), before maintenance prunes anything
-                if await asyncio.to_thread(backup.due, self.journal):
-                    m = await self.journal.run(backup.snapshot, self.journal)
-                    # and is restored once, aside, to prove it would come back whole (backup.rehearse, wave 1)
-                    await asyncio.to_thread(backup.rehearse, m["dir"], self.journal)
-                    gone = await asyncio.to_thread(backup.prune, Path(m["dir"]).parent)
-                    rep.reason = f"no open objective; backup: {Path(m['dir']).name}, {m['bytes']} bytes, {len(gone)} old pruned"
-            except Exception as e:  # snapshot journaled backup.failed; the cycle goes on
-                logger.warning(f"backup failed: {e}")
-            if self.journal.maintenance_due(MAINTENANCE_EVERY_S):
-                # useful idle work: keep the journal bounded (measured, journaled)
-                try:
-                    m = await self.journal.run(self.journal.maintain)
-                    rep.reason = f"{rep.reason}; maintenance: pruned {m['events_pruned']} events, trimmed {m['checkpoint_contexts_trimmed']} contexts"
-                except Exception as e:
-                    logger.warning(f"maintenance failed: {e}")
+            # Audit 2026-12-24: the backup and the journal's pruning ran only here, so with autonomy off, the emergency
+            # stop on or an objective always open they never ran. housekeeping.py owns them now, from a loop of its own;
+            # this idle cycle calls the same function (what its due checks leave is done once) and reports it.
+            from syrax import housekeeping
+
+            kept = await housekeeping.run_due(self.journal, MAINTENANCE_EVERY_S)
+            if kept["backup"]:
+                b = kept["backup"]
+                rep.reason = f"no open objective; backup: {b['name']}, {b['bytes']} bytes, {b['pruned']} old pruned"
+            if kept["maintenance"]:
+                m = kept["maintenance"]
+                rep.reason = f"{rep.reason}; maintenance: pruned {m['events_pruned']} events, trimmed {m['checkpoint_contexts_trimmed']} contexts"
             return await self._finish(rep)
         rep.objective_id = objective["id"]
         await self._selected(objective)

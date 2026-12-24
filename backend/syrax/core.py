@@ -163,6 +163,11 @@ QUALITY_TIMEOUT_REASON = "the quality case ran out of time"  # quality.py's runn
 # objective open without counting an attempt. A quality case is not set aside (it would be scored a failure).
 # SYRAX_PREEMPT=0 keeps the old waiting.
 PREEMPT_REASON = "set aside for a human request"
+# Audit 2026-12-24: a restart (the launcher's `stop` with reason "shutdown", and Core.shutdown) ended the running task
+# as "aborted by human", so the ledger counted a human stop nobody made. It has its own reason and class now. The task
+# still ends CANCELLED, not INTERRUPTED: the cancel path restores the task's half-made edits and holds the queue before
+# the process dies, which a kill left to crash recovery would not do, and test_shutdown_stop pins that state.
+SHUTDOWN_REASON = "stopped because SYRAX was shut down or restarted"
 
 
 async def _to_the_end(aw: Awaitable, what: str) -> bool:
@@ -188,8 +193,11 @@ def _span(seconds: float) -> str:
 
 
 def cancel_class(reason: str) -> str:
-    """Who or what stopped a task, from its journaled reason: deadline | human | quality_timeout | preempted | other."""
+    """Who or what stopped a task, from its journaled reason: deadline | shutdown | human | quality_timeout |
+    preempted | other."""
     text = reason or ""
+    if text == SHUTDOWN_REASON:
+        return "shutdown"
     if text.startswith(DEADLINE_REASON.split("{")[0]):
         return "deadline"
     if "by human" in text:
@@ -1398,6 +1406,7 @@ class Core:
         await bounded("background", self.background.cancel_all("shutdown"))
         if self._task_running():
             assert self.current is not None and self.current.task is not None
+            self.current.cancel_reason = SHUTDOWN_REASON  # audit 2026-12-24: not "aborted by human"
             self.current.task.cancel()
             await bounded("task", asyncio.gather(self.current.task, return_exceptions=True))
         if self.agent is not None:

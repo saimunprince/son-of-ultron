@@ -34,6 +34,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -267,15 +268,33 @@ def syrax_answers() -> bool:
         return False
 
 
+def core_ready() -> bool:
+    """The core says it is ready to serve its UI: /ready answers 200 with ready true (audit 2026-12-24: /health says
+    "online" whatever the state; /ready checks the journal, the core and the event loop). `ready`, not `can_work`: a
+    fresh install has no brain yet and the owner pastes the keys in the UI, so the UI must still open. A core from
+    before /ready (the known-good commit during a fallback) answers 404: then its /health decides, as it always did.
+
+    Only the waits that mean "SYRAX can be used" ask this (both_answer: the detached start, opening the UI, the
+    status). The known-good watch in launch() stays on /health: there the question is whether the code came up. An
+    unready core is mostly the disk or the journal file, which the known-good code shares, and a core that stayed
+    unmarked for it would be replaced at its next exit and a good commit marked bad."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{BACKEND_PORT}/ready", timeout=4) as r:
+            return r.status == 200 and json.loads(r.read().decode("utf-8", "replace")).get("ready") is True
+    except urllib.error.HTTPError as e:
+        return e.code == 404 and syrax_answers()
+    except Exception:
+        return False
+
+
 def both_answer() -> bool:
-    for url in (f"http://127.0.0.1:{UI_PORT}", f"http://127.0.0.1:{BACKEND_PORT}/health"):
-        try:
-            with urllib.request.urlopen(url, timeout=2) as r:
-                if r.status != 200:
-                    return False
-        except Exception:
-            return False
-    return True
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{UI_PORT}", timeout=2) as r:
+            if r.status != 200:
+                return False
+    except Exception:
+        return False
+    return core_ready()
 
 
 def _uptime_s() -> float:
