@@ -45,6 +45,9 @@ from syrax.versions import CompareVersionsTool, VersionComparer
 
 Observer = Callable[[dict], Awaitable[None]]
 
+# Audit 2026-12-24: calls that completed after the checkpoint a resume starts from are not in its context
+REPEAT_NOTE = ("These calls already ran after the last saved point: {calls}. Do not repeat them; check their effect "
+               "first (read the file, look at the window, read the output) and continue from what you find.")
 RESUME_NOTE = (
     "[RESUMED AFTER INTERRUPTION] The previous process died while working on this "
     "task at step {step} ({stage}). Operation in flight: {op}. Recovery classified it "
@@ -59,6 +62,12 @@ def _op_summary(op: dict) -> str:
         return "no operation recorded"
     args = repr(op.get("args") or {})
     return f"{op.get('name') or '?'} {args[:120]}{'…' if len(args) > 120 else ''}"
+
+
+def _calls_summary(calls: List[dict], limit: int = 3) -> str:
+    """The calls a recovery report lists as completed since the last checkpoint, for a notice or the resume note."""
+    shown = "; ".join(f"{c.get('tool') or '?'} {str(c.get('args') or '')[:120]} (step {c.get('step')})" for c in calls[:limit])
+    return shown + (f"; and {len(calls) - limit} more" if len(calls) > limit else "")
 
 
 def _journal_type(event: dict) -> Optional[str]:
@@ -1227,8 +1236,12 @@ class Core:
         open_intents = self.journal.open_intents(task_id)
         external = recovery.get("intent") or (open_intents[-1] if open_intents else None)
         kind = task.get("kind") or "conversation"
+        ran = [c for c in (recovery.get("completed_since_checkpoint") or []) if isinstance(c, dict)]
         if recovery.get("state") == "UNCERTAIN":
             if not force:
+                if ran and not external and recovery.get("operation_state") in ("NONE", "COMPLETED", "NOT_STARTED", "HARMLESS"):
+                    return (f"task {task_id} is UNCERTAIN: {_calls_summary(ran)} already ran after its last saved point and a "
+                            "resume would repeat it: check what happened first, then resume with force and a note")
                 return (f"task {task_id}'s last operation is UNCERTAIN ({_op_summary(op)}): check what happened first, then "
                         + (f"confirm with force and a note; {OWN_WORK_NOT_RESUMED[kind]}" if kind in OWN_WORK_NOT_RESUMED
                            else "resume with force and a note")
@@ -1255,6 +1268,8 @@ class Core:
         )
         if cp and cp.get("assumptions"):  # what was unchecked when it stopped (wave 2): never taken as established
             resume_note += " Unchecked when the task stopped: " + "; ".join(str(x) for x in cp["assumptions"][:6]) + "."
+        if ran:
+            resume_note += " " + REPEAT_NOTE.format(calls=_calls_summary(ran, 8))
         if external:  # even with force: the model is told, and the agent's ledger refuses the same send again (HELD)
             resume_note += " " + intent.RESUME_NOTE.format(summary=external.get("summary") or external.get("tool") or "?")
         agent.memory.add_message(Message.system_message(resume_note))

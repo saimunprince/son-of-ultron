@@ -94,6 +94,10 @@ CHECKABLE_TOOLS = frozenset({"str_replace_editor"})
 NO_EFFECT_LEVELS = frozenset({"READ_ONLY", "EXTERNAL_READ"})
 EXTERNAL_LEVEL = "EXTERNAL_WRITE"  # a send or payment in flight: EXTERNAL_UNCERTAIN, with its intent ledger entry
 CODE_TOOLS = frozenset({"python_execute", "skill_create"})
+# Kinds of task that are never resumed (core.OWN_WORK_NOT_RESUMED: dismissed, the objective or the suite starts
+# afresh), so a completed call after their last checkpoint cannot be repeated by a resume and asks nobody anything.
+NEVER_RESUMED_KINDS = frozenset({"autonomous", "eval"})
+MAX_REPEATABLE_CALLS = 20  # the calls completed since the last checkpoint that a recovery report lists
 
 MAX_CONTEXT_CHARS = 200_000
 MAX_MESSAGE_CHARS = 8_000
@@ -1427,6 +1431,16 @@ class Journal:
                 state, verdict = "UNCERTAIN", {**verdict, "intent": after[-1], "checks": {
                     **verdict.get("checks", {}), "reason": f"{after[-1].get('tool')} went out after the last checkpoint ("
                     f"{after[-1].get('summary')}); a resume from that checkpoint would repeat it"}}
+        # Audit 2026-12-24: the checkpoint is taken after a whole step, and tool.completed clears the in-flight
+        # operation. A call that finished (an editor insert, a click, code) while the process died during a later
+        # call of the same step, or before the checkpoint, left the task RESUMABLE from a context that predates it:
+        # the model ran it again. LIFE-1 above covers this window for sends only.
+        since = self._completed_since_checkpoint(cur, row["task_id"])
+        if state == "RESUMABLE" and since and row["kind"] not in NEVER_RESUMED_KINDS:
+            names = ", ".join(f"{c['tool']} (step {c['step']})" for c in since[:4]) + (" and more" if len(since) > 4 else "")
+            state, verdict = "UNCERTAIN", {**verdict, "checks": {
+                **verdict.get("checks", {}), "reason": f"{names} already ran after the last checkpoint; a resume from "
+                "that checkpoint would repeat it: check its effect first"}}
         checks = {
             "journal_consistent": bool(last) and last["id"] == row["last_event_id"],
             "git_head_unchanged": (row["git_head"] == head_now) if row["git_head"] else None,
@@ -1438,6 +1452,7 @@ class Journal:
             "operation_state": op_state,
             "operation": op,
             "intent": verdict.get("intent"),  # the send that may have gone out (EXTERNAL_UNCERTAIN), else None
+            "completed_since_checkpoint": since,  # calls with an effect that a resume's context does not hold
             "checks": checks,
             "last_event_id": row["last_event_id"],
             "last_checkpoint_id": cp["id"] if cp else None,
@@ -1459,6 +1474,36 @@ class Journal:
             "error": f"interrupted at step {row['current_step']} during {row['stage'] or 'start'}"
             + (f" (operation {tool}: {op_state})" if tool else ""),
         }
+
+    def _completed_since_checkpoint(self, cur: sqlite3.Cursor, task_id: str) -> List[dict]:
+        """The task's calls that completed after its last checkpoint.created event (after its start when it has no
+        checkpoint: a resume then starts from the goal) and did more than read: [{tool, step, level, args}], oldest
+        first, at most MAX_REPEATABLE_CALLS. The level is not on the tool events, so it is read the way an in-flight
+        operation's is (``_effects_of``, the same rule as HARMLESS in ``verify_operation``): code and page scripts
+        count whatever their level, a refused call does not."""
+        at = cur.execute("SELECT COALESCE(MAX(id), 0) FROM events WHERE task_id=? AND type='checkpoint.created'",
+                         (task_id,)).fetchone()[0]
+        rows = cur.execute("SELECT type, payload FROM events WHERE task_id=? AND id>? AND type IN ('tool.started','tool.completed') "
+                           "ORDER BY id", (task_id, at)).fetchall()
+        started: Dict[str, dict] = {}
+        out: List[dict] = []
+        for r in rows:
+            pl = _loads(r["payload"]) or {}
+            if r["type"] == "tool.started":
+                started[str(pl.get("id"))] = pl
+                continue
+            if pl.get("refused") or pl.get("ok") is False:
+                continue
+            first = started.get(str(pl.get("id"))) or {}
+            name = str(pl.get("name") or first.get("name") or "?")
+            args = first.get("args") if isinstance(first.get("args"), dict) else {}
+            seen = self._effects_of(name, args, cur)
+            if seen["level"] in NO_EFFECT_LEVELS and not seen["harm"] and name not in CODE_TOOLS and not name.startswith("browser_"):
+                continue
+            preview = _dumps(args)
+            out.append({"tool": name, "step": pl.get("step", first.get("step")), "level": seen["level"],
+                        "args": preview[:200] + ("…" if len(preview) > 200 else "")})
+        return out[:MAX_REPEATABLE_CALLS]
 
     def resume_context(self, task_id: str) -> dict:
         task = self.task(task_id)
