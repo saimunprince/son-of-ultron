@@ -38,17 +38,18 @@ FORM_ONLY = frozenset({"final_form", "final_limit", "final_language"})
 # (`.read(`, `json.load(`, `read_csv(`) that names the file written is a read-back ("yes"); a read call that names
 # no file (the path is in a variable) cannot be decided ("maybe"); no read call is none (None).
 _CODE_READS = re.compile(r"\.read(?:_text|_bytes|line|lines)?\(|\b(?:json|pickle|yaml|toml)\.(?:load|safe_load)\(|\bread_(?:csv|json|excel|parquet)\(|\bcsv\.(?:reader|DictReader)\(")
+_CODE_WRITE_CALL = re.compile(r"\.write\(|\.save\(")
 _FILE_NAME = re.compile(r"['\"]([^'\"\n]*?[\w-]+\.[A-Za-z]\w{0,5})['\"]")
 
 
 def self_read(code: str, name: Optional[str] = None) -> Optional[str]:
     """Whether python code reads back the file it wrote, after writing it: "yes", "maybe" or None (see above).
     `name` is the file to look for; without it, any file name the code spells out before its last write."""
-    from syrax.claims import WRITES
     from syrax.phases import CODE_WRITES
 
     text = str(code or "")
-    ends = [m.end() for rx in (CODE_WRITES, WRITES) for m in rx.finditer(text)]
+    # not guard.FILE_WRITE: its `open(` takes the "a" of open('a.txt') for a mode, which would make a plain read a write
+    ends = [m.end() for rx in (CODE_WRITES, _CODE_WRITE_CALL) for m in rx.finditer(text)]
     if not ends:
         return None
     tail = text[max(ends):]
