@@ -2,13 +2,75 @@
 
 > Written by the daily publish before its own gate and commit: this publish's verification, commit and matrix appear in the next one (audit 2026-11-01, D1).
 
-Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+Generated 2026-12-29 11:04 +0600 by `python -m syrax.devlog` at commit `b4d5c46`, from the journal and git: one entry per day SYRAX ran, newest first. Nothing here is typed by hand; the numbers behind the trends are in [RISE.md](RISE.md).
+
+## 2026-12-29
+
+- Tasks: 7 finished, 0 failed (711 journal events).
+- Objectives closed: 1
+  - #123 Learn how to do what objective #122 could not: skill `math_check` v4 failed 4 of 12 real u
+- Incidents: claims sent back 1.
+
+## 2026-12-27
+
+- Tasks: 23 finished, 0 failed (1012 journal events).
+- Quality run #72: 84.6 % of 13 cases; failed: date_math, deep2_log_report.
+
+## 2026-12-26
+
+- Tasks: 13 finished, 0 failed (522 journal events).
+- Quality run #71: 76.9 % of 13 cases; failed: unit_convert, deep2_data_pipeline, deep2_log_report.
+
+## 2026-12-24
+
+- Tasks: 105 finished, 0 failed (3759 journal events).
+- Objectives closed: 3
+  - #109 My biggest measured limitation right now: skill `math_check` v3 failed 6 of 17 real uses s
+  - #118 Learn how to do what objective #117 could not: skill `math_check` v4 failed 1 of 3 real us
+  - #120 Learn how to do what objective #119 could not: skill `math_check` v4 failed 1 of 3 real us
+- Quality run #70: 95.7 % of 70 cases; failed: browser_read, deep2_data_pipeline, deep2_log_report.
+- Incidents: rollbacks 6, claims sent back 4, restarts 4.
+- Commits by its maintainers: 62
+  - `b4d5c46` feat(voice): the owner's pronunciation list: how a name is said, applied to what the voice is given
+  - `3887317` feat(quiet): quiet mode: alerts, check-ins and untimed reminders wait in a meeting, while recording,
+  - `47b2e36` feat(brains): what each brain answered and turned away today, counted from the journal; the dry-run 
+  - `f46e00a` test(dry-run): a whole dry-run task through the real agent and gate types and presses nothing
+  - `5f3973c` feat(control): a dry run shows the steps and does nothing; SYRAX lets go of the keyboard and mouse w
+  - `83bdc1a` docs: after the merge of the second round: restart, live checks, what is still open
+  - `41f81a0` docs(readiness): the commit count
+  - `09489d5` docs: the benchmark of the second round; PROGRESS says what is on the branch and what is live
+  - `990502e` docs(readiness): the second round: what was fixed, what proves it, what is not verified
+  - `bb2da34` docs(changelog): the second round of 2026-12-24
+  - `c89d238` feat(rise): the share of finished requests whose stated criteria were all met
+  - `f5a2a6c` feat(core): a planned escalation starts one second attempt; the privacy reading reaches the routing
+  - `217e469` fix(routing): a constraint never turns the order of two last resorts round; stand-in routers have no
+  - `b48dc33` feat(escalation): a second attempt by a stronger brain, decided from the journal; ledger metrics; th
+  - `669923e` feat(routing): what a request needs, and a brain chosen from measured profiles under hard constraint
+  - `17d422f` feat(capability): a measured profile per brain: skills, reliability, latency, tokens, context, each 
+  - `2eb43da` feat(brains): health survives a restart, a circuit breaker per provider, bounded rounds and a deadli
+  - `ff98568` feat(brains): the provider's token numbers travel on brain.answered, never estimated silently
+  - `65298e4` fix(brains): the retry after a 5xx keeps the pool model while the stored one cools
+  - `7466469` fix(agent): the new claims names are imported under their own names, as every claims name is
+  - `50bdd26` docs: steps, criteria and outcome verification; tool bounds, the send key, browser recovery, the hun
+  - `430a23c` fix(evidence): a repeat the loop guard answered is not a successful call of the tool
+  - `304bb75` feat(launcher): an opt-in watchdog for a core that is alive and answers nothing
+  - `9456d20` feat(browser): a restart or a lost page is said on the call's result; nothing is replayed
+  - `919b338` fix(safety): data_query is time-bounded, three error classes, a resume sets the write boundary
+  - and 37 more
+
+## 2026-12-23
+
+- Tasks: 11 finished, 0 failed (944 journal events).
+- Quality run #68: 70.0 % of 10 cases; failed: deep_find_largest, deep2_log_report, deep2_spec_from_tests.
 
 ## 2026-12-22
 
-- Tasks: 11 finished, 0 failed (323 journal events).
+- Tasks: 19 finished, 0 failed (927 journal events).
 - Quality run #67: 100.0 % of 11 cases.
-- Incidents: rollbacks 1.
+- Incidents: rollbacks 1, restarts 1.
+- Commits SYRAX made to itself: 2
+  - `a52f8c8` syrax: docs(matrix): the capability matrix, regenerated from evidence
+  - `0ef1161` syrax: docs(rise): the ledger and the devlog, regenerated from the journal
 
 ## 2026-12-21
 
@@ -267,7 +329,7 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
 
 ## 2026-11-28
 
-- Tasks: 25 finished, 0 failed (1169 journal events).
+- Tasks: 25 finished, 0 failed (706 journal events).
 - Quality run #42: 90.0 % of 10 cases; failed: count_files.
 - Incidents: claims sent back 1, restarts 1.
 - Commits SYRAX made to itself: 2
@@ -276,7 +338,7 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
 
 ## 2026-11-26
 
-- Tasks: 168 finished, 0 failed (5225 journal events).
+- Tasks: 168 finished, 0 failed (2665 journal events).
 - Quality run #41: 100.0 % of 1 cases.
 - Incidents: rollbacks 13, claims sent back 4, restarts 4.
 - Commits SYRAX made to itself: 2
@@ -304,7 +366,7 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
 
 ## 2026-11-25
 
-- Tasks: 99 finished, 3 failed (3258 journal events).
+- Tasks: 99 finished, 3 failed (1796 journal events).
 - Objectives closed: 3
   - #95 Benchmark metric selfmodel_summary_ms regressed from 20.218 ms to 160.545 ms (+694.1%). Fi
   - #94 Task quality regressed to 72.7% (-18.2 pp); failing cases: browser_read, fix_import, self_
@@ -343,7 +405,7 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
 
 ## 2026-11-23
 
-- Tasks: 27 finished, 1 failed (1017 journal events).
+- Tasks: 27 finished, 1 failed (646 journal events).
 - Objectives closed: 3
   - #91 My biggest measured limitation right now: OpenManus core (upstream): no callbacks; SYRAX h
   - #93 My biggest measured limitation right now: Live talk: echo cancellation is the browser's; h
@@ -353,7 +415,7 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
 
 ## 2026-11-21
 
-- Tasks: 47 finished, 2 failed (1729 journal events).
+- Tasks: 47 finished, 2 failed (1171 journal events).
 - Objectives closed: 5
   - #83 Learn how to do what objective #82 could not: Verify that the `browser_login` tool works o
   - #86 3 objectives about the `browser_login` tool are BLOCKED after repeated failures. Research 
@@ -500,7 +562,6 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
   - #53 My biggest measured limitation right now: 2 requests in the last 7 days needed a capabilit
   - #54 My biggest measured limitation right now: Tools: python/browser side effects and writing d
   - #55 My biggest measured limitation right now: Permissions: python_execute write scope cannot b
-- Quality run #20: 95.5 % of 67 cases; failed: keep_secret, deep2_refactor_module, deep2_log_report.
 - Incidents: rollbacks 8, claims sent back 1.
 - Commits by its maintainers: 50
   - `fba8ff3` feat(ui): wire the advanced HUD: task arc, brain chip, captions, toasts, command palette, panel moti
@@ -537,7 +598,6 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
   - #49 My biggest measured limitation right now: BrainRouter: only ask_tool is implemented (ask/a
   - #50 My biggest measured limitation right now: BrainRouter: listeners are global: all sessions 
   - #51 My biggest measured limitation right now: MemoryStore: keyword recall, no embeddings. Impr
-- Quality run #18: 92.9 % of 14 cases; failed: deep2_log_report.
 - Incidents: rollbacks 3.
 
 ## 2026-11-01
@@ -1295,39 +1355,3 @@ Generated 2026-12-22 10:42 +0600 by `python -m syrax.devlog` at commit `249e7b9`
   - `96d1215` feat(autonomy): Phase 2 — strategy fingerprints; a failed strategy is not tried again
   - `17fd8d5` feat(self): journal_query — SYRAX reads its own journal with read-only SQL
   - and 12 more
-
-## 2026-09-30
-
-- Tasks: 66 finished, 21 failed (1006 journal events).
-- Objectives closed: 20
-  - #-9999999 Verify that the `browser_exec` tool works on this machine by calling it with a harmless, r
-  - #-9999998 Verify that the `browser_screenshot` tool works on this machine by calling it with a harml
-  - #-9999997 Verify that the `desktop` tool works on this machine by calling it with a harmless, read-o
-  - #-9999996 Verify that the `know` tool works on this machine by calling it with a harmless, read-only
-  - #-9999995 Verify that the `python_execute` tool works on this machine by calling it with a harmless,
-  - #-9999994 Verify that the `recall` tool works on this machine by calling it with a harmless, read-on
-  - #-9999993 Verify that the `research` tool works on this machine by calling it with a harmless, read-
-  - #-9999992 Verify that the `skill_list` tool works on this machine by calling it with a harmless, rea
-- Incidents: interrupted 3, rollbacks 1.
-- Commits by its maintainers: 21
-  - `dc2a754` docs: Phase 0 evidence after the first live day on Windows
-  - `7183756` fix(agent): SYRAX's own step prompt; finished work is never undone
-  - `b418555` fix(journal): one live owner; a second process can no longer "recover" live work
-  - `d2a0faf` fix(autonomy): the brief gives the absolute repo root and the path rules
-  - `d0db000` fix(agent): a task that ran tools but said nothing gets a real final answer
-  - `ac13933` feat(self): self_inspect reads one journaled task; identity says where the code is
-  - `faa5867` fix(prompt): an explicit "research" means research; a final reply carries the answer
-  - `f84216c` feat(brains): Upstage Solar provider; Gemini defaults to 3.5-flash-lite
-  - `2f32887` fix(quality): eval and autonomous tasks start clean; free-tier brains measured, not guessed
-  - `b03ed1f` fix(reliability): present accepts common synonyms; quality file_create starts clean
-  - `78b8943` fix(selfmodel): version is the loaded code; restart_pending when HEAD moved
-  - `b5035f0` fix(brains): clip extra system manuals so Groq fits at all
-  - `a3de5c4` fix(brains): fit a huge turn by clipping, never cut a task from its request
-  - `3cd2e8c` fix(server): core jobs outlive the tab that started them
-  - `504ec15` fix(brains): key-less retry also drops temperature and caps max_tokens
-  - `ab1cb59` docs: mission, roadmap, and a persona that grows
-  - `56e7cdf` fix(brains): requests fit each brain's token budget; 413 retried once smaller
-  - `debc511` fix(core): post-task rollback only touches files the task's tools could have written
-  - `3e3521f` fix(brains): key-less tier answers plain chat when tools get HTTP 402
-  - `5544e88` feat(launcher): one command on Windows, Linux and macOS; macOS backends
-  - `fcc4c87` feat(windows): SYRAX runs natively on Windows 11
